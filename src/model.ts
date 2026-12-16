@@ -41,11 +41,14 @@ export interface Card {
   checklists: Checklist[];
   comments: Comment[];
   createdAt: string;
+  activity?: Activity[];      // what was changed on it, oldest first, the last ACTIVITY_MAX (files from before 0.0.2 have none)
 }
 
 export interface Checklist { id: Id; title: string; items: ChecklistItem[] }
 export interface ChecklistItem { id: Id; text: string; done: boolean; due?: string; who?: string }
-export interface Comment { id: Id; author: string; text: string; at: string }
+export interface Comment { id: Id; author: string; text: string; at: string; edited?: string }
+/** One change to a card in a sentence ("moved from In coda to In corso"), by whom, when (ISO). Written by the server (applyLogged). */
+export interface Activity { id: Id; at: string; by: string; text: string }
 
 export interface View {
   id: Id;
@@ -116,7 +119,8 @@ const checklistOk = (c: unknown) => isObj(c) && isId(c.id) && str(c.title)
   && arr(c.items, (i) => isObj(i) && isId(i.id) && str(i.text) && typeof i.done === 'boolean' && opt(i.due, day) && opt(i.who, str));
 const cardOk = (c: unknown) => isObj(c) && isId(c.id) && isId(c.columnId) && num(c.order) && str(c.title) && str(c.description)
   && arr(c.labelIds, isId) && opt(c.due, day) && opt(c.hours, num) && opt(c.days, num) && arr(c.dependsOn, isId) && opt(c.who, str)
-  && arr(c.checklists, checklistOk) && arr(c.comments, (m) => isObj(m) && isId(m.id) && str(m.author) && str(m.text) && str(m.at)) && str(c.createdAt);
+  && arr(c.checklists, checklistOk) && arr(c.comments, (m) => isObj(m) && isId(m.id) && str(m.author) && str(m.text) && str(m.at) && opt(m.edited, str))
+  && str(c.createdAt) && opt(c.activity, (a) => arr(a, (x) => isObj(x) && isId(x.id) && str(x.at) && str(x.by) && str(x.text)));
 const widgetOk = (w: unknown) => isObj(w) && isId(w.id) && oneOf(w.kind, ['pie', 'bar', 'total', 'progress'])
   && oneOf(w.by, ['column', 'label-priority', 'label-type', 'who', 'due-week']) && oneOf(w.measure, ['cards', 'hours', 'euro']);
 const viewOk = (v: unknown) => isObj(v) && named(v) && oneOf(v.type, ['kanban', 'list', 'dashboard', 'gantt']) && isObj(v.filter)
@@ -165,6 +169,8 @@ export type Op =
   | { kind: 'item'; cardId: Id; checklistId: Id; itemId: Id; text?: string; done?: boolean; due?: string | null; who?: string | null; index?: number }
   | { kind: 'deleteItem'; cardId: Id; checklistId: Id; itemId: Id }
   | { kind: 'addComment'; cardId: Id; author: string; text: string; id?: Id }
+  /** A comment's new text: only its author edits it. */
+  | { kind: 'comment'; cardId: Id; commentId: Id; author: string; text: string }
   | { kind: 'deleteComment'; cardId: Id; commentId: Id }
   | { kind: 'addColumn'; name: string; id?: Id }
   /** Rename, or move to `index` among the columns. */
@@ -180,7 +186,7 @@ export const ROUTES: Record<Op['kind'], [method: 'POST' | 'PATCH' | 'DELETE', pa
   addCard: ['POST', 'cards'], card: ['PATCH', 'cards/:'], deleteCard: ['DELETE', 'cards/:'],
   addChecklist: ['POST', 'cards/:/checklists'], checklist: ['PATCH', 'cards/:/checklists/:'], deleteChecklist: ['DELETE', 'cards/:/checklists/:'],
   addItem: ['POST', 'cards/:/checklists/:/items'], item: ['PATCH', 'cards/:/checklists/:/items/:'], deleteItem: ['DELETE', 'cards/:/checklists/:/items/:'],
-  addComment: ['POST', 'cards/:/comments'], deleteComment: ['DELETE', 'cards/:/comments/:'],
+  addComment: ['POST', 'cards/:/comments'], comment: ['PATCH', 'cards/:/comments/:'], deleteComment: ['DELETE', 'cards/:/comments/:'],
   addColumn: ['POST', 'columns'], column: ['PATCH', 'columns/:'], deleteColumn: ['DELETE', 'columns/:'],
 };
 export const ID_OF: Record<string, string> = { cards: 'cardId', columns: 'columnId', checklists: 'checklistId', items: 'itemId', comments: 'commentId' };
@@ -385,6 +391,13 @@ export function applyOp(b: Board, op: Op): void {
       card.comments.push({ id: freshId(b, op.id), author, text: words(op.text, COMMENT_MAX, 'A comment'), at: new Date().toISOString() });
       break;
     }
+    case 'comment': {
+      const comment = find(find(b.cards, op.cardId, 'card').comments, op.commentId, 'comment');
+      const text = words(op.text, COMMENT_MAX, 'A comment');
+      if (op.author !== comment.author) throw new Error('Only its author can edit a comment.');
+      if (text !== comment.text) { comment.text = text; comment.edited = new Date().toISOString(); }
+      break;
+    }
     case 'deleteComment': {
       const card = find(b.cards, op.cardId, 'card');
       const comment = find(card.comments, op.commentId, 'comment');
@@ -414,4 +427,101 @@ export function applyOp(b: Board, op: Op): void {
       throw new Error('Not a change Buildplan knows.');
   }
   renumber(b);
+}
+
+// ---------- A card's activity: each change said in a sentence, kept on the card ----------
+
+export const ACTIVITY_MAX = 200;
+export const BY_MAX = 60;
+/** Who made a change, as the request says it: 1 to 60 characters; "Alessio" when it says nobody. */
+export const byOk = (v: unknown): string => (v === undefined ? 'Alessio' : words(v, BY_MAX, 'A name'));
+
+const short = (t: string) => (t.length > 60 ? `${t.slice(0, 60)}…` : t);
+const dayWords = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+const plural = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`;
+
+/**
+ * What `op` did to its card, in a short English sentence, read against the board as it was before it (`before`); null
+ * when there is nothing to say (a comment shows itself, a column is no card's, a deleted card has nowhere to keep it,
+ * a field set to what it already was). Run only on an op applyOp accepted.
+ */
+export function describe(op: Op, before: Board): string | null {
+  const card = 'cardId' in op ? before.cards.find((c) => c.id === op.cardId) : undefined;
+  const col = (id: Id) => before.columns.find((c) => c.id === id)?.name ?? 'a column';
+  const list = (id: Id) => card?.checklists.find((l) => l.id === id);
+  const said: string[] = [];
+  switch (op.kind) {
+    case 'addCard': return `added this card to ${col(op.columnId)}`;
+    case 'card': {
+      if (!card) return null;
+      if (op.title !== undefined && op.title.trim() !== card.title) said.push('renamed the card');
+      if (op.columnId !== undefined && op.columnId !== card.columnId) said.push(`moved from ${col(card.columnId)} to ${col(op.columnId)}`);
+      else if (op.index !== undefined && Math.min(op.index, cardsIn(before, card.columnId).length - 1) !== cardsIn(before, card.columnId).indexOf(card)) {
+        said.push(`moved within ${col(card.columnId)}`);
+      }
+      if (op.labelIds) {
+        const label = (id: Id) => before.labels.find((l) => l.id === id);
+        const added = [...new Set(op.labelIds)].filter((id) => !card.labelIds.includes(id)).map(label).filter((l) => !!l);
+        const gone = card.labelIds.filter((id) => !op.labelIds!.includes(id)).map(label).filter((l) => !!l);
+        const newPriority = added.some((l) => l.group === 'priority');
+        for (const l of added) said.push(l.group === 'priority' ? `set priority ${l.name}` : `added label ${l.name}`);
+        for (const l of gone) if (!(l.group === 'priority' && newPriority)) said.push(`removed ${l.group === 'priority' ? 'priority' : 'label'} ${l.name}`);
+      }
+      if (op.description !== undefined && op.description !== card.description) {
+        said.push(!op.description.trim() ? 'cleared the description' : card.description.trim() ? 'changed the description' : 'added a description');
+      }
+      if (op.due !== undefined && op.due !== (card.due ?? null)) said.push(op.due === null ? 'removed the due date' : `${card.due ? 'changed' : 'set'} the due date to ${dayWords(op.due)}`);
+      if (op.hours !== undefined && op.hours !== (card.hours ?? null)) said.push(op.hours === null ? 'cleared the hours' : `set the hours to ${plural(op.hours, 'hour')}`);
+      if (op.days !== undefined && op.days !== (card.days ?? null)) said.push(op.days === null ? 'cleared the days' : `set the days to ${plural(op.days, 'day')}`);
+      if (op.who !== undefined) {
+        const who = op.who?.trim() || null;
+        if (who !== (card.who ?? null)) said.push(who ? `gave it to ${who}` : `took it off ${card.who}`);
+      }
+      if (op.dependsOn) {
+        const title = (id: Id) => short(before.cards.find((c) => c.id === id)?.title ?? 'a card');
+        for (const id of new Set(op.dependsOn)) if (!card.dependsOn.includes(id)) said.push(`now waits for ${title(id)}`);
+        for (const id of card.dependsOn) if (!op.dependsOn.includes(id)) said.push(`no longer waits for ${title(id)}`);
+      }
+      break;
+    }
+    case 'addChecklist': return `added checklist ${op.title.trim()}`;
+    case 'checklist': {
+      const l = list(op.checklistId);
+      return l && l.title !== op.title.trim() ? `renamed checklist ${l.title} to ${op.title.trim()}` : null;
+    }
+    case 'deleteChecklist': return `deleted checklist ${list(op.checklistId)?.title ?? ''}`.trim();
+    case 'addItem': return `added ${short(op.text.trim())} to ${list(op.checklistId)?.title ?? 'a checklist'}`;
+    case 'item': {
+      const l = list(op.checklistId);
+      const item = l?.items.find((i) => i.id === op.itemId);
+      if (!l || !item) return null;
+      const name = short(item.text);
+      if (op.text !== undefined && op.text.trim() !== item.text) said.push(`renamed ${name} to ${short(op.text.trim())}`);
+      if (op.done !== undefined && op.done !== item.done) said.push(`${op.done ? 'ticked' : 'unticked'} ${name}`);
+      if (op.due !== undefined && op.due !== (item.due ?? null)) said.push(op.due === null ? `removed the due date of ${name}` : `set the due date of ${name} to ${dayWords(op.due)}`);
+      if (op.who !== undefined) {
+        const who = op.who?.trim() || null;
+        if (who !== (item.who ?? null)) said.push(who ? `gave ${name} to ${who}` : `took ${name} off ${item.who}`);
+      }
+      if (op.index !== undefined && Math.min(op.index, l.items.length - 1) !== l.items.indexOf(item)) said.push(`moved ${name} in ${l.title}`);
+      break;
+    }
+    case 'deleteItem': {
+      const l = list(op.checklistId);
+      return `removed ${short(l?.items.find((i) => i.id === op.itemId)?.text ?? 'an item')} from ${l?.title ?? 'a checklist'}`;
+    }
+    case 'deleteComment': return 'deleted a comment';
+    default: return null;
+  }
+  return said.length ? said.join(', ') : null;
+}
+
+/** applyOp, then one line in the card's activity for what it did (describe), by `by`: what the server runs. A refused op throws and logs nothing. */
+export function applyLogged(b: Board, op: Op, by: string): void {
+  const before = structuredClone(b);
+  applyOp(b, op);
+  const text = describe(op, before);
+  const card = op.kind === 'addCard' ? b.cards.at(-1) : 'cardId' in op ? b.cards.find((c) => c.id === op.cardId) : undefined;
+  if (!text || !card) return;
+  card.activity = [...(card.activity ?? []), { id: newId(), at: new Date().toISOString(), by, text }].slice(-ACTIVITY_MAX);
 }

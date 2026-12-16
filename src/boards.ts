@@ -1,5 +1,5 @@
 // The app's side of /api/workspaces (server/bridge.ts): the workspaces and boards kept on this computer.
-import { ID_OF, ROUTES, type Board, type Op, type Workspace, type WorkspaceInfo } from './model.ts';
+import { BY_MAX, ID_OF, ROUTES, type Board, type Op, type Workspace, type WorkspaceInfo } from './model.ts';
 
 async function call<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
   let r: Response;
@@ -24,10 +24,14 @@ export const api = {
   createBoard: (ws: string, name: string) => call<Board>(`/${ws}/boards`, 'POST', { name }),
   renameBoard: (ws: string, board: string, name: string) => call<object>(`/${ws}/boards/${board}`, 'PATCH', { name }),
   deleteBoard: (ws: string, board: string) => call<object>(`/${ws}/boards/${board}`, 'DELETE'),
-  /** A board change (src/model.ts applyOp), on its route (ROUTES): the ids go in the address, the rest in the body. The board as saved. */
-  change: (ws: string, board: string, op: Op) => {
+  /**
+   * A board change (src/model.ts applyOp), on its route (ROUTES): the ids go in the address, the rest in the body with
+   * who makes it (`by`, logged in the card's activity). The board as saved.
+   */
+  change: (ws: string, board: string, op: Op, by = readMe()) => {
     const [method, shape] = ROUTES[op.kind];
-    const { kind: _, ...body } = op as Op & Record<string, unknown>;
+    const { kind: _, ...fields } = op as Op & Record<string, unknown>;
+    const body: Record<string, unknown> = { ...fields, by };
     const parts = shape.split('/');
     const path = parts.map((p, i) => {
       if (p !== ':') return p;
@@ -35,9 +39,16 @@ export const api = {
       delete body[ID_OF[parts[i - 1]]];
       return id;
     }).join('/');
-    return call<Board>(`/${ws}/boards/${board}/${path}`, method, method === 'DELETE' ? undefined : body);
+    return call<Board>(`/${ws}/boards/${board}/${path}`, method, body);
   },
 };
+
+/** Your name on comments and in a card's activity, kept in this browser: 1 to 60 characters (BY_MAX), Alessio until changed. */
+const ME_KEY = 'buildplan:author';
+export function readMe() {
+  try { return (localStorage.getItem(ME_KEY) ?? '').trim().slice(0, BY_MAX) || 'Alessio'; } catch { return 'Alessio'; }
+}
+export const saveMe = (name: string) => { try { localStorage.setItem(ME_KEY, name.trim().slice(0, BY_MAX)); } catch { /* storage blocked */ } };
 
 /** The board on screen, remembered in this browser across reloads. */
 export type Open = { ws: string; board: string };

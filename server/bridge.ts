@@ -38,14 +38,16 @@ function trusted(req: Connect.IncomingMessage) {
  *   PATCH /api/workspaces/<id> { name }   rename                    DELETE /api/workspaces/<id>
  *   POST /api/workspaces/<id>/boards { name }   a new board, with the default columns, labels and a Kanban view
  *   PATCH, DELETE /api/workspaces/<id>/boards/<boardId>
- * A board's changes (src/model.ts applyOp, addresses in ROUTES there), each answering the board as saved:
+ * A board's changes (src/model.ts applyOp, addresses in ROUTES there), each answering the board as saved. Any of their
+ * bodies may carry { by }: who made the change (1 to 60 characters, default Alessio), logged with it in the card's activity.
  *   POST   .../boards/<boardId>/cards { columnId, title, id? }          a card at the end of its column
  *   PATCH  .../cards/<cardId> { title?, labelIds?, columnId?, index?, description?, due?, hours?, days?, who?, dependsOn? }
  *          change or move it; null clears due, hours, days, who
  *   DELETE .../cards/<cardId>
  *   POST   .../cards/<cardId>/checklists { title, id? }     PATCH, DELETE .../checklists/<checklistId> { title }
  *   POST   .../checklists/<checklistId>/items { text, id? }  PATCH .../items/<itemId> { text?, done?, due?, who?, index? }  DELETE
- *   POST   .../cards/<cardId>/comments { author, text, id? } DELETE .../comments/<commentId>
+ *   POST   .../cards/<cardId>/comments { author, text, id? } PATCH .../comments/<commentId> { author, text } (its author's only)
+ *   DELETE .../comments/<commentId>
  *   POST   .../boards/<boardId>/columns { name, id? }                   a column at the end
  *   PATCH  .../columns/<columnId> { name?, index? }          rename or move it
  *   DELETE .../columns/<columnId>                            only when it holds no card
@@ -85,7 +87,7 @@ function workspaces(req: Connect.IncomingMessage, res: ServerResponse) {
     if (!kind) return end(405);
     // The ids from the address win over the body; applyOp reads only its op's fields and checks each of them.
     const ids = Object.fromEntries(part.flatMap((s, i) => (i % 2 ? [[ID_OF[part[i - 1]], s]] : [])));
-    return run((b) => changeBoard(ws, board, { ...b, kind, ...ids } as Op), m === 'POST' ? 201 : 200);
+    return run(({ by, ...b }) => changeBoard(ws, board, { ...b, kind, ...ids } as Op, by), m === 'POST' ? 201 : 200);
   }
   if (m === 'PATCH') return run((b) => renameBoard(ws, board, b.name));
   if (m === 'DELETE') return run(() => deleteBoard(ws, board));
