@@ -99,8 +99,11 @@ Each phase is one pull request into `main`, with typecheck, tests and a look in 
 | 3 | **Kanban**: columns, cards, drag and drop, labels, add card / column, column count | drag and reorder checked in a browser |
 | 4 | **Card detail**: description, checklists with progress, sub-tasks, due, hours, who, comments | a full card made and reopened in a browser |
 | 5 | **Dashboard view**: choose tiles, saved per view | tile numbers equal a board with known answers (test) |
-| 6 | **Claude**: chat panel, MCP tools (create / move card, tick item, plan to board from `piano.md` with the dates of `gantt.mjs`) | Claude builds a board from a real plan, dates equal the Gantt |
-| 7 | **Share as a proposal**: read-only link + PDF with project, phases, timeline, price, payments, board | opens on a phone, PDF prints clean, design review passes |
-| 8 | **Quality pass**: impeccable critique, simplicity review, docs, release 0.1.0 | same bar as Funnelplan 0.4.0 |
+| 6 | **Agents work inside Buildplan**: MCP write tools (create, move and change cards, comment, checklists, a board from a plan in one call; nothing deleted), each change in the card's activity as Claude's; the open app shows them live; the chat panel works on the board on screen | an agent's card, comment and ticked item show in the open app within 2 s; the chat adds a card and comments |
+| 7 | **Card features like Trello**, the main ones only: checklist upgrades first, then media and attachments with a card cover | a full card with checklists and an image cover made and reopened in a browser |
+| 8 | **Share as a proposal**: read-only link + PDF with project, phases, timeline, price, payments, board | opens on a phone, PDF prints clean, design review passes |
+| 9 | **Quality pass**: impeccable critique, simplicity review, docs, release 0.1.0 | same bar as Funnelplan 0.4.0 |
+
+Direction from Alessio on 16/12/2026: simple like kan.bn, only the kanban and task management; agents work on the boards and leave comments as they do today through the script.
 
 Phases 1 to 3 already replace Kan for Alessio's boards; then a script moves the Kan boards (Funnelplan, vidrev, Vendite, Prodotti e software) into Buildplan.

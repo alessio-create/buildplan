@@ -15,7 +15,7 @@ export const REPO_URL = 'https://github.com/alessio-create/buildplan';
 const CLAUDE_KEY = 'buildplan:claude';
 const STARTERS = [
   'Split a booking app for a dental practice into phases, with hours',
-  'What should I ask a client before quoting a custom build?',
+  'Add a card in In coda for the login page, priority Alta',
 ];
 const uid = () => crypto.randomUUID().slice(0, 8);
 /** The open card, kept in the address (#card=<id>) so a reload opens it again. */
@@ -79,6 +79,7 @@ export default function App() {
   useEffect(() => { refresh(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     setBoard(null);
+    seen.current = ''; // read anew: the next tick reads it again too, in case it changed meanwhile
     if (!open) return;
     let live = true;
     api.get(open.ws).then((w) => { if (live) { setRate(w.rate); setBoard(w.boards.find((b) => b.id === open.board) ?? null); } }, (e) => flash((e as Error).message));
@@ -121,6 +122,7 @@ export default function App() {
     try { applyOp(next, op); } catch (e) { return flash((e as Error).message); }
     boardNow.current = next;
     setBoard(next);
+    changes.current++;
     const here = () => openNow.current?.ws === at.ws && openNow.current?.board === at.board;
     sent.current++;
     api.change(at.ws, at.board, op).then((saved) => {
@@ -131,6 +133,39 @@ export default function App() {
       if (here()) api.get(at.ws).then((w) => { if (here()) setBoard(w.boards.find((x) => x.id === at.board) ?? null); }, () => {});
     });
   };
+  // Changes saved by another process (Claude through the MCP server, a script) show within about 2 s: every second the
+  // files' fingerprint is read, and when it moved the list and the open board are read again. Never while a change of
+  // ours is on its way, nor from a read that a change of ours overtook: the newer state always wins.
+  const changes = useRef(0);
+  const seen = useRef('');
+  useEffect(() => {
+    let busy = false;
+    const t = setInterval(async () => {
+      if (busy || document.hidden || sent.current) return;
+      busy = true;
+      try {
+        const { rev } = await api.rev();
+        const at = openNow.current;
+        if (rev === seen.current) return;
+        if (!at) { // no board open: the list alone can change (an agent made the first workspace or board)
+          const all = await api.list();
+          if (openNow.current || sent.current) return; // a board opened meanwhile: next tick reads it
+          seen.current = rev;
+          setList(all);
+          return;
+        }
+        const mine = changes.current;
+        const [all, w] = await Promise.all([api.list(), api.get(at.ws)]);
+        if (sent.current || mine !== changes.current || openNow.current?.ws !== at.ws || openNow.current?.board !== at.board) return; // overtaken: next tick reads again
+        seen.current = rev;
+        setList(all);
+        setRate(w.rate);
+        const fresh = w.boards.find((b) => b.id === at.board) ?? null;
+        if (JSON.stringify(fresh) !== JSON.stringify(boardNow.current)) setBoard(fresh);
+      } catch { /* the server is away: the next tick tries again */ } finally { busy = false; }
+    }, 1000);
+    return () => clearInterval(t);
+  }, []);
   /** "Open an empty board": the first board there is, or a workspace and a board made for it. */
   const openEmpty = async () => {
     const all = list ?? await refresh();
@@ -198,7 +233,8 @@ export default function App() {
     abort.current = ctrl;
     setBusy({ phase: 'Thinking' });
     try {
-      const say = await chat(said, text, ctrl.signal, (so) => { setBusy({ phase: 'Answering' }); patchTurn(id, { text: so }); });
+      const on = openNow.current && openWs && openInfo ? { ws: openNow.current.ws, wsName: openWs.name, board: openNow.current.board, boardName: openInfo.name } : null;
+      const say = await chat(said, text, on, ctrl.signal, (so: string) => { setBusy({ phase: 'Answering' }); patchTurn(id, { text: so }); });
       patchTurn(id, { text: say, state: 'done', took: Date.now() - at });
     } catch (err) {
       if (ctrl.signal.aborted) patchTurn(id, { state: 'stopped' });
@@ -292,7 +328,7 @@ export default function App() {
             <aside className="detail on-claude" aria-label="Chat">
               <PanelTabs onClose={() => setSide(false)} />
               <Chat turns={turns} text={chatText} onText={setChatText} busy={!!busy} phase={busy?.phase ?? null}
-                placeholder="Ask about a build: phases, tasks, hours" intro="Talk through a build with Claude: the phases, the tasks, the hours, what to ask the client. Boards Claude can change come in a later version."
+                placeholder="Ask about a build: phases, tasks, hours" intro="Talk through a build with Claude: the phases, the tasks, the hours. Ask it to add cards, move them, comment or tick a checklist: it works on the board on screen."
                 starters={STARTERS} claude={{ on: claudeOn, state: claude, toggle: setClaudeOn, recheck: recheckClaude }} hostedLink={hosted ? `${REPO_URL}#run-it` : null}
                 setupLink={`${REPO_URL}#run-it`} focusAt={chatFocus}
                 queue={queue} onQueue={(t) => setQueue((q) => [...q, { id: uid(), text: t }])} onUnqueue={(qid) => setQueue((q) => q.filter((m) => m.id !== qid))} onSendQueued={sendQueued}

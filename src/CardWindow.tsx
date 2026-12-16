@@ -222,7 +222,7 @@ function Activity({ card, focusAt, onOp, onAskDelete }: { card: Card; focusAt: n
     ...card.comments.map((m) => ({ at: m.at, comment: m })),
     ...(only ? [] : (card.activity ?? []).map((a) => ({ at: a.at, change: a }))),
   ];
-  entries.sort((x, y) => y.at.localeCompare(x.at));
+  entries.reverse().sort((x, y) => y.at.localeCompare(x.at)); // reversed first: changes made in the same millisecond (a tool call) stay newest first
 
   return (
     <section className="cw-activity" aria-label="Activity">

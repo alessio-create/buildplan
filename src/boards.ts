@@ -17,6 +17,8 @@ async function call<T>(path: string, method = 'GET', body?: unknown): Promise<T>
 
 export const api = {
   list: () => call<WorkspaceInfo[]>(''),
+  /** A fingerprint of the files: it moves when anything is saved, here or by another process (Claude's MCP server). */
+  rev: () => call<{ rev: string }>('?rev'),
   get: (ws: string) => call<Workspace>(`/${ws}`),
   createWorkspace: (name: string) => call<Workspace>('', 'POST', { name }),
   renameWorkspace: (ws: string, name: string) => call<object>(`/${ws}`, 'PATCH', { name }),

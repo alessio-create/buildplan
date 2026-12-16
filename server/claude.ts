@@ -4,6 +4,9 @@ import { execFile, spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { DIR } from './store.ts';
+import { CHAT_TOOLS } from './tools.ts';
 
 // The npm install puts a .cmd shim on PATH on Windows; launch the real executable instead,
 // never through a shell, so nothing in a prompt can be read as a command.
@@ -32,11 +35,22 @@ export type RunResult = { text: string; structured?: unknown };
 export const CLAUDE_LIMIT = 10 * 60_000;
 
 /**
- * One Claude turn: our own system prompt, no tools, no project files, no saved session.
- * onText receives the text as it streams in. Stopped after `limitMs` (CLAUDE_LIMIT), as when the tab closes.
+ * Claude Code's flags for a turn that may work on the boards: Buildplan's own MCP server (server/mcp.ts, on the same
+ * folder as this server) and nothing else, its tools allowed by name, anything else refused without asking.
+ * Built-in tools stay off (--tools ""), so no shell and no files.
+ */
+export const boardFlags = () => [
+  '--mcp-config', JSON.stringify({ mcpServers: { buildplan: { command: process.execPath, args: [MCP], env: { BUILDPLAN_HOME: DIR } } } }),
+  '--allowedTools', CHAT_TOOLS.join(','), '--permission-mode', 'dontAsk',
+];
+const MCP = fileURLToPath(new URL('./mcp.ts', import.meta.url));
+
+/**
+ * One Claude turn: our own system prompt, no built-in tools, no project files, no saved session; with `board`, the
+ * Buildplan tools (boardFlags). onText receives the text as it streams in. Stopped after `limitMs` (CLAUDE_LIMIT), as when the tab closes.
  */
 export function runClaude(
-  { system, prompt, schema }: { system: string; prompt: string; schema?: object },
+  { system, prompt, schema, board }: { system: string; prompt: string; schema?: object; board?: boolean },
   onText: (chunk: string) => void,
   signal?: AbortSignal,
   limitMs = CLAUDE_LIMIT,
@@ -46,6 +60,7 @@ export function runClaude(
     '--tools', '', '--system-prompt', system, '--setting-sources', '', '--strict-mcp-config', '--no-session-persistence',
   ];
   if (schema) args.push('--json-schema', JSON.stringify(schema));
+  if (board) args.push(...boardFlags());
   return new Promise((resolve, reject) => {
     const child = spawn(claudeBin(), args, { cwd: tmpdir(), windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
     signal?.addEventListener('abort', () => child.kill());

@@ -4,7 +4,7 @@ import type { Plugin, Connect } from 'vite';
 import type { ServerResponse } from 'node:http';
 import { claudeVersion, runClaude } from './claude.ts';
 import {
-  NotFound, changeBoard, createBoard, createWorkspace, deleteBoard, deleteWorkspace, listWorkspaces, readWorkspace, renameBoard, renameWorkspace,
+  NotFound, changeBoard, createBoard, createWorkspace, deleteBoard, deleteWorkspace, listWorkspaces, readWorkspace, renameBoard, renameWorkspace, revision,
 } from './store.ts';
 import { ID, ID_OF, ROUTES, type Op } from '../src/model.ts';
 
@@ -34,6 +34,7 @@ function trusted(req: Connect.IncomingMessage) {
 /**
  * The workspaces, on this computer's disk (server/store.ts):
  *   GET  /api/workspaces                  every workspace with its boards' names
+ *   GET  /api/workspaces?rev              { rev }: a fingerprint of the files that any save moves (the app reads it every second)
  *   POST /api/workspaces { name }         a new workspace           GET /api/workspaces/<id>   one, whole
  *   PATCH /api/workspaces/<id> { name }   rename                    DELETE /api/workspaces/<id>
  *   POST /api/workspaces/<id>/boards { name }   a new board, with the default columns, labels and a Kanban view
@@ -77,6 +78,7 @@ function workspaces(req: Connect.IncomingMessage, res: ServerResponse) {
     }
   });
   const m = req.method;
+  if (req.url === '/api/workspaces?rev' && m === 'GET') return run(() => ({ rev: revision() }));
   if (!ws) return m === 'GET' ? run(() => listWorkspaces()) : m === 'POST' ? run((b) => createWorkspace(b.name), 201) : end(405);
   if (!boards) {
     if (m === 'GET') return run(() => { const w = readWorkspace(ws); if (!w) throw new NotFound('No workspace with that id.'); return w; });
@@ -112,7 +114,7 @@ export const handler: Connect.NextHandleFunction = (req, res: ServerResponse, ne
 
   if (req.method === 'POST' && req.url === '/api/claude') {
     return readBody(req, res, async (body) => {
-      let input: { system?: unknown; prompt?: unknown; schema?: unknown };
+      let input: { system?: unknown; prompt?: unknown; schema?: unknown; board?: unknown };
       try { input = JSON.parse(body); } catch { res.statusCode = 400; return res.end('Bad request'); }
       if (!input || typeof input !== 'object' || typeof input.system !== 'string' || typeof input.prompt !== 'string') { res.statusCode = 400; return res.end('Bad request'); }
       res.writeHead(200, { 'content-type': 'application/x-ndjson', 'cache-control': 'no-store' });
@@ -120,7 +122,7 @@ export const handler: Connect.NextHandleFunction = (req, res: ServerResponse, ne
       res.on('close', () => { if (!res.writableEnded) stop.abort(); });
       try {
         const out = await runClaude(
-          { system: input.system, prompt: input.prompt, schema: input.schema && typeof input.schema === 'object' ? input.schema : undefined },
+          { system: input.system, prompt: input.prompt, schema: input.schema && typeof input.schema === 'object' ? input.schema : undefined, board: input.board === true },
           (t) => res.write(JSON.stringify({ t }) + '\n'),
           stop.signal,
         );

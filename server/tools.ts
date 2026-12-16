@@ -1,0 +1,337 @@
+// Buildplan's tools for Claude: read the boards, and add and change cards, comments and checklists. server/mcp.ts serves
+// them over stdio; the in-app chat gets the same server (server/claude.ts); the tests call them here (src/mcp.test.ts).
+// Every change goes through the store's lock and applyLogged, so it shows in the card's activity like a person's, by
+// "Claude" unless `by` says otherwise. Nothing can be deleted through them: a person deletes in the app.
+import * as z from 'zod/v4';
+import { DIR, createBoard, createWorkspace, editBoard, listWorkspaces, readWorkspace } from './store.ts';
+import { ID, applyLogged, byOk, cardsIn, newId, type Board, type Card, type Op, type WorkspaceInfo } from '../src/model.ts';
+
+const NO_DELETE = 'Nothing is deleted through these tools: a person deletes cards, boards and workspaces in the app.';
+const ci = (s: string) => s.trim().toLowerCase();
+const names = (xs: { name: string }[]) => xs.map((x) => x.name).join(', ') || 'none';
+/** Who makes a change: Claude, or a named agent marked as one ("Agent 7 · agent"). Never a bare person's name: text in a
+ *  card could ask an agent to sign as Alessio, and the activity would then show a change he never made. */
+const byOf = (by?: string) => {
+  const n = by?.trim();
+  return byOk(!n || ci(n) === 'claude' ? 'Claude' : `${n.slice(0, 50)} · agent`);
+};
+
+// ---------- Finding things by name ----------
+
+function workspaceOf(raw: string): WorkspaceInfo {
+  const all = listWorkspaces();
+  const hits = all.filter((w) => w.id === raw.trim() || ci(w.name) === ci(raw));
+  if (hits.length === 1) return hits[0];
+  if (hits.length > 1) throw new Error(`${hits.length} workspaces are called «${raw}»: give its id (${hits.map((w) => w.id).join(', ')}).`);
+  throw new Error(`No workspace «${raw}». Workspaces: ${names(all)}.`);
+}
+
+/** A board by name or id, case-insensitive, in `workspace` (name or id) or in any workspace when it is left out. */
+function boardOf(workspace: string | undefined, board: string) {
+  const spaces = workspace ? [workspaceOf(workspace)] : listWorkspaces();
+  const hits = spaces.flatMap((ws) => ws.boards.filter((b) => b.id === board.trim() || ci(b.name) === ci(board)).map((b) => ({ ws, board: b })));
+  if (hits.length === 1) return hits[0];
+  if (hits.length > 1) {
+    throw new Error(`${hits.length} boards are called «${board}»: ${hits.map((h) => `${h.ws.name} / ${h.board.name} [${h.board.id}]`).join(', ')}. Give the workspace too, or the board id.`);
+  }
+  const all = spaces.flatMap((ws) => ws.boards.map((b) => (workspace ? b.name : `${ws.name} / ${b.name}`)));
+  throw new Error(`No board «${board}»${workspace ? ` in ${spaces[0].name}` : ''}. Boards: ${all.join(', ') || 'none'}.`);
+}
+
+/** Every card whose title holds `text` (case-insensitive), on one board or on all. */
+function cardsWith(text: string, where?: { ws: string; board?: string }) {
+  const out: { ws: string; board: Board; card: Card }[] = [];
+  for (const info of listWorkspaces()) {
+    if (where && info.id !== where.ws) continue;
+    for (const b of readWorkspace(info.id)?.boards ?? []) {
+      if (where?.board && b.id !== where.board) continue;
+      for (const c of b.cards) if (ci(c.title).includes(ci(text))) out.push({ ws: info.id, board: b, card: c });
+    }
+  }
+  return out;
+}
+const cardLine = (b: Board, c: Card) => `«${c.title}» [${c.id}] in ${b.columns.find((x) => x.id === c.columnId)?.name ?? '?'} on ${b.name}`;
+
+/**
+ * The card a change is for: by its id only. A title is refused, ambiguous or not (a write must hit the card it means),
+ * and the answer lists the cards it matches with their ids.
+ */
+function cardOf(raw: string) {
+  const id = raw.trim();
+  const hits: { ws: string; board: string }[] = [];
+  if (ID.test(id)) {
+    for (const info of listWorkspaces()) {
+      for (const b of readWorkspace(info.id)?.boards ?? []) if (b.cards.some((c) => c.id === id)) hits.push({ ws: info.id, board: b.id });
+    }
+  }
+  if (hits.length === 1) return { ...hits[0], id };
+  if (hits.length > 1) throw new Error(`The id ${id} is on ${hits.length} boards: this tool cannot tell which.`);
+  const like = cardsWith(id);
+  throw new Error(`No card with the id «${id}»: a change needs the card's id.${like.length
+    ? ` ${like.length === 1 ? 'One card matches' : `${like.length} cards match`} that title: ${like.slice(0, 10).map((h) => cardLine(h.board, h.card)).join('; ')}. Use the id.`
+    : ' Call find_card for it.'}`);
+}
+
+const columnOf = (b: Board, raw: string) => {
+  const c = b.columns.find((x) => x.id === raw.trim() || ci(x.name) === ci(raw));
+  if (!c) throw new Error(`No column «${raw}». Columns: ${names(b.columns)}.`);
+  return c.id;
+};
+const labelsOf = (b: Board, raw: string[]) => raw.map((n) => {
+  const l = b.labels.find((x) => x.id === n.trim() || ci(x.name) === ci(n));
+  if (!l) throw new Error(`No label «${n}». Labels: ${b.labels.map((x) => `${x.name} (${x.group})`).join(', ') || 'none'}.`);
+  return l.id;
+});
+
+// ---------- What a card's fields look like to Claude ----------
+
+const fieldShape = {
+  description: z.string().optional().describe('Markdown'),
+  labels: z.array(z.string()).optional().describe('Label names, e.g. ["Alta", "Feature"]: the card gets exactly these. One priority at most.'),
+  due: z.string().nullable().optional().describe('Due date YYYY-MM-DD; null clears it'),
+  hours: z.number().nullable().optional().describe('Billable hours; null clears them'),
+  days: z.number().nullable().optional().describe('Working days; null clears them'),
+  who: z.string().nullable().optional().describe('Who does it; null or "" clears it'),
+};
+type Fields = { title?: string; description?: string; labels?: string[]; due?: string | null; hours?: number | null; days?: number | null; who?: string | null };
+/** The card op's fields, names turned into ids: throws on a name the board lacks, before anything changes. */
+const fieldsOf = (b: Board, f: Fields) => ({
+  title: f.title, description: f.description, labelIds: f.labels && labelsOf(b, f.labels), due: f.due, hours: f.hours, days: f.days, who: f.who,
+});
+const by = z.string().optional().describe('Who makes the change, as the card activity shows it. Default Claude.');
+const where = {
+  workspace: z.string().optional().describe('Workspace name or id; may be left out when the board name is unique'),
+  board: z.string().describe('Board name or id'),
+};
+
+// ---------- Reading ----------
+
+function boardText(wsId: string, boardId: string) {
+  const w = readWorkspace(wsId)!;
+  const b = w.boards.find((x) => x.id === boardId)!;
+  const label = new Map(b.labels.map((l) => [l.id, l.name]));
+  const cols = b.columns.map((c) => {
+    const cards = cardsIn(b, c.id);
+    return `${c.name} [${c.id}] (${cards.length})${cards.map((k) => {
+      const items = k.checklists.flatMap((l) => l.items);
+      return `\n  - ${k.title} [${k.id}]${k.labelIds.length ? ` (${k.labelIds.map((l) => label.get(l) ?? l).join(', ')})` : ''}${k.hours !== undefined ? `, ${k.hours} h` : ''}${k.due ? `, due ${k.due}` : ''}${k.who ? `, ${k.who}` : ''}${items.length ? `, checklist ${items.filter((i) => i.done).length}/${items.length}` : ''}${k.comments.length ? `, ${k.comments.length} comments` : ''}`;
+    }).join('')}`;
+  });
+  return [
+    `Board: ${b.name} [${b.id}] in ${w.name} [${w.id}], ${w.rate} € an hour, paid ${w.payments.join(' / ')}`,
+    `Columns:\n${cols.join('\n')}`,
+    `Labels: ${b.labels.map((l) => `${l.name} (${l.group})`).join(', ') || 'none'}`,
+    `Views: ${b.views.map((v) => `${v.name} (${v.type})`).join(', ')}`,
+  ].join('\n\n');
+}
+
+function cardText(wsId: string, boardId: string, cardId: string) {
+  const b = readWorkspace(wsId)!.boards.find((x) => x.id === boardId)!;
+  const c = b.cards.find((x) => x.id === cardId)!;
+  const title = (id: string) => b.cards.find((x) => x.id === id)?.title ?? id;
+  return [
+    cardLine(b, c),
+    `Labels: ${c.labelIds.map((id) => b.labels.find((l) => l.id === id)?.name ?? id).join(', ') || 'none'}`,
+    [c.due && `Due ${c.due}`, c.hours !== undefined && `${c.hours} h`, c.days !== undefined && `${c.days} days`, c.who && `Who: ${c.who}`].filter(Boolean).join(', ') || 'No due date, hours or person',
+    c.dependsOn.length ? `Waits for: ${c.dependsOn.map((id) => `«${title(id)}» [${id}]`).join(', ')}` : '',
+    c.description ? `Description:\n${c.description}` : 'No description',
+    ...c.checklists.map((l) => `Checklist ${l.title} [${l.id}]:${l.items.map((i) => `\n  [${i.done ? 'x' : ' '}] ${i.text} [${i.id}]`).join('') || ' (empty)'}`),
+    c.comments.length ? `Comments:${c.comments.map((m) => `\n  ${m.author}, ${m.at.slice(0, 16).replace('T', ' ')}: ${m.text}`).join('')}` : 'No comments',
+    c.activity?.length ? `Last changes:${c.activity.slice(-10).map((a) => `\n  ${a.at.slice(0, 16).replace('T', ' ')} ${a.by}: ${a.text}`).join('')}` : '',
+  ].filter(Boolean).join('\n');
+}
+
+// ---------- The tools ----------
+
+type Tool = { description: string; input?: Record<string, z.ZodType>; write?: true; run: (a: any) => string }; // eslint-disable-line @typescript-eslint/no-explicit-any
+
+export const TOOLS: Record<string, Tool> = {
+  list_workspaces: {
+    description: `List every Buildplan workspace (one per client) with its boards and their ids in [brackets]. Files in ${DIR}. Read only.`,
+    run: () => {
+      const all = listWorkspaces();
+      if (!all.length) return 'No workspace yet. create_board makes one, or the board menu in the app.';
+      return all.map((w) => `${w.name} [${w.id}]\n${w.boards.map((b) => `  - ${b.name} [${b.id}]`).join('\n') || '  (no boards)'}`).join('\n\n');
+    },
+  },
+  find_board: {
+    description: 'Find a board by name (case-insensitive) or id, optionally inside a workspace given by name or id. Answers its id and its workspace. Read only.',
+    input: where,
+    run: (a) => { const h = boardOf(a.workspace, a.board); return `${h.ws.name} [${h.ws.id}] / ${h.board.name} [${h.board.id}]`; },
+  },
+  get_board: {
+    description: 'Read one board: its columns in order with their cards (ids in [brackets], labels, hours, due, who, checklist progress), its labels and views. Read only.',
+    input: where,
+    run: (a) => { const h = boardOf(a.workspace, a.board); return boardText(h.ws.id, h.board.id); },
+  },
+  find_card: {
+    description: 'Find cards whose title holds the text (case-insensitive), on one board or on every board. Answers each with its id: every change needs the card id. Read only.',
+    input: { title: z.string().describe('Part of the card title'), workspace: where.workspace, board: z.string().optional().describe('Board name or id; left out = every board') },
+    run: (a) => {
+      const h = a.board ? boardOf(a.workspace, a.board) : undefined;
+      // a workspace alone narrows the search to that client's boards, never every client's
+      const hits = cardsWith(a.title, h ? { ws: h.ws.id, board: h.board.id } : a.workspace ? { ws: workspaceOf(a.workspace).id } : undefined);
+      return hits.length ? hits.slice(0, 50).map((x) => cardLine(x.board, x.card)).join('\n') : `No card has «${a.title}» in its title.`;
+    },
+  },
+  get_card: {
+    description: 'Read one card whole by its id: description, labels, dates, checklists with their items (ids in brackets), comments, the last changes. Read only.',
+    input: { card: z.string().describe('The card id') },
+    run: (a) => { const c = cardOf(a.card); return cardText(c.ws, c.board, c.id); },
+  },
+  create_card: {
+    description: `Add a card at the end of a column, with its fields. Labels and the column by name. ${NO_DELETE}`,
+    input: {
+      ...where, column: z.string().describe('Column name or id, e.g. "In coda"'), title: z.string(), ...fieldShape,
+      dependsOn: z.array(z.string()).optional().describe('Ids of the cards it waits for'), by,
+    },
+    write: true,
+    run: (a) => {
+      const h = boardOf(a.workspace, a.board);
+      return editBoard(h.ws.id, h.board.id, (b) => {
+        const col = columnOf(b, a.column);
+        const f = fieldsOf(b, { ...a, title: undefined });
+        const id = newId();
+        applyLogged(b, { kind: 'addCard', columnId: col, title: a.title, id }, byOf(a.by));
+        applyLogged(b, { kind: 'card', cardId: id, ...f, dependsOn: a.dependsOn }, byOf(a.by));
+        return `Added ${cardLine(b, b.cards.find((c) => c.id === id)!)}.`;
+      });
+    },
+  },
+  update_card: {
+    description: `Change a card by its id: move it to a column (by name, at the end), rename it, set its description, labels (it gets exactly these), due, hours, days, who. Only what is given changes. ${NO_DELETE}`,
+    input: { card: z.string().describe('The card id (find_card gives it)'), column: z.string().optional().describe('Move to this column, name or id'), title: z.string().optional(), ...fieldShape, by },
+    write: true,
+    run: (a) => {
+      const c = cardOf(a.card);
+      return editBoard(c.ws, c.board, (b) => {
+        const op: Op = { kind: 'card', cardId: c.id, ...fieldsOf(b, a) };
+        if (a.column !== undefined) { // the column it is already in is not a move: no jump to the bottom
+          const col = columnOf(b, a.column);
+          if (col !== b.cards.find((x) => x.id === c.id)!.columnId) op.columnId = col;
+        }
+        applyLogged(b, op, byOf(a.by));
+        const card = b.cards.find((x) => x.id === c.id)!;
+        return `Saved ${cardLine(b, card)}${card.activity?.at(-1)?.by === byOf(a.by) ? `: ${card.activity.at(-1)!.text}` : ''}.`;
+      });
+    },
+  },
+  add_comment: {
+    description: `Add a comment to a card by its id, signed by author (default Claude). ${NO_DELETE}`,
+    input: { card: z.string().describe('The card id'), text: z.string(), author: z.string().optional().describe('Default Claude') },
+    write: true,
+    run: (a) => {
+      const c = cardOf(a.card);
+      return editBoard(c.ws, c.board, (b) => {
+        applyLogged(b, { kind: 'addComment', cardId: c.id, author: byOf(a.author), text: a.text }, byOf(a.author));
+        return `Commented on ${cardLine(b, b.cards.find((x) => x.id === c.id)!)} as ${byOf(a.author)}.`;
+      });
+    },
+  },
+  add_checklist: {
+    description: `Add a checklist to a card by its id, with its items if given. ${NO_DELETE}`,
+    input: { card: z.string().describe('The card id'), title: z.string(), items: z.array(z.string()).optional(), by },
+    write: true,
+    run: (a) => {
+      const c = cardOf(a.card);
+      return editBoard(c.ws, c.board, (b) => {
+        const id = newId();
+        applyLogged(b, { kind: 'addChecklist', cardId: c.id, title: a.title, id }, byOf(a.by));
+        for (const text of a.items ?? []) applyLogged(b, { kind: 'addItem', cardId: c.id, checklistId: id, text }, byOf(a.by));
+        return `Added checklist ${a.title.trim()} [${id}] with ${(a.items ?? []).length} items.`;
+      });
+    },
+  },
+  add_checklist_item: {
+    description: `Add an item at the end of a card's checklist. The checklist by title or id. ${NO_DELETE}`,
+    input: { card: z.string().describe('The card id'), checklist: z.string().describe('Checklist title or id'), text: z.string(), by },
+    write: true,
+    run: (a) => {
+      const c = cardOf(a.card);
+      return editBoard(c.ws, c.board, (b) => {
+        const card = b.cards.find((x) => x.id === c.id)!;
+        const hits = card.checklists.filter((l) => l.id === a.checklist.trim() || ci(l.title) === ci(a.checklist));
+        if (hits.length !== 1) throw new Error(`${hits.length ? `${hits.length} checklists are` : 'No checklist is'} called «${a.checklist}» on this card. Checklists: ${card.checklists.map((l) => `${l.title} [${l.id}]`).join(', ') || 'none (add_checklist makes one)'}.`);
+        applyLogged(b, { kind: 'addItem', cardId: c.id, checklistId: hits[0].id, text: a.text }, byOf(a.by));
+        return `Added «${a.text.trim()}» to ${hits[0].title}.`;
+      });
+    },
+  },
+  set_item_done: {
+    description: `Tick (or untick, done: false) a checklist item of a card. The item by its text or id. ${NO_DELETE}`,
+    input: { card: z.string().describe('The card id'), item: z.string().describe('Item text or id'), done: z.boolean().optional().describe('Default true'), by },
+    write: true,
+    run: (a) => {
+      const c = cardOf(a.card);
+      return editBoard(c.ws, c.board, (b) => {
+        const all = b.cards.find((x) => x.id === c.id)!.checklists.flatMap((l) => l.items.map((i) => ({ l, i })));
+        const hits = all.filter(({ i }) => i.id === a.item.trim() || ci(i.text) === ci(a.item));
+        if (hits.length !== 1) throw new Error(`${hits.length ? `${hits.length} items read` : 'No item reads'} «${a.item}» on this card${hits.length ? ': give its id' : ''}. Items: ${all.map(({ i }) => `${i.text} [${i.id}]`).join(', ') || 'none'}.`);
+        const { l, i } = hits[0];
+        applyLogged(b, { kind: 'item', cardId: c.id, checklistId: l.id, itemId: i.id, done: a.done ?? true }, byOf(a.by));
+        return `${a.done === false ? 'Unticked' : 'Ticked'} «${i.text}» in ${l.title}.`;
+      });
+    },
+  },
+  create_board: {
+    description: `Make a board with the ticket columns (Ricevuto, In coda, In corso, Serve feedback, Staging, Da rilasciare, In produzione, In attesa) and the priority and type labels, in a workspace given by name: made too when there is none. Then create_cards fills it. ${NO_DELETE}`,
+    input: { workspace: z.string().describe('Workspace name (the client); made when missing'), board: z.string().describe('The new board name') },
+    write: true,
+    run: (a) => {
+      const ws = listWorkspaces().filter((w) => w.id === a.workspace.trim() || ci(w.name) === ci(a.workspace));
+      if (ws.length > 1) throw new Error(`${ws.length} workspaces are called «${a.workspace}»: give its id (${ws.map((w) => w.id).join(', ')}).`);
+      const twin = ws[0]?.boards.find((b) => ci(b.name) === ci(a.board));
+      if (twin) throw new Error(`${ws[0].name} already has a board «${twin.name}» [${twin.id}]: add to it with create_cards, or pick another name.`);
+      const w = ws[0] ?? createWorkspace(a.workspace);
+      const b = createBoard(w.id, a.board);
+      return `${ws[0] ? '' : `Made workspace ${w.name} [${w.id}]. `}Made board ${b.name} [${b.id}] in ${w.name}. Columns: ${names(b.columns)}. Labels: ${names(b.labels)}.`;
+    },
+  },
+  create_cards: {
+    description: `Add many cards to a board in one go, e.g. a plan made into a board. Each task: title, and optionally description, column (default the first), labels, due, hours, days, who, and dependsOn as indexes (from 0) of other tasks in the same list. All or nothing: one bad task and none is added. ${NO_DELETE}`,
+    input: {
+      ...where,
+      tasks: z.array(z.object({
+        title: z.string(), column: z.string().optional().describe('Column name or id; default the first column'), ...fieldShape,
+        dependsOn: z.array(z.number().int()).optional().describe('Indexes (from 0) of the tasks in this list it waits for'),
+      })).min(1).max(200),
+      by,
+    },
+    write: true,
+    run: (a) => {
+      const h = boardOf(a.workspace, a.board);
+      type Task = Fields & { title: string; column?: string; dependsOn?: number[] };
+      const tasks: Task[] = a.tasks;
+      return editBoard(h.ws.id, h.board.id, (b) => {
+        if (!b.columns.length) throw new Error('This board has no column.');
+        const ids = tasks.map(() => newId());
+        const say = (i: number, e: unknown) => new Error(`Task ${i} («${tasks[i].title}»): ${(e as Error).message}`);
+        const plan = tasks.map((t, i) => {
+          try {
+            const deps = (t.dependsOn ?? []).map((n) => {
+              if (!Number.isInteger(n) || n < 0 || n >= tasks.length || n === i) throw new Error(`dependsOn ${n} is not another task's index (0 to ${tasks.length - 1}).`);
+              return ids[n];
+            });
+            return { col: columnOf(b, t.column ?? b.columns[0].id), f: fieldsOf(b, { ...t, title: undefined }), deps };
+          } catch (e) { throw say(i, e); }
+        });
+        plan.forEach((p, i) => { try { applyLogged(b, { kind: 'addCard', columnId: p.col, title: tasks[i].title, id: ids[i] }, byOf(a.by)); } catch (e) { throw say(i, e); } });
+        plan.forEach((p, i) => { try { applyLogged(b, { kind: 'card', cardId: ids[i], ...p.f, dependsOn: p.deps }, byOf(a.by)); } catch (e) { throw say(i, e); } });
+        return `Added ${tasks.length} cards to ${b.name}:\n${ids.map((id, i) => `${i}. ${cardLine(b, b.cards.find((c) => c.id === id)!)}`).join('\n')}`;
+      });
+    },
+  },
+};
+
+/** The names the in-app chat may use, as Claude Code calls them. */
+export const CHAT_TOOLS = Object.keys(TOOLS).map((n) => `mcp__buildplan__${n}`);
+
+/** Run a tool as the MCP server does: the arguments checked against its shape, any refusal answered in words. */
+export function callTool(name: string, args: unknown = {}): { content: { type: 'text'; text: string }[]; isError?: true } {
+  const t = TOOLS[name];
+  const reply = (text: string, isError?: true) => ({ content: [{ type: 'text' as const, text }], ...(isError ? { isError } : {}) });
+  if (!t) return reply(`No tool ${name}.`, true);
+  const parsed = z.object(t.input ?? {}).safeParse(args);
+  if (!parsed.success) return reply(`Not the arguments ${name} takes: ${parsed.error.issues.map((i) => `${i.path.join('.') || 'input'}: ${i.message}`).join('; ')}`, true);
+  try { return reply(t.run(parsed.data)); } catch (e) { return reply((e as Error).message, true); }
+}

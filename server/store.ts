@@ -140,5 +140,19 @@ export const deleteBoard = (workspaceId: string, boardId: string) => {
  */
 export const changeBoard = (workspaceId: string, boardId: string, op: Op, by?: unknown): Board => {
   const who = byOk(by);
-  return change(workspaceId, (w) => { const b = boardIn(w, boardId); applyLogged(b, op, who); return b; });
+  return editBoard(workspaceId, boardId, (b) => { applyLogged(b, op, who); return b; });
 };
+
+/** Change one board under the lock with `fn` (several applyLogged at once, as Claude's tools do): nothing is saved when it throws. */
+export const editBoard = <T>(workspaceId: string, boardId: string, fn: (b: Board) => T): T => change(workspaceId, (w) => fn(boardIn(w, boardId)));
+
+/**
+ * A fingerprint of every workspace file (name, time, size): it moves whenever one is saved, by this process or another
+ * (Claude's MCP server, a script). The open app reads it every second to show those changes.
+ */
+export function revision(): string {
+  if (!existsSync(WS)) return '';
+  return readdirSync(WS).filter((f) => f.endsWith('.json')).map((f) => {
+    try { const s = statSync(join(WS, f)); return `${f}:${s.mtimeMs}:${s.size}`; } catch { return ''; } // deleted meanwhile
+  }).join('|');
+}
