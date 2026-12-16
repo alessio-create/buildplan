@@ -74,24 +74,43 @@ test('create_card: the card with its fields lands in the file, its activity by C
   ]);
 });
 
-test('update_card moves and changes a card; `by` names someone else', () => {
+test('update_card moves and changes a card; `by` names another agent, marked as one', () => {
   const [id] = ids(ok('create_card', { board: BOARD, column: 'In coda', title: 'Login page' }));
   assert.equal(ok('update_card', { card: id, column: 'IN CORSO' }), `Saved «Login page» [${id}] in In corso on App prenotazioni: moved from In coda to In corso.`);
   ok('update_card', { card: id, labels: ['Media'], hours: 3, who: 'Hodaya', by: 'Agent 7' });
   const c = cardOn(id);
   assert.equal(c.columnId, col('In corso'));
   assert.deepEqual(c.activity!.slice(-2).map((a) => [a.by, a.text]), [
-    ['Claude', 'moved from In coda to In corso'], ['Agent 7', 'set priority Media, set the hours to 3 hours, gave it to Hodaya'],
+    ['Claude', 'moved from In coda to In corso'], ['Agent 7 · agent', 'set priority Media, set the hours to 3 hours, gave it to Hodaya'],
   ]);
   ok('update_card', { card: id, hours: null, who: null });
   assert.deepEqual([cardOn(id).hours, cardOn(id).who], [undefined, undefined]);
 });
 
-test('add_comment: signed Claude, or the author given', () => {
+test('add_comment: signed Claude; a name given is marked as an agent, never a bare person', () => {
   const [id] = ids(ok('create_card', { board: BOARD, column: 'In corso', title: 'Fase 4 · Card detail' }));
   assert.match(ok('add_comment', { card: id, text: 'Tests pass.' }), /as Claude\.$/);
   ok('add_comment', { card: id, text: 'Seen.', author: 'Alessio' });
-  assert.deepEqual(cardOn(id).comments.map((m) => [m.author, m.text]), [['Claude', 'Tests pass.'], ['Alessio', 'Seen.']]);
+  assert.deepEqual(cardOn(id).comments.map((m) => [m.author, m.text]), [['Claude', 'Tests pass.'], ['Alessio · agent', 'Seen.']]);
+});
+
+test('update_card to the column the card is already in: it keeps its place and logs no move', () => {
+  const a = ids(ok('create_card', { board: BOARD, column: 'Staging', title: 'Stay first' }))[0];
+  ok('create_card', { board: BOARD, column: 'Staging', title: 'Second in staging' });
+  const before = cardOn(a).activity!.length;
+  ok('update_card', { card: a, column: 'Staging', hours: 2 });
+  assert.equal(cardOn(a).order, 0);
+  assert.deepEqual(cardOn(a).activity!.slice(before).map((x) => x.text), ['set the hours to 2 hours']);
+});
+
+test('find_card with a workspace and no board searches only that client', () => {
+  ok('create_board', { workspace: 'Other client', board: 'Their app' });
+  ok('create_card', { workspace: 'Other client', board: 'Their app', column: 'In coda', title: 'Shared title login' });
+  ok('create_card', { board: BOARD, column: 'In coda', title: 'Shared title login' });
+  const mine = ok('find_card', { title: 'Shared title login', workspace: 'Studio Rossi' }).split('\n');
+  assert.equal(mine.length, 1);
+  assert.match(mine[0], /on App prenotazioni$/);
+  assert.equal(ok('find_card', { title: 'Shared title login' }).split('\n').length, 2);
 });
 
 test('add_checklist, add_checklist_item and set_item_done, each in the activity as Claude', () => {

@@ -9,8 +9,12 @@ import { ID, applyLogged, byOk, cardsIn, newId, type Board, type Card, type Op, 
 const NO_DELETE = 'Nothing is deleted through these tools: a person deletes cards, boards and workspaces in the app.';
 const ci = (s: string) => s.trim().toLowerCase();
 const names = (xs: { name: string }[]) => xs.map((x) => x.name).join(', ') || 'none';
-/** Who makes a change: `by` as given (1 to 60 characters), else Claude. */
-const byOf = (by?: string) => byOk(by ?? 'Claude');
+/** Who makes a change: Claude, or a named agent marked as one ("Agent 7 · agent"). Never a bare person's name: text in a
+ *  card could ask an agent to sign as Alessio, and the activity would then show a change he never made. */
+const byOf = (by?: string) => {
+  const n = by?.trim();
+  return byOk(!n || ci(n) === 'claude' ? 'Claude' : `${n.slice(0, 50)} · agent`);
+};
 
 // ---------- Finding things by name ----------
 
@@ -35,12 +39,12 @@ function boardOf(workspace: string | undefined, board: string) {
 }
 
 /** Every card whose title holds `text` (case-insensitive), on one board or on all. */
-function cardsWith(text: string, where?: { ws: string; board: string }) {
+function cardsWith(text: string, where?: { ws: string; board?: string }) {
   const out: { ws: string; board: Board; card: Card }[] = [];
   for (const info of listWorkspaces()) {
     if (where && info.id !== where.ws) continue;
     for (const b of readWorkspace(info.id)?.boards ?? []) {
-      if (where && b.id !== where.board) continue;
+      if (where?.board && b.id !== where.board) continue;
       for (const c of b.cards) if (ci(c.title).includes(ci(text))) out.push({ ws: info.id, board: b, card: c });
     }
   }
@@ -165,7 +169,8 @@ export const TOOLS: Record<string, Tool> = {
     input: { title: z.string().describe('Part of the card title'), workspace: where.workspace, board: z.string().optional().describe('Board name or id; left out = every board') },
     run: (a) => {
       const h = a.board ? boardOf(a.workspace, a.board) : undefined;
-      const hits = cardsWith(a.title, h && { ws: h.ws.id, board: h.board.id });
+      // a workspace alone narrows the search to that client's boards, never every client's
+      const hits = cardsWith(a.title, h ? { ws: h.ws.id, board: h.board.id } : a.workspace ? { ws: workspaceOf(a.workspace).id } : undefined);
       return hits.length ? hits.slice(0, 50).map((x) => cardLine(x.board, x.card)).join('\n') : `No card has «${a.title}» in its title.`;
     },
   },
@@ -201,7 +206,10 @@ export const TOOLS: Record<string, Tool> = {
       const c = cardOf(a.card);
       return editBoard(c.ws, c.board, (b) => {
         const op: Op = { kind: 'card', cardId: c.id, ...fieldsOf(b, a) };
-        if (a.column !== undefined) op.columnId = columnOf(b, a.column);
+        if (a.column !== undefined) { // the column it is already in is not a move: no jump to the bottom
+          const col = columnOf(b, a.column);
+          if (col !== b.cards.find((x) => x.id === c.id)!.columnId) op.columnId = col;
+        }
         applyLogged(b, op, byOf(a.by));
         const card = b.cards.find((x) => x.id === c.id)!;
         return `Saved ${cardLine(b, card)}${card.activity?.at(-1)?.by === byOf(a.by) ? `: ${card.activity.at(-1)!.text}` : ''}.`;

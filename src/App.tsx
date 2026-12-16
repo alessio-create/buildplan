@@ -146,7 +146,14 @@ export default function App() {
       try {
         const { rev } = await api.rev();
         const at = openNow.current;
-        if (rev === seen.current || !at) return;
+        if (rev === seen.current) return;
+        if (!at) { // no board open: the list alone can change (an agent made the first workspace or board)
+          const all = await api.list();
+          if (openNow.current || sent.current) return; // a board opened meanwhile: next tick reads it
+          seen.current = rev;
+          setList(all);
+          return;
+        }
         const mine = changes.current;
         const [all, w] = await Promise.all([api.list(), api.get(at.ws)]);
         if (sent.current || mine !== changes.current || openNow.current?.ws !== at.ws || openNow.current?.board !== at.board) return; // overtaken: next tick reads again
