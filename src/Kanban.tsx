@@ -1,6 +1,7 @@
 // The Kanban: the board's columns side by side, its cards stacked in them, over the dot grid.
-// Cards are added, renamed (a click on a card edits its title; the full card is phase 4), labelled, moved (drag and drop,
-// Alt + arrow keys, or "Move to" in the card menu) and deleted; columns are added, renamed, moved and deleted when empty.
+// A click on a card (or Enter) opens it in the right panel (CardPanel.tsx). Cards are added, renamed ("Edit title" in the
+// card menu edits it where it stands), labelled, moved (drag and drop, Alt + arrow keys, or "Move to" in the card menu) and
+// deleted; columns are added, renamed, moved and deleted when empty.
 // Every change is an Op (src/model.ts): App applies it at once and sends it to the server, whose answer wins.
 import { useLayoutEffect, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent } from 'react';
 import { ArrowLeft, ArrowRight, Check, Ellipsis, ListChecks, MessageSquare, Pencil, Plus, Trash2 } from 'lucide-react';
@@ -50,6 +51,7 @@ function AddCard({ onAdd }: { onAdd: (title: string) => void }) {
   const [open, setOpen] = useState(false);
   const [text, setText] = useState('');
   const button = useRef<HTMLButtonElement>(null);
+  const cancelled = useRef(false); // Esc: a blur fired while the field closes must not add the old text
   if (!open) return <button ref={button} type="button" className="kb-add" onClick={() => setOpen(true)}><Plus size={14} /> Add card</button>;
   const close = (refocus: boolean) => {
     setText('');
@@ -59,10 +61,10 @@ function AddCard({ onAdd }: { onAdd: (title: string) => void }) {
   return (
     <textarea className="kb-add-field" autoFocus rows={2} maxLength={500} value={text} placeholder="Card title, Enter to add" aria-label="New card title"
       onChange={(e) => setText(e.target.value)}
-      onBlur={() => { if (text.trim()) onAdd(text.trim()); close(false); }}
+      onBlur={() => { if (cancelled.current) { cancelled.current = false; return; } if (text.trim()) onAdd(text.trim()); close(false); }}
       onKeyDown={(e) => {
         if (e.key === 'Enter') { e.preventDefault(); if (text.trim()) onAdd(text.trim()); setText(''); }
-        if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(true); }
+        if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); cancelled.current = true; close(true); }
       }} />
   );
 }
@@ -74,8 +76,8 @@ function AddColumn({ onAdd }: { onAdd: (name: string) => void }) {
   return <NameField value="" label="New column name" placeholder="Column name" className="kb-new-col-field" autoFocus onSave={onAdd} onDone={() => setOpen(false)} />;
 }
 
-export default function Kanban({ board, title, onOp, onAskDelete }: {
-  board: Board; title: string; onOp: (op: Op) => void; onAskDelete: (what: Doomed) => void;
+export default function Kanban({ board, title, open, onOp, onAskDelete, onOpenCard }: {
+  board: Board; title: string; open: string | null; onOp: (op: Op) => void; onAskDelete: (what: Doomed) => void; onOpenCard: (id: string) => void;
 }) {
   const [editing, setEditing] = useState<string | null>(null); // the card whose title is being edited
   const [renaming, setRenaming] = useState<string | null>(null); // the column whose name is being edited
@@ -122,7 +124,7 @@ export default function Kanban({ board, title, onOp, onAskDelete }: {
     const ci = board.columns.findIndex((c) => c.id === card.columnId);
     const list = cardsIn(board, card.columnId);
     const i = list.indexOf(card);
-    if (e.key === 'Enter') { e.preventDefault(); setEditing(card.id); return; }
+    if (e.key === 'Enter') { e.preventDefault(); onOpenCard(card.id); return; }
     if (e.key === 'Delete') { e.preventDefault(); onAskDelete({ kind: 'card', card: card.id, name: card.title }); return; }
     if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
       e.preventDefault();
@@ -170,8 +172,9 @@ export default function Kanban({ board, title, onOp, onAskDelete }: {
     return (
       <article key={card.id} data-card={card.id} tabIndex={0} draggable={editing !== card.id} aria-label={card.title}
         aria-keyshortcuts="Enter Delete Alt+ArrowUp Alt+ArrowDown Alt+ArrowLeft Alt+ArrowRight"
-        className={`kb-card${dragging === card.id ? ' dragging' : ''}${mark}`}
-        onClick={() => setEditing(card.id)} onKeyDown={(e) => cardKey(e, card)}
+        aria-current={open === card.id || undefined}
+        className={`kb-card${dragging === card.id ? ' dragging' : ''}${open === card.id ? ' open' : ''}${mark}`}
+        onClick={() => { if (editing !== card.id) onOpenCard(card.id); }} onKeyDown={(e) => cardKey(e, card)}
         onDragStart={(e) => {
           e.dataTransfer.effectAllowed = 'move';
           e.dataTransfer.setData('text/plain', card.title);

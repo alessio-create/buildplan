@@ -148,16 +148,46 @@ export class NotFound extends Error {}
 
 export type Op =
   | { kind: 'addCard'; columnId: Id; title: string; id?: Id }
-  /** Title, labels, or a move: to `columnId` (default: where it is), at `index` among that column's other cards (default: the end). */
-  | { kind: 'card'; cardId: Id; title?: string; labelIds?: Id[]; columnId?: Id; index?: number }
+  /**
+   * Title, labels, a move (to `columnId`, default where it is, at `index` among that column's other cards, default the end),
+   * and the card's fields. null clears due, hours, days and who; an empty who clears it too.
+   */
+  | {
+    kind: 'card'; cardId: Id; title?: string; labelIds?: Id[]; columnId?: Id; index?: number;
+    description?: string; due?: string | null; hours?: number | null; days?: number | null; who?: string | null; dependsOn?: Id[];
+  }
   | { kind: 'deleteCard'; cardId: Id }
+  | { kind: 'addChecklist'; cardId: Id; title: string; id?: Id }
+  | { kind: 'checklist'; cardId: Id; checklistId: Id; title: string }
+  | { kind: 'deleteChecklist'; cardId: Id; checklistId: Id }
+  | { kind: 'addItem'; cardId: Id; checklistId: Id; text: string; id?: Id }
+  /** Text, ticked or not, due, who (null clears them), or a move to `index` in its checklist. */
+  | { kind: 'item'; cardId: Id; checklistId: Id; itemId: Id; text?: string; done?: boolean; due?: string | null; who?: string | null; index?: number }
+  | { kind: 'deleteItem'; cardId: Id; checklistId: Id; itemId: Id }
+  | { kind: 'addComment'; cardId: Id; author: string; text: string; id?: Id }
+  | { kind: 'deleteComment'; cardId: Id; commentId: Id }
   | { kind: 'addColumn'; name: string; id?: Id }
   /** Rename, or move to `index` among the columns. */
   | { kind: 'column'; columnId: Id; name?: string; index?: number }
   /** Only an empty column: its cards are never deleted with it, nor moved anywhere unasked. */
   | { kind: 'deleteColumn'; columnId: Id };
 
+/**
+ * Where each change is sent, under /api/workspaces/<ws>/boards/<board>/ (server/bridge.ts and src/boards.ts both read this
+ * table). A ":" is an id: the op's field that ID_OF names after the word before it. The rest of the op is the request body.
+ */
+export const ROUTES: Record<Op['kind'], [method: 'POST' | 'PATCH' | 'DELETE', path: string]> = {
+  addCard: ['POST', 'cards'], card: ['PATCH', 'cards/:'], deleteCard: ['DELETE', 'cards/:'],
+  addChecklist: ['POST', 'cards/:/checklists'], checklist: ['PATCH', 'cards/:/checklists/:'], deleteChecklist: ['DELETE', 'cards/:/checklists/:'],
+  addItem: ['POST', 'cards/:/checklists/:/items'], item: ['PATCH', 'cards/:/checklists/:/items/:'], deleteItem: ['DELETE', 'cards/:/checklists/:/items/:'],
+  addComment: ['POST', 'cards/:/comments'], deleteComment: ['DELETE', 'cards/:/comments/:'],
+  addColumn: ['POST', 'columns'], column: ['PATCH', 'columns/:'], deleteColumn: ['DELETE', 'columns/:'],
+};
+export const ID_OF: Record<string, string> = { cards: 'cardId', columns: 'columnId', checklists: 'checklistId', items: 'itemId', comments: 'commentId' };
+
 export const TITLE_MAX = 500;
+export const DESC_MAX = 20_000;
+export const COMMENT_MAX = 5_000;
 const COLUMN_COLORS = ['#6b7280', '#3b82f6', '#f59e0b', '#0ea5e9', '#14b8a6', '#22c55e', '#ef4444'];
 
 /** A column's cards, top to bottom. */
@@ -184,13 +214,65 @@ const find = <T extends { id: Id }>(list: T[], id: unknown, what: string): T => 
 const freshId = (b: Board, id: unknown): Id => {
   if (id === undefined) return newId();
   if (typeof id !== 'string' || !ID.test(id)) throw new Error('Not an id.');
-  if ([...b.cards, ...b.columns, ...b.labels].some((x) => x.id === id)) throw new Error('That id is taken.');
+  const all = [...b.cards, ...b.columns, ...b.labels, ...b.cards.flatMap((c) => [...c.checklists, ...c.comments, ...c.checklists.flatMap((l) => l.items)])];
+  if (all.some((x) => x.id === id)) throw new Error('That id is taken.');
   return id;
 };
-const title = (v: unknown) => {
+/** Text as typed, trimmed: 1 to `max` characters. */
+const words = (v: unknown, max: number, what: string) => {
   const t = typeof v === 'string' ? v.trim() : '';
-  if (!t || t.length > TITLE_MAX) throw new Error(`A card title is 1 to ${TITLE_MAX} characters.`);
+  if (!t || t.length > max) throw new Error(`${what} is 1 to ${max} characters.`);
   return t;
+};
+const title = (v: unknown) => words(v, TITLE_MAX, 'A card title');
+/** A day that exists, YYYY-MM-DD. null clears it, undefined leaves it. */
+const dayOk = (v: unknown) => {
+  if (v === undefined || v === null) return v;
+  const t = typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? Date.parse(`${v}T00:00:00Z`) : NaN;
+  if (Number.isNaN(t) || new Date(t).toISOString().slice(0, 10) !== v) {
+    throw new Error('A date is YYYY-MM-DD, a day that exists.');
+  }
+  return v;
+};
+/** Hours or days: a number from 0. null clears it. */
+const amount = (v: unknown, what: string) => {
+  if (v === undefined || v === null) return v;
+  if (typeof v !== 'number' || !Number.isFinite(v) || v < 0 || v > 100_000) throw new Error(`${what} are a number from 0.`);
+  return v;
+};
+/** A person's name: empty or null clears it. */
+const whoOk = (v: unknown) => {
+  if (v === undefined || v === null) return v;
+  if (typeof v !== 'string' || v.trim().length > NAME_MAX) throw new Error(`A name is up to ${NAME_MAX} characters.`);
+  return v.trim() || null;
+};
+/** An optional field: undefined leaves it, null deletes it. */
+const setOpt = <T extends object, K extends keyof T>(o: T, k: K, v: T[K] | null | undefined) => {
+  if (v === null) delete o[k]; else if (v !== undefined) o[k] = v;
+};
+
+/** Does card `from` wait for card `to`, directly or through other cards? A card reaches itself. */
+export function waitsFor(b: Board, from: Id, to: Id): boolean {
+  const seen = new Set<Id>();
+  const next = [from];
+  while (next.length) {
+    const id = next.pop()!;
+    if (id === to) return true;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    next.push(...(b.cards.find((c) => c.id === id)?.dependsOn ?? []));
+  }
+  return false;
+}
+/** The cards `card` waits for: cards of this board, never itself, never one that already waits for it. */
+const depsOk = (b: Board, card: Card, v: unknown): Id[] => {
+  if (!Array.isArray(v)) throw new Error('Dependencies are a list of card ids.');
+  const ids = [...new Set(v)].map((id) => find(b.cards, id, 'card').id);
+  for (const id of ids) {
+    if (id === card.id) throw new Error('A card cannot wait for itself.');
+    if (waitsFor(b, id, card.id)) throw new Error(`"${b.cards.find((c) => c.id === id)!.title.slice(0, 60)}" already waits for this card: that would make a loop.`);
+  }
+  return ids;
 };
 const colName = (v: unknown) => {
   const n = cleanName(v);
@@ -209,6 +291,8 @@ const labelsOk = (b: Board, v: unknown): Id[] => {
   return ids;
 };
 
+const checklistOf = (b: Board, op: { cardId: Id; checklistId: Id }) => find(find(b.cards, op.cardId, 'card').checklists, op.checklistId, 'checklist');
+
 /** Change the board as `op` says, in place; throws (NotFound, or Error in plain words) and changes nothing when it cannot. */
 export function applyOp(b: Board, op: Op): void {
   switch (op.kind) {
@@ -226,12 +310,23 @@ export function applyOp(b: Board, op: Op): void {
       // Everything is checked before anything changes.
       const t = op.title === undefined ? undefined : title(op.title);
       const labels = op.labelIds === undefined ? undefined : labelsOk(b, op.labelIds);
+      if (op.description !== undefined && (typeof op.description !== 'string' || op.description.length > DESC_MAX)) {
+        throw new Error(`A description is up to ${DESC_MAX} characters.`);
+      }
+      const due = dayOk(op.due), hours = amount(op.hours, 'Hours'), days = amount(op.days, 'Days'), who = whoOk(op.who);
+      const deps = op.dependsOn === undefined ? undefined : depsOk(b, card, op.dependsOn);
       const moving = op.columnId !== undefined || op.index !== undefined;
       const to = op.columnId === undefined ? card.columnId : find(b.columns, op.columnId, 'column').id;
       const rest = cardsIn(b, to).filter((c) => c !== card);
       const at = op.index === undefined ? rest.length : place(op.index, rest.length);
       if (t !== undefined) card.title = t;
       if (labels) card.labelIds = labels;
+      if (op.description !== undefined) card.description = op.description;
+      setOpt(card, 'due', due);
+      setOpt(card, 'hours', hours);
+      setOpt(card, 'days', days);
+      setOpt(card, 'who', who);
+      if (deps) card.dependsOn = deps;
       if (moving) {
         rest.splice(at, 0, card);
         card.columnId = to;
@@ -243,6 +338,57 @@ export function applyOp(b: Board, op: Op): void {
       const card = find(b.cards, op.cardId, 'card');
       b.cards = b.cards.filter((c) => c !== card);
       for (const c of b.cards) c.dependsOn = c.dependsOn.filter((d) => d !== card.id);
+      break;
+    }
+    case 'addChecklist': {
+      const card = find(b.cards, op.cardId, 'card');
+      card.checklists.push({ id: freshId(b, op.id), title: words(op.title, NAME_MAX, 'A checklist title'), items: [] });
+      break;
+    }
+    case 'checklist':
+      checklistOf(b, op).title = words(op.title, NAME_MAX, 'A checklist title');
+      break;
+    case 'deleteChecklist': {
+      const card = find(b.cards, op.cardId, 'card');
+      const list = find(card.checklists, op.checklistId, 'checklist');
+      card.checklists = card.checklists.filter((l) => l !== list);
+      break;
+    }
+    case 'addItem': {
+      const list = checklistOf(b, op);
+      list.items.push({ id: freshId(b, op.id), text: words(op.text, TITLE_MAX, 'An item'), done: false });
+      break;
+    }
+    case 'item': {
+      const list = checklistOf(b, op);
+      const item = find(list.items, op.itemId, 'item');
+      const text = op.text === undefined ? undefined : words(op.text, TITLE_MAX, 'An item');
+      if (op.done !== undefined && typeof op.done !== 'boolean') throw new Error('Done is true or false.');
+      const due = dayOk(op.due), who = whoOk(op.who);
+      const at = op.index === undefined ? undefined : place(op.index, list.items.length - 1);
+      if (text !== undefined) item.text = text;
+      if (op.done !== undefined) item.done = op.done;
+      setOpt(item, 'due', due);
+      setOpt(item, 'who', who);
+      if (at !== undefined) { list.items = list.items.filter((i) => i !== item); list.items.splice(at, 0, item); }
+      break;
+    }
+    case 'deleteItem': {
+      const list = checklistOf(b, op);
+      const item = find(list.items, op.itemId, 'item');
+      list.items = list.items.filter((i) => i !== item);
+      break;
+    }
+    case 'addComment': {
+      const card = find(b.cards, op.cardId, 'card');
+      const author = words(op.author, NAME_MAX, 'A name');
+      card.comments.push({ id: freshId(b, op.id), author, text: words(op.text, COMMENT_MAX, 'A comment'), at: new Date().toISOString() });
+      break;
+    }
+    case 'deleteComment': {
+      const card = find(b.cards, op.cardId, 'card');
+      const comment = find(card.comments, op.commentId, 'comment');
+      card.comments = card.comments.filter((m) => m !== comment);
       break;
     }
     case 'addColumn':

@@ -1,5 +1,5 @@
 // The app's side of /api/workspaces (server/bridge.ts): the workspaces and boards kept on this computer.
-import type { Board, Op, Workspace, WorkspaceInfo } from './model.ts';
+import { ID_OF, ROUTES, type Board, type Op, type Workspace, type WorkspaceInfo } from './model.ts';
 
 async function call<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
   let r: Response;
@@ -24,17 +24,18 @@ export const api = {
   createBoard: (ws: string, name: string) => call<Board>(`/${ws}/boards`, 'POST', { name }),
   renameBoard: (ws: string, board: string, name: string) => call<object>(`/${ws}/boards/${board}`, 'PATCH', { name }),
   deleteBoard: (ws: string, board: string) => call<object>(`/${ws}/boards/${board}`, 'DELETE'),
-  /** A Kanban change (src/model.ts applyOp), on its route in server/bridge.ts: the board as saved. */
+  /** A board change (src/model.ts applyOp), on its route (ROUTES): the ids go in the address, the rest in the body. The board as saved. */
   change: (ws: string, board: string, op: Op) => {
-    const at = `/${ws}/boards/${board}`;
-    switch (op.kind) {
-      case 'addCard': return call<Board>(`${at}/cards`, 'POST', { columnId: op.columnId, title: op.title, id: op.id });
-      case 'card': return call<Board>(`${at}/cards/${op.cardId}`, 'PATCH', { title: op.title, labelIds: op.labelIds, columnId: op.columnId, index: op.index });
-      case 'deleteCard': return call<Board>(`${at}/cards/${op.cardId}`, 'DELETE');
-      case 'addColumn': return call<Board>(`${at}/columns`, 'POST', { name: op.name, id: op.id });
-      case 'column': return call<Board>(`${at}/columns/${op.columnId}`, 'PATCH', { name: op.name, index: op.index });
-      case 'deleteColumn': return call<Board>(`${at}/columns/${op.columnId}`, 'DELETE');
-    }
+    const [method, shape] = ROUTES[op.kind];
+    const { kind: _, ...body } = op as Op & Record<string, unknown>;
+    const parts = shape.split('/');
+    const path = parts.map((p, i) => {
+      if (p !== ':') return p;
+      const id = body[ID_OF[parts[i - 1]]];
+      delete body[ID_OF[parts[i - 1]]];
+      return id;
+    }).join('/');
+    return call<Board>(`/${ws}/boards/${board}/${path}`, method, method === 'DELETE' ? undefined : body);
   },
 };
 

@@ -41,6 +41,7 @@
 }
 .kanban .kb-card:hover { border-color: var(--line-strong); }
 .kanban .kb-card.dragging { opacity: 0.35; }
+.kanban .kb-card.open { border-color: var(--muted); background: var(--raise); } /* the card open in the panel */
 .kanban .kb-title {
   margin: 0; padding-right: 24px; font-size: 13.5px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere;
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden;
