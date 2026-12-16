@@ -1,0 +1,100 @@
+/*
+ * The views in the top bar and the Dashboard (Dashboard.tsx): tiles on the same calm surfaces as the Kanban's columns
+ * (#131313, a #1c1c1c hairline), over the dot grid. Charts follow the dataviz rules: thin marks, a 2px gap of tile between
+ * slices, text in the text inks (never the series colour), a legend with every value.
+ * Loaded before styles.css, so every rule here carries two classes or more.
+ */
+
+/* ---------- The views, in the middle of the top bar ---------- */
+.bar .view-tabs { display: flex; align-items: center; gap: 4px; min-width: 0; max-width: min(640px, 46vw); }
+.view-tabs .seg.views { min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.view-tabs .seg.views button { flex: none; max-width: 180px; gap: 7px; }
+.view-tabs .seg.views button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.view-tabs .seg.views button.on { color: var(--text); }
+.view-tabs .name-field.view-name-field { width: 150px; height: 30px; padding: 0 10px; border-radius: 7px; border: 1px solid var(--line-strong); background: var(--raise); font-size: 13px; }
+.view-tabs .view-menu .pop-trigger { width: 30px; padding: 0; justify-content: center; color: var(--muted); }
+.view-tabs .view-menu .pop-panel { width: 220px; }
+.view-tabs .ghost.view-add { flex: none; height: 30px; }
+.pop-panel .pop-item.danger, .pop-panel .pop-item.danger svg { color: var(--danger); }
+.pop-panel .pop-item:disabled { opacity: 0.45; cursor: default; background: none; }
+.pop-panel .pop-item.compact svg { flex: none; color: var(--muted); }
+
+/* ---------- The Dashboard ---------- */
+.canvas.board .dashboard { position: absolute; inset: 0; display: flex; flex-direction: column; }
+.dashboard .db-head { display: flex; align-items: baseline; gap: 10px; min-width: 0; padding: 18px 24px 2px; }
+.dashboard .db-title { margin: 0; min-width: 0; font-size: 18px; font-weight: 650; letter-spacing: -0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dashboard .db-total { flex: none; font: 500 11.5px 'JetBrains Mono Variable', ui-monospace, monospace; color: var(--muted); }
+
+/* The filter row: one row above every tile it scopes. */
+.dashboard .db-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 10px 24px 0; }
+.db-filters .db-filter .pop-trigger { height: 28px; padding: 0 10px; border: 1px solid #1c1c1c; background: #131313; font-size: 12.5px; color: var(--muted); }
+.db-filters .db-filter.set .pop-trigger { color: var(--text); border-color: var(--line-strong); }
+.db-filters .db-filter .pop-panel { width: 240px; max-height: 320px; }
+.db-filter .db-n { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: var(--hover); font: 500 10.5px 'JetBrains Mono Variable', ui-monospace, monospace; color: var(--text); }
+.pop-panel .db-check { align-items: center; cursor: pointer; }
+.pop-panel .db-check input { margin: 0; accent-color: #d6d6d6; }
+.pop-panel .db-check i { flex: none; width: 8px; height: 8px; border-radius: 50%; }
+.pop-panel .db-check span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* The tiles: as many 340px-or-wider columns as fit; the grid scrolls, its foot clear of the Chat pill. */
+.dashboard .db-grid {
+  flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); grid-auto-rows: minmax(236px, auto);
+  align-content: start; gap: 16px; padding: 14px 24px 96px; scrollbar-color: var(--line-strong) transparent;
+}
+.dashboard .db-tile { min-width: 0; display: flex; flex-direction: column; padding: 12px 14px 16px 16px; border-radius: 14px; border: 1px solid #1c1c1c; background: #131313; }
+.db-tile .db-tile-head { display: flex; align-items: center; gap: 8px; min-height: 30px; }
+.db-tile .db-tile-title {
+  flex: 1; min-width: 0; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  font: 600 11.5px 'JetBrains Mono Variable', ui-monospace, monospace; text-transform: uppercase; letter-spacing: 0.07em; color: var(--text);
+}
+.db-tile .name-field.db-tile-field { flex: 1; min-width: 0; height: 28px; padding: 0 8px; border-radius: 8px; border: 1px solid var(--line-strong); background: var(--raise); font-size: 13px; font-weight: 600; }
+.db-tile .db-tile-menu .pop-trigger { width: 28px; height: 28px; padding: 0; justify-content: center; color: var(--muted); }
+.db-tile .db-tile-menu .pop-panel { width: 286px; }
+.db-tile-menu .db-kinds { display: grid; grid-template-columns: repeat(4, 1fr); margin: 0 4px 8px; }
+.db-tile-menu .db-kinds button { flex-direction: column; justify-content: center; gap: 3px; height: 50px; padding: 0; font-size: 11.5px; }
+.db-tile-menu .db-field { display: flex; align-items: center; gap: 8px; padding: 4px 6px; font-size: 13px; color: var(--muted); }
+.db-tile-menu .db-field select { flex: 1; min-width: 0; height: 30px; padding: 0 6px; border-radius: 8px; border: 1px solid var(--line-strong); background: var(--raise); color: var(--text); font-size: 13px; }
+.db-tile .db-tile-body { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: center; padding-top: 10px; }
+.db-tile .db-empty { margin: 0; text-align: center; font-size: 13px; color: var(--muted); }
+
+/* "+ Add tile": a quiet dashed tile at the end of the grid. */
+.db-grid .pop.db-add { min-height: 236px; }
+.db-grid .db-add > .pop-trigger {
+  width: 100%; height: 100%; justify-content: center; border: 1px dashed var(--line-strong); border-radius: 14px; background: color-mix(in oklab, var(--bg) 80%, transparent); color: var(--muted);
+}
+.db-grid .db-add > .pop-trigger:hover { color: var(--text); }
+.db-grid .db-add .pop-panel { top: 12px; left: 50%; transform: translateX(-50%); width: min(280px, 100%); } /* inside the tile: never past the window's foot */
+.db-add .pop-item small { margin-left: auto; color: var(--faint); font-size: 11.5px; }
+
+/* A number: the total, or the share of checklist items done. Proportional figures at this size. */
+.db-tile .db-figure { display: flex; flex-direction: column; gap: 10px; padding: 0 2px; }
+.db-tile .db-big { font-size: 34px; font-weight: 650; letter-spacing: -0.02em; line-height: 1.1; overflow-wrap: anywhere; }
+.db-tile .db-caption { font-size: 13px; color: var(--muted); }
+.db-tile .db-meter { height: 8px; border-radius: 999px; background: color-mix(in oklab, #338ced 22%, #131313); overflow: hidden; }
+.db-tile .db-meter i { display: block; height: 100%; border-radius: 999px; background: #338ced; }
+
+/* The donut and its legend side by side; the legend under it on a narrow tile. */
+.db-tile .db-donut { display: flex; align-items: center; gap: 18px; min-width: 0; }
+.db-donut svg { flex: none; overflow: visible; }
+.db-donut circle { transition: opacity 0.12s; cursor: default; }
+.db-donut .db-donut-total { fill: var(--text); font: 650 15px 'Inter Variable', system-ui, sans-serif; }
+.db-donut .db-donut-total.long { font-size: 12.5px; }
+.db-tile .db-legend { flex: 1; min-width: 0; margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 2px; }
+.db-legend li { display: grid; grid-template-columns: 8px minmax(0, 1fr) auto 34px; align-items: center; gap: 8px; height: 24px; padding: 0 6px; border-radius: 6px; font-size: 12.5px; }
+.db-legend li.hot { background: var(--hover); }
+.db-legend i { width: 8px; height: 8px; border-radius: 2px; }
+.db-tile .db-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+.db-tile .db-val { font: 500 12px 'JetBrains Mono Variable', ui-monospace, monospace; font-variant-numeric: tabular-nums; color: var(--text); text-align: right; white-space: nowrap; }
+.db-legend .db-share { font: 500 11.5px 'JetBrains Mono Variable', ui-monospace, monospace; color: var(--muted); text-align: right; }
+
+/* Bars: one baseline on the left, 10px thick, a 4px round end, the value at the tip's column. */
+.db-tile .db-bars { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; }
+.db-bars li { display: grid; grid-template-columns: minmax(0, 34%) minmax(0, 1fr) auto; align-items: center; gap: 10px; height: 24px; font-size: 12.5px; }
+.db-bars .db-track { display: block; height: 10px; }
+.db-bars .db-track i { display: block; height: 100%; min-width: 2px; border-radius: 0 4px 4px 0; }
+
+@media (max-width: 520px) {
+  .db-tile .db-donut { flex-direction: column; align-items: stretch; }
+  .db-donut svg { align-self: center; }
+  .dashboard .db-grid { grid-template-columns: 1fr; padding: 12px 12px 96px; }
+}

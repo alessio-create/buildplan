@@ -63,6 +63,7 @@ export interface Widget {
   kind: 'pie' | 'bar' | 'total' | 'progress';
   by: 'column' | 'label-priority' | 'label-type' | 'who' | 'due-week';
   measure: 'cards' | 'hours' | 'euro';
+  title?: string;             // the tile's own name; none = its auto title (src/dashboard.ts autoTitle)
 }
 
 // ---------- Ids, names, a new workspace and a new board ----------
@@ -122,7 +123,7 @@ const cardOk = (c: unknown) => isObj(c) && isId(c.id) && isId(c.columnId) && num
   && arr(c.checklists, checklistOk) && arr(c.comments, (m) => isObj(m) && isId(m.id) && str(m.author) && str(m.text) && str(m.at) && opt(m.edited, str))
   && str(c.createdAt) && opt(c.activity, (a) => arr(a, (x) => isObj(x) && isId(x.id) && str(x.at) && str(x.by) && str(x.text)));
 const widgetOk = (w: unknown) => isObj(w) && isId(w.id) && oneOf(w.kind, ['pie', 'bar', 'total', 'progress'])
-  && oneOf(w.by, ['column', 'label-priority', 'label-type', 'who', 'due-week']) && oneOf(w.measure, ['cards', 'hours', 'euro']);
+  && oneOf(w.by, ['column', 'label-priority', 'label-type', 'who', 'due-week']) && oneOf(w.measure, ['cards', 'hours', 'euro']) && opt(w.title, str);
 const viewOk = (v: unknown) => isObj(v) && named(v) && oneOf(v.type, ['kanban', 'list', 'dashboard', 'gantt']) && isObj(v.filter)
   && opt(v.widgets, (w) => arr(w, widgetOk));
 const boardOk = (b: unknown) => isObj(b) && named(b)
@@ -143,7 +144,7 @@ export function checkWorkspace(raw: unknown): Workspace {
 export type WorkspaceInfo = { id: Id; name: string; color: string; boards: { id: Id; name: string }[] };
 export const infoOf = (w: Workspace): WorkspaceInfo => ({ id: w.id, name: w.name, color: w.color, boards: w.boards.map((b) => ({ id: b.id, name: b.name })) });
 
-// ---------- What can be done to a board: the Kanban's changes ----------
+// ---------- What can be done to a board: the Kanban's changes, and its views ----------
 // One function, applyOp, run by the app first (the board changes at once) and then by the server under the lock (its
 // answer wins). The op comes from a request body on the server: every field is checked here, nothing is trusted.
 
@@ -176,7 +177,13 @@ export type Op =
   /** Rename, or move to `index` among the columns. */
   | { kind: 'column'; columnId: Id; name?: string; index?: number }
   /** Only an empty column: its cards are never deleted with it, nor moved anywhere unasked. */
-  | { kind: 'deleteColumn'; columnId: Id };
+  | { kind: 'deleteColumn'; columnId: Id }
+  /** A view of the board: a Kanban, or a Dashboard with the default tiles (DEFAULT_TILES). */
+  | { kind: 'addView'; name: string; type: 'kanban' | 'dashboard'; id?: Id }
+  /** Rename, the filter (whole), the tiles (the whole list, a Dashboard's only). Never a card change: nothing is logged. */
+  | { kind: 'view'; viewId: Id; name?: string; filter?: View['filter']; widgets?: Widget[] }
+  /** Never the board's last Kanban view. */
+  | { kind: 'deleteView'; viewId: Id };
 
 /**
  * Where each change is sent, under /api/workspaces/<ws>/boards/<board>/ (server/bridge.ts and src/boards.ts both read this
@@ -188,8 +195,9 @@ export const ROUTES: Record<Op['kind'], [method: 'POST' | 'PATCH' | 'DELETE', pa
   addItem: ['POST', 'cards/:/checklists/:/items'], item: ['PATCH', 'cards/:/checklists/:/items/:'], deleteItem: ['DELETE', 'cards/:/checklists/:/items/:'],
   addComment: ['POST', 'cards/:/comments'], comment: ['PATCH', 'cards/:/comments/:'], deleteComment: ['DELETE', 'cards/:/comments/:'],
   addColumn: ['POST', 'columns'], column: ['PATCH', 'columns/:'], deleteColumn: ['DELETE', 'columns/:'],
+  addView: ['POST', 'views'], view: ['PATCH', 'views/:'], deleteView: ['DELETE', 'views/:'],
 };
-export const ID_OF: Record<string, string> = { cards: 'cardId', columns: 'columnId', checklists: 'checklistId', items: 'itemId', comments: 'commentId' };
+export const ID_OF: Record<string, string> = { cards: 'cardId', columns: 'columnId', checklists: 'checklistId', items: 'itemId', comments: 'commentId', views: 'viewId' };
 
 export const TITLE_MAX = 500;
 export const DESC_MAX = 20_000;
@@ -220,7 +228,7 @@ const find = <T extends { id: Id }>(list: T[], id: unknown, what: string): T => 
 const freshId = (b: Board, id: unknown): Id => {
   if (id === undefined) return newId();
   if (typeof id !== 'string' || !ID.test(id)) throw new Error('Not an id.');
-  const all = [...b.cards, ...b.columns, ...b.labels, ...b.cards.flatMap((c) => [...c.checklists, ...c.comments, ...c.checklists.flatMap((l) => l.items)])];
+  const all = [...b.cards, ...b.columns, ...b.labels, ...b.views, ...b.cards.flatMap((c) => [...c.checklists, ...c.comments, ...c.checklists.flatMap((l) => l.items)])];
   if (all.some((x) => x.id === id)) throw new Error('That id is taken.');
   return id;
 };
@@ -295,6 +303,49 @@ const labelsOk = (b: Board, v: unknown): Id[] => {
   const ids = [...new Set(v)].map((id) => find(b.labels, id, 'label').id);
   if (ids.filter((id) => b.labels.find((l) => l.id === id)!.group === 'priority').length > 1) throw new Error('A card has one priority at most.');
   return ids;
+};
+
+/** A new Dashboard's tiles: cards per column, hours per person, total hours and euro, checklist progress. */
+export const DEFAULT_TILES: Omit<Widget, 'id'>[] = [
+  { kind: 'pie', by: 'column', measure: 'cards' }, { kind: 'bar', by: 'who', measure: 'hours' },
+  { kind: 'total', by: 'column', measure: 'hours' }, { kind: 'total', by: 'column', measure: 'euro' }, { kind: 'progress', by: 'column', measure: 'cards' },
+];
+export const TILES_MAX = 24;
+const viewName = (v: unknown) => {
+  const n = cleanName(v);
+  if (!n) throw new Error(`A view name is 1 to ${NAME_MAX} characters.`);
+  return n;
+};
+/** A filter as sent: labels and columns of this board, people's names; empty lists dropped, anything else refused. */
+const filterOk = (b: Board, v: unknown): View['filter'] => {
+  if (!isObj(v)) throw new Error('A filter is { labelIds?, who?, columnIds? }.');
+  const ids = (list: unknown, of: { id: Id }[], what: string) => {
+    if (!Array.isArray(list)) throw new Error(`The filter's ${what}s are a list of ids.`);
+    return [...new Set(list)].map((id) => find(of, id, what).id);
+  };
+  const out: View['filter'] = {};
+  if (v.labelIds !== undefined) out.labelIds = ids(v.labelIds, b.labels, 'label');
+  if (v.columnIds !== undefined) out.columnIds = ids(v.columnIds, b.columns, 'column');
+  if (v.who !== undefined) {
+    if (!Array.isArray(v.who) || v.who.length > 200) throw new Error("The filter's people are a list of names.");
+    out.who = [...new Set(v.who.map((w) => { const n = cleanName(w); if (!n) throw new Error(`A name is 1 to ${NAME_MAX} characters.`); return n; }))];
+  }
+  for (const k of ['labelIds', 'columnIds', 'who'] as const) if (!out[k]?.length) delete out[k];
+  return out;
+};
+/** A Dashboard's tiles as sent, each rebuilt from its checked fields: ids unique, at most TILES_MAX; an empty title is none. */
+const tilesOk = (v: unknown): Widget[] => {
+  if (!Array.isArray(v) || v.length > TILES_MAX) throw new Error(`Tiles are a list of at most ${TILES_MAX}.`);
+  const seen = new Set<Id>();
+  return v.map((w) => {
+    if (!widgetOk({ ...(isObj(w) ? w : {}), title: undefined }) || seen.has((w as Widget).id)) throw new Error('A tile is { id, kind, by, measure, title? } with an id of its own.');
+    const { id, kind, by, measure, title: t } = w as Widget;
+    seen.add(id);
+    if (t !== undefined && typeof t !== 'string') throw new Error('A tile title is text.');
+    const n = t?.trim();
+    if (n && n.length > NAME_MAX) throw new Error(`A tile title is up to ${NAME_MAX} characters.`);
+    return n ? { id, kind, by, measure, title: n } : { id, kind, by, measure };
+  });
 };
 
 const checklistOf = (b: Board, op: { cardId: Id; checklistId: Id }) => find(find(b.cards, op.cardId, 'card').checklists, op.checklistId, 'checklist');
@@ -421,6 +472,32 @@ export function applyOp(b: Board, op: Op): void {
       if (n) throw new Error(`${col.name} still holds ${n === 1 ? 'a card' : `${n} cards`}: move ${n === 1 ? 'it' : 'them'} to another column first.`);
       b.columns = b.columns.filter((c) => c !== col);
       for (const v of b.views) if (v.filter.columnIds) v.filter.columnIds = v.filter.columnIds.filter((id) => id !== col.id);
+      break;
+    }
+    case 'addView': {
+      const n = viewName(op.name);
+      if (op.type !== 'kanban' && op.type !== 'dashboard') throw new Error('A new view is a Kanban or a Dashboard.');
+      const id = freshId(b, op.id);
+      b.views.push(op.type === 'dashboard'
+        ? { id, name: n, type: 'dashboard', filter: {}, widgets: DEFAULT_TILES.map((w) => ({ id: newId(), ...w })) }
+        : { id, name: n, type: 'kanban', filter: {} });
+      break;
+    }
+    case 'view': {
+      const view = find(b.views, op.viewId, 'view');
+      const n = op.name === undefined ? undefined : viewName(op.name);
+      const filter = op.filter === undefined ? undefined : filterOk(b, op.filter);
+      if (op.widgets !== undefined && view.type !== 'dashboard') throw new Error('Only a Dashboard view has tiles.');
+      const tiles = op.widgets === undefined ? undefined : tilesOk(op.widgets);
+      if (n !== undefined) view.name = n;
+      if (filter) view.filter = filter;
+      if (tiles) view.widgets = tiles;
+      break;
+    }
+    case 'deleteView': {
+      const view = find(b.views, op.viewId, 'view');
+      if (view.type === 'kanban' && b.views.filter((v) => v.type === 'kanban').length === 1) throw new Error('A board keeps one Kanban view at least.');
+      b.views = b.views.filter((v) => v !== view);
       break;
     }
     default:

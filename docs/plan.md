@@ -80,6 +80,7 @@ interface Widget {
   kind: "pie" | "bar" | "total" | "progress";
   by: "column" | "label-priority" | "label-type" | "who" | "due-week";
   measure: "cards" | "hours" | "euro";
+  title?: string;             // the tile's own name; none = its auto title ("Cards per column")
 }
 ```
 
