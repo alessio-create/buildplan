@@ -51,6 +51,7 @@ function AddCard({ onAdd }: { onAdd: (title: string) => void }) {
   const [open, setOpen] = useState(false);
   const [text, setText] = useState('');
   const button = useRef<HTMLButtonElement>(null);
+  const cancelled = useRef(false); // Esc: a blur fired while the field closes must not add the old text
   if (!open) return <button ref={button} type="button" className="kb-add" onClick={() => setOpen(true)}><Plus size={14} /> Add card</button>;
   const close = (refocus: boolean) => {
     setText('');
@@ -60,10 +61,10 @@ function AddCard({ onAdd }: { onAdd: (title: string) => void }) {
   return (
     <textarea className="kb-add-field" autoFocus rows={2} maxLength={500} value={text} placeholder="Card title, Enter to add" aria-label="New card title"
       onChange={(e) => setText(e.target.value)}
-      onBlur={() => { if (text.trim()) onAdd(text.trim()); close(false); }}
+      onBlur={() => { if (cancelled.current) { cancelled.current = false; return; } if (text.trim()) onAdd(text.trim()); close(false); }}
       onKeyDown={(e) => {
         if (e.key === 'Enter') { e.preventDefault(); if (text.trim()) onAdd(text.trim()); setText(''); }
-        if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(true); }
+        if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); cancelled.current = true; close(true); }
       }} />
   );
 }

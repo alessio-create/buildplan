@@ -1,7 +1,7 @@
 // The open card, in the right panel's Card tab (App.tsx), like Trello's card: title, column, labels, due date, hours, days,
 // who, the cards it waits for, description, checklists with their items, comments. Every change is an Op (src/model.ts):
 // App applies it at once and sends it to the server, whose answer wins, as on the Kanban.
-import { useState, type CSSProperties, type KeyboardEvent } from 'react';
+import { useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import { CalendarDays, ListChecks, MessageSquare, Plus, Trash2, X } from 'lucide-react';
 import { NameField, type Doomed } from './BoardMenu.tsx';
 import { Rich } from './Chat.tsx';
@@ -65,7 +65,12 @@ function ChecklistView({ card, list, onOp, onAskDelete }: { card: Card; list: Ch
   const n = list.items.length;
   const done = list.items.filter((i) => i.done).length;
   const pct = n ? Math.round((done / n) * 100) : 0;
-  const add = () => { if (adding.trim()) onOp({ kind: 'addItem', ...at, text: adding.trim(), id: newId() }); setAdding(''); };
+  const cancelled = useRef(false); // Esc then blur: the blur must not add what Esc threw away (its `adding` is still the old text)
+  const add = () => {
+    if (cancelled.current) { cancelled.current = false; return; }
+    if (adding.trim()) onOp({ kind: 'addItem', ...at, text: adding.trim(), id: newId() });
+    setAdding('');
+  };
   const move = (e: KeyboardEvent<HTMLElement>, itemId: string, i: number) => {
     if (!e.altKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
     e.preventDefault();
@@ -122,7 +127,7 @@ function ChecklistView({ card, list, onOp, onAskDelete }: { card: Card; list: Ch
         onChange={(e) => setAdding(e.target.value)} onBlur={add}
         onKeyDown={(e) => {
           if (e.key === 'Enter') { e.preventDefault(); add(); }
-          if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setAdding(''); e.currentTarget.blur(); }
+          if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); cancelled.current = true; setAdding(''); e.currentTarget.blur(); }
         }} />
     </section>
   );
