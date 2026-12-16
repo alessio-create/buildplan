@@ -4,7 +4,7 @@
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { ID, NotFound, applyOp, checkWorkspace, cleanName, infoOf, newBoard, newWorkspace, type Board, type Op, type Workspace, type WorkspaceInfo } from '../src/model.ts';
+import { ID, NotFound, applyLogged, byOk, checkWorkspace, cleanName, infoOf, newBoard, newWorkspace, type Board, type Op, type Workspace, type WorkspaceInfo } from '../src/model.ts';
 
 export { NotFound };
 
@@ -134,6 +134,11 @@ export const deleteBoard = (workspaceId: string, boardId: string) => {
   change(workspaceId, (w) => { boardIn(w, boardId); w.boards = w.boards.filter((b) => b.id !== boardId); });
 };
 
-/** Change one board as `op` says (src/model.ts applyOp), under the lock: the board as saved, for the app to show. */
-export const changeBoard = (workspaceId: string, boardId: string, op: Op): Board =>
-  change(workspaceId, (w) => { const b = boardIn(w, boardId); applyOp(b, op); return b; });
+/**
+ * Change one board as `op` says (src/model.ts applyOp), under the lock, and log it in its card's activity as done by `by`
+ * (1 to 60 characters, default Alessio): the board as saved, for the app to show.
+ */
+export const changeBoard = (workspaceId: string, boardId: string, op: Op, by?: unknown): Board => {
+  const who = byOk(by);
+  return change(workspaceId, (w) => { const b = boardIn(w, boardId); applyLogged(b, op, who); return b; });
+};

@@ -9,7 +9,7 @@ colors:
   hover-graphite: "#222222"
   hairline: "#262626"
   hairline-strong: "#343434"
-  dot-grey: "#2a2a2a"
+  dot-grey: "#1b1b1b"
   edge-grey: "#4a4a4a"
   ink-faint: "#5a5a5a"
   ink-muted: "#8a8a8a"
@@ -218,7 +218,7 @@ The card accents, one per kind of touchpoint, applied only as a 16% tint behind 
 - **Raised Graphite** (#1b1b1b): inputs, status chips, segmented controls, comment boxes.
 - **Hover Graphite** (#222222): hover fill on ghost buttons and menu rows, the active view.
 - **Hairline** (#262626) and **Hairline Strong** (#343434): every border and divider; strong for hover, focus and floating panels.
-- **Dot Grey** (#2a2a2a): canvas dots. **Edge Grey** (#4a4a4a): the tree lines of the site board (an arrow takes the colour of its card, see Lines).
+- **Dot Grey** (#1b1b1b): canvas dots, 1px, 24px apart: barely there, so the columns read as calm surfaces over them. **Edge Grey** (#4a4a4a): the tree lines of the site board (an arrow takes the colour of its card, see Lines).
 - **Ink Muted** (#8a8a8a, 5.2:1 on cards): descriptions, card meta, secondary labels, counters and placeholders. **Ink Faint** (#5a5a5a): decoration only (the breadcrumb slash, disabled hints), never text someone has to read.
 - **Sticky pastels** (fill / ink): Slate #e2e8f0 / #0f172a, Red #fecaca / #7f1d1d, Orange #fed7aa / #7c2d12, Amber #fde68a / #78350f (the default), Green #bbf7d0 / #14532d, Sky #bae6fd / #0c4a6e, Violet #ddd6fe / #4c1d95, Pink #fbcfe8 / #831843. Free notes on the canvas, taken from Snail. They are the one light thing on the dark board, on purpose: a note is a thought stuck on the drawing, not part of it. Violet appears here only, as a note colour; the No Purple Rule still holds for every accent, card and control.
 

@@ -3,7 +3,7 @@
 
 :root {
   --bg: #0f0f0f;
-  --dot: #2a2a2a;
+  --dot: #1b1b1b;
   --surface: #171717;
   --raise: #1f1f1f;
   --hover: #262626;
@@ -1525,8 +1525,8 @@ span.studio-icon { display: inline-flex; }
 .map-menu .pop-label { display: flex; align-items: center; gap: 8px; }
 .map-menu .pop-label .num { margin-left: auto; color: var(--muted); }
 .pop-section .map-none { margin: 0; padding: 4px 6px 8px; font-size: 12.5px; line-height: 1.5; color: var(--muted); }
-/* The board: the canvas's fine dot grid (Funnelplan's, 20px apart), and what it says while there is no board. */
-.canvas.board { background: radial-gradient(circle, var(--dot) 1.1px, transparent 1.3px) 0 0 / 20px 20px; }
+/* The board: a quiet dot grid (1px, 24px apart, barely lighter than the canvas: the columns sit on it as calm surfaces), and what it says while there is no board. */
+.canvas.board { background: radial-gradient(circle, var(--dot) 1px, transparent 1.2px) 0 0 / 24px 24px; }
 .board-empty { position: absolute; left: 50%; top: 45%; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; color: var(--muted); }
 .board-empty svg { color: var(--faint); margin-bottom: 4px; }
 .board-empty b { font-size: 15px; font-weight: 600; color: var(--text); }

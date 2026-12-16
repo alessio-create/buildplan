@@ -1,22 +1,18 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { ArrowRight, Check, Copy, CornerDownLeft, PenLine, RotateCcw, Square, SquareKanban, X } from 'lucide-react';
+import { ArrowRight, Check, Copy, CornerDownLeft, PenLine, RotateCcw, Square, X } from 'lucide-react';
 import { ChatIcon, ClaudeMark } from './claudeMark.tsx';
 import type { ChatTurn } from './studio.ts';
 import { blocksOf, spansOf, tookText } from './chatText.ts';
 
-/** The tabs at the top of the right panel: Chat, and Card while a card is open. The close button closes the panel. */
-export function PanelTabs({ tab, card, onTab, onClose }: { tab: 'chat' | 'card'; card: boolean; onTab: (t: 'chat' | 'card') => void; onClose: () => void }) {
-  const t = (id: 'chat' | 'card', label: ReactNode) => (
-    <button role="tab" id={`tab-${id}`} aria-selected={tab === id} className={tab === id ? 'on' : ''} onClick={() => onTab(id)}>{label}</button>
-  );
+/** The top of the right panel: the chat is its one tab (the open card is a window over the board, CardWindow.tsx). */
+export function PanelTabs({ onClose }: { onClose: () => void }) {
   return (
     <div className="d-tabs">
       <div className="tabs" role="tablist" aria-label="Panel">
-        {t('chat', <><ChatIcon size={13} /> Chat</>)}
-        {card && t('card', <><SquareKanban size={13} /> Card</>)}
+        <button role="tab" aria-selected className="on"><ChatIcon size={13} /> Chat</button>
       </div>
       <span className="spacer" />
-      <button className="ghost icon" onClick={onClose} aria-label={card ? 'Close the card' : 'Close the chat'} aria-keyshortcuts="Escape"><X size={16} /></button>
+      <button className="ghost icon" onClick={onClose} aria-label="Close the chat" aria-keyshortcuts="Escape"><X size={16} /></button>
     </div>
   );
 }

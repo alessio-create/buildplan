@@ -1,5 +1,6 @@
 // The Kanban: the board's columns side by side, its cards stacked in them, over the dot grid.
-// A click on a card (or Enter) opens it in the right panel (CardPanel.tsx). Cards are added, renamed ("Edit title" in the
+// A click on a card (or Enter) opens it in a window over the board (CardWindow.tsx); "Comment" in its menu opens it with the
+// comment box ready. Cards are added, renamed ("Edit title" in the
 // card menu edits it where it stands), labelled, moved (drag and drop, Alt + arrow keys, or "Move to" in the card menu) and
 // deleted; columns are added, renamed, moved and deleted when empty.
 // Every change is an Op (src/model.ts): App applies it at once and sends it to the server, whose answer wins.
@@ -77,7 +78,7 @@ function AddColumn({ onAdd }: { onAdd: (name: string) => void }) {
 }
 
 export default function Kanban({ board, title, open, onOp, onAskDelete, onOpenCard }: {
-  board: Board; title: string; open: string | null; onOp: (op: Op) => void; onAskDelete: (what: Doomed) => void; onOpenCard: (id: string) => void;
+  board: Board; title: string; open: string | null; onOp: (op: Op) => void; onAskDelete: (what: Doomed) => void; onOpenCard: (id: string, comment?: boolean) => void;
 }) {
   const [editing, setEditing] = useState<string | null>(null); // the card whose title is being edited
   const [renaming, setRenaming] = useState<string | null>(null); // the column whose name is being edited
@@ -249,6 +250,7 @@ export default function Kanban({ board, title, open, onOp, onAskDelete, onOpenCa
         {menuCard && (
           <>
             <button type="button" role="menuitem" className="kb-item" onClick={() => { closeMenu(); setEditing(menuCard.id); }}><Pencil size={14} /> Edit title</button>
+            <button type="button" role="menuitem" className="kb-item" onClick={() => { closeMenu(); onOpenCard(menuCard.id, true); }}><MessageSquare size={14} /> Comment</button>
             {GROUPS.map(([group, name]) => {
               const ls = board.labels.filter((l) => l.group === group);
               if (!ls.length) return null;
