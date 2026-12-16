@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "buildplan": {
+      "command": "node",
+      "args": [
+        "server/mcp.ts"
+      ]
+    }
+  }
+}
