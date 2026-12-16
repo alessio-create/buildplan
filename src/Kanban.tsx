@@ -92,10 +92,13 @@ export default function Kanban({ board, title, open, onOp, onAskDelete, onOpenCa
   const day = today();
 
   // ---------- The menu: one popover of the browser's own (Escape and a click outside close it), placed by its button ----------
+  const shown = useRef<Menu | null>(null); // the menu last opened: a board change alone never opens it again
   useLayoutEffect(() => {
     const el = pop.current;
     if (!el || !menu) return;
-    if (!el.matches(':popover-open')) el.showPopover();
+    if (shown.current !== menu) { shown.current = menu; if (!el.matches(':popover-open')) el.showPopover(); }
+    // "Move to" closes the menu and changes the board in one go; the close's toggle event comes after this effect
+    if (!el.matches(':popover-open')) return;
     const r = menu.from.getBoundingClientRect();
     const w = el.offsetWidth, h = el.offsetHeight;
     el.style.left = `${Math.max(8, Math.min(r.right - w, innerWidth - w - 8))}px`;
