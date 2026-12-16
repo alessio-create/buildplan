@@ -5,6 +5,7 @@ import BoardMenu, { ConfirmDelete, type Doomed } from './BoardMenu.tsx';
 import { api, pickOpen, readOpen, saveOpen, type Open } from './boards.ts';
 import { applyOp, type Board, type Op, type WorkspaceInfo } from './model.ts';
 import Kanban from './Kanban.tsx';
+import Dashboard, { ViewTabs } from './Dashboard.tsx';
 import CardWindow from './CardWindow.tsx';
 import { AskPill, Chat, PanelTabs } from './Chat.tsx';
 import { AiConnected } from './claudeMark.tsx';
@@ -19,6 +20,9 @@ const STARTERS = [
 const uid = () => crypto.randomUUID().slice(0, 8);
 /** The open card, kept in the address (#card=<id>) so a reload opens it again. */
 const cardInHash = () => /^#card=([a-z0-9]{4,24})$/.exec(location.hash)?.[1] ?? null;
+/** The view open on each board, kept in this browser: { <board id>: <view id> }. */
+const VIEWS_KEY = 'buildplan:views';
+const readViews = (): Record<string, string> => { try { return JSON.parse(localStorage.getItem(VIEWS_KEY) ?? '{}') ?? {}; } catch { return {}; } };
 
 /** The Buildplan mark: three columns of cards, the board seen from afar. */
 function Logo() {
@@ -52,6 +56,14 @@ export default function App() {
   const [listError, setListError] = useState('');
   const [open, setOpenRaw] = useState<Open | null>(null);
   const [board, setBoard] = useState<Board | null>(null);
+  const [rate, setRate] = useState(55); // the open workspace's euro an hour, for the Dashboard
+  const [views, setViews] = useState(readViews);
+  const pickView = (id: string) => {
+    if (!open) return;
+    const next = { ...views, [open.board]: id };
+    setViews(next);
+    try { localStorage.setItem(VIEWS_KEY, JSON.stringify(next)); } catch { /* storage blocked */ }
+  };
   const [doomed, setDoomed] = useState<Doomed | null>(null);
   const setOpen = (o: Open | null) => { setOpenRaw(o); saveOpen(o); if (o) setStarted(true); };
   /** Read the list again; `want`: the board to show, if it is still there (else the remembered one, else the first). */
@@ -69,7 +81,7 @@ export default function App() {
     setBoard(null);
     if (!open) return;
     let live = true;
-    api.get(open.ws).then((w) => { if (live) setBoard(w.boards.find((b) => b.id === open.board) ?? null); }, (e) => flash((e as Error).message));
+    api.get(open.ws).then((w) => { if (live) { setRate(w.rate); setBoard(w.boards.find((b) => b.id === open.board) ?? null); } }, (e) => flash((e as Error).message));
     return () => { live = false; };
   }, [open?.ws, open?.board]); // eslint-disable-line react-hooks/exhaustive-deps
   const openWs = list?.find((w) => w.id === open?.ws);
@@ -90,6 +102,7 @@ export default function App() {
     if (what.kind === 'column') return change({ kind: 'deleteColumn', columnId: what.column });
     if (what.kind === 'checklist') return change({ kind: 'deleteChecklist', cardId: what.card, checklistId: what.checklist });
     if (what.kind === 'comment') return change({ kind: 'deleteComment', cardId: what.card, commentId: what.comment });
+    if (what.kind === 'view') return change({ kind: 'deleteView', viewId: what.view });
     act(() => (what.kind === 'workspace' ? api.deleteWorkspace(what.ws) : api.deleteBoard(what.ws, what.board)));
   };
 
@@ -162,6 +175,8 @@ export default function App() {
     if (location.hash !== h) history.replaceState(null, '', h || location.pathname + location.search);
   }, [cardId]);
   const card = board?.cards.find((c) => c.id === cardId);
+  // The view on screen: the one picked last on this board while it exists, else the board's first Kanban.
+  const view = board && (board.views.find((v) => v.id === views[board.id]) ?? board.views.find((v) => v.type === 'kanban') ?? board.views[0]);
   // A card that is gone (deleted, or on another board) closes.
   useEffect(() => {
     if (cardId && ((board && !card) || (list && !open))) setCardId(null);
@@ -245,13 +260,13 @@ export default function App() {
               )}
             </Popover>
           </div>
-          <span />
+          {started && board && view && openInfo ? <ViewTabs board={board} current={view} onPick={pickView} onOp={change} onAskDelete={setDoomed} /> : <span />}
           <div className="bar-right">
             <Popover align="right" className="display-menu" label={<><Eye size={15} /> Display <ChevronDown size={13} /></>}>
               {() => (
                 <div className="pop-section">
                   <div className="pop-label">On the board</div>
-                  <p className="map-none">The board shows as a Kanban. What the cards show, and the List, Dashboard and Gantt views, come in later versions.</p>
+                  <p className="map-none">The board shows as a Kanban or a Dashboard: pick a view in the middle of the top bar, add one with + View. What the cards show, and the List and Gantt views, come in later versions.</p>
                 </div>
               )}
             </Popover>
@@ -261,7 +276,8 @@ export default function App() {
 
         <main className={`main${side ? ' has-detail' : ''}`}>
           <div className="canvas board">
-            {started && board && openInfo && (
+            {started && board && openInfo && view?.type === 'dashboard' && <Dashboard board={board} rate={rate} view={view} title={openInfo.name} onOp={change} />}
+            {started && board && openInfo && view?.type !== 'dashboard' && (
               <Kanban board={board} title={openInfo.name} open={card ? cardId : null} onOp={change} onAskDelete={setDoomed} onOpenCard={openCard} />
             )}
             {started && !open && list && (

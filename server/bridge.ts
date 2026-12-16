@@ -51,6 +51,9 @@ function trusted(req: Connect.IncomingMessage) {
  *   POST   .../boards/<boardId>/columns { name, id? }                   a column at the end
  *   PATCH  .../columns/<columnId> { name?, index? }          rename or move it
  *   DELETE .../columns/<columnId>                            only when it holds no card
+ *   POST   .../boards/<boardId>/views { name, type: kanban | dashboard, id? }   a view; a Dashboard gets the default tiles
+ *   PATCH  .../views/<viewId> { name?, filter?, widgets? }   rename, its filter, its tiles (a Dashboard's), never logged on a card
+ *   DELETE .../views/<viewId>                                never the board's last Kanban view
  * Errors answer { error } in plain words: 400 for a bad name or id, 404 for none, 500 for a file that cannot be read.
  */
 function workspaces(req: Connect.IncomingMessage, res: ServerResponse) {

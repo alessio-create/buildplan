@@ -1,0 +1,205 @@
+// The Dashboard (src/dashboard.ts tileData, src/model.ts view ops): every tile number against a board whose answers were
+// worked out by hand; filters; cards without hours; an empty board; Italian money and hours; views added, renamed and
+// deleted over HTTP, a refused one leaving the file byte for byte, and no view change ever written in a card's activity.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { mkdtempSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { applyOp, newBoard, NotFound, type Board, type Card, type Widget } from './model.ts';
+import { autoTitle, euro, hours, NONE, PEOPLE, tileData, weekOf } from './dashboard.ts';
+
+process.env.BUILDPLAN_HOME = mkdtempSync(join(tmpdir(), 'bp-dashboard-'));
+const store = await import('../server/store.ts');
+const { handler } = await import('../server/bridge.ts');
+
+const TODAY = '2026-12-16'; // a Wednesday: this week ends Sunday 20, next week is 21-27
+/**
+ * Six cards, answers by hand:
+ *   A  In coda        10,5 h  Alessio   Alta   Feature            due 10 Dec (overdue)  items 2 of 3 done
+ *   B  In coda         8 h    Giuseppe  Media  Modifica           due 18 Dec (this)     items 0 of 2
+ *   C  In corso       12 h    Alessio   Alta   Feature + Ricerca  due 16 Dec (this)
+ *   D  In corso       no h    Hodaya    Bassa  no type            due 22 Dec (next)     items 1 of 1
+ *   E  Staging         6,5 h  nobody    none   Incidente          no due
+ *   F  In produzione   2 h    Giuseppe  Media  Feature            due 5 Jan (later)     items 4 of 4
+ * 39 hours, 2.145,00 € at 55 an hour, 7 of 10 items done.
+ */
+function known() {
+  const b = newBoard('Known');
+  const col = (n: string) => b.columns.find((c) => c.name === n)!.id;
+  const lab = (n: string) => b.labels.find((l) => l.name === n)!.id;
+  let k = 0;
+  const card = (title: string, column: string, h: number | undefined, who: string | undefined, labels: string[], due: string | undefined, items: boolean[] = []): Card => ({
+    id: `card${title.toLowerCase()}000`, columnId: col(column), order: k++, title, description: '', labelIds: labels.map(lab), dependsOn: [],
+    ...(h === undefined ? {} : { hours: h }), ...(who ? { who } : {}), ...(due ? { due } : {}), comments: [], createdAt: '2026-12-01T00:00:00Z',
+    checklists: items.length ? [{ id: `list${title.toLowerCase()}000`, title: 'Tasks', items: items.map((done, i) => ({ id: `item${title.toLowerCase()}${i}00`, text: `t${i}`, done })) }] : [],
+  });
+  b.cards = [
+    card('A', 'In coda', 10.5, 'Alessio', ['Alta', 'Feature'], '2026-12-10', [true, true, false]),
+    card('B', 'In coda', 8, 'Giuseppe', ['Media', 'Modifica'], '2026-12-18', [false, false]),
+    card('C', 'In corso', 12, 'Alessio', ['Alta', 'Feature', 'Ricerca'], '2026-12-16'),
+    card('D', 'In corso', undefined, 'Hodaya', ['Bassa'], '2026-12-22', [true]),
+    card('E', 'Staging', 6.5, undefined, ['Incidente'], undefined),
+    card('F', 'In produzione', 2, 'Giuseppe', ['Media', 'Feature'], '2027-01-05', [true, true, true, true]),
+  ];
+  return { b, col, lab };
+}
+const run = (b: Board, by: Widget['by'], measure: Widget['measure'], filter = {}) => tileData(b, 55, { by, measure }, filter, TODAY);
+const pairs = (b: Board, by: Widget['by'], measure: Widget['measure'], filter = {}) => run(b, by, measure, filter).slices.map((s) => [s.name, s.value]);
+
+test('cards per column, in the board\'s column order, empty columns left out', () => {
+  const { b } = known();
+  assert.deepEqual(pairs(b, 'column', 'cards'), [['In coda', 2], ['In corso', 2], ['Staging', 1], ['In produzione', 1]]);
+  const d = run(b, 'column', 'cards');
+  assert.equal(d.total, 6);
+  assert.equal(d.cards, 6);
+  assert.deepEqual(d.slices.map((s) => s.color), [b.columns[1].color, b.columns[2].color, b.columns[4].color, b.columns[6].color]);
+});
+
+test('hours and euro: a card without hours counts 0, euro is hours × 55, 39 h make 2.145,00 €', () => {
+  const { b } = known();
+  assert.equal(run(b, 'column', 'hours').total, 39);
+  assert.equal(run(b, 'column', 'euro').total, 2145);
+  assert.equal(euro(run(b, 'column', 'euro').total), '2.145,00 €');
+  assert.deepEqual(pairs(b, 'column', 'hours'), [['In coda', 18.5], ['In corso', 12], ['Staging', 6.5], ['In produzione', 2]]);
+  assert.equal(tileData(b, 60, { by: 'column', measure: 'euro' }, {}, TODAY).total, 2340); // the workspace's own rate
+});
+
+test('hours per person: largest first, nobody last, a person with 0 hours left out, colours by name', () => {
+  const { b } = known();
+  const d = run(b, 'who', 'hours');
+  assert.deepEqual(d.slices.map((s) => [s.name, s.value]), [['Alessio', 22.5], ['Giuseppe', 10], ['Nobody', 6.5]]);
+  assert.deepEqual(d.slices.map((s) => s.color), [PEOPLE[0], PEOPLE[1], NONE]);
+  assert.deepEqual(pairs(b, 'who', 'cards'), [['Alessio', 2], ['Giuseppe', 2], ['Hodaya', 1], ['Nobody', 1]]);
+  // A filter never repaints a person: Giuseppe keeps the second colour alone on the tile.
+  const g = run(b, 'who', 'hours', { who: ['Giuseppe'] });
+  assert.deepEqual(g.slices.map((s) => [s.name, s.value, s.color]), [['Giuseppe', 10, PEOPLE[1]]]);
+});
+
+test('priority and type splits; a card with two types counts in both, once in the total', () => {
+  const { b } = known();
+  assert.deepEqual(pairs(b, 'label-priority', 'cards'), [['Bassa', 1], ['Media', 2], ['Alta', 2], ['No priority', 1]]);
+  assert.deepEqual(pairs(b, 'label-priority', 'hours'), [['Media', 10], ['Alta', 22.5], ['No priority', 6.5]]);
+  assert.deepEqual(pairs(b, 'label-type', 'cards'), [['Feature', 3], ['Modifica', 1], ['Incidente', 1], ['Ricerca', 1], ['No type', 1]]);
+  assert.equal(run(b, 'label-type', 'cards').total, 6);
+});
+
+test('due weeks against today, and their euro', () => {
+  const { b } = known();
+  assert.deepEqual(pairs(b, 'due-week', 'cards'), [['Overdue', 1], ['This week', 2], ['Next week', 1], ['Later', 1], ['No due date', 1]]);
+  assert.deepEqual(run(b, 'due-week', 'euro').slices.map((s) => [s.name, euro(s.value)]),
+    [['Overdue', '577,50 €'], ['This week', '1.100,00 €'], ['Later', '110,00 €'], ['No due date', '357,50 €']]);
+  // A Sunday: that day is this week, Monday is next week, the Monday after is later.
+  assert.deepEqual(['2026-12-19', '2026-12-20', '2026-12-21', '2026-12-27', '2026-12-28', undefined].map((d) => weekOf(d, '2026-12-20')),
+    ['overdue', 'this', 'next', 'next', 'later', 'none']);
+});
+
+test('checklist progress: items done of all, across the filtered cards', () => {
+  const { b } = known();
+  const d = run(b, 'column', 'cards');
+  assert.deepEqual([d.done, d.items], [7, 10]);
+  const g = run(b, 'column', 'cards', { who: ['Giuseppe'] });
+  assert.deepEqual([g.done, g.items], [4, 6]);
+});
+
+test('filters: labels, people, columns; each set must match, any of its list', () => {
+  const { b, col, lab } = known();
+  const alta = run(b, 'column', 'euro', { labelIds: [lab('Alta')] });
+  assert.deepEqual([alta.cards, euro(alta.total)], [2, '1.237,50 €']);
+  assert.equal(run(b, 'column', 'hours', { labelIds: [lab('Bassa'), lab('Incidente')] }).total, 6.5); // D (no hours) and E
+  assert.equal(run(b, 'column', 'hours', { columnIds: [col('In corso')], who: ['Alessio'] }).total, 12); // C only
+  const none = run(b, 'column', 'cards', { who: ['Nobody at all'] });
+  assert.deepEqual([none.slices, none.total, none.cards, none.items], [[], 0, 0, 0]);
+});
+
+test('an empty board: no slices, every number 0', () => {
+  for (const by of ['column', 'label-priority', 'label-type', 'who', 'due-week'] as const) {
+    assert.deepEqual(tileData(newBoard('Empty'), 55, { by, measure: 'euro' }, {}, TODAY), { slices: [], total: 0, cards: 0, done: 0, items: 0 });
+  }
+});
+
+test('money and hours in Italian, titles in English', () => {
+  assert.equal(euro(2145), '2.145,00 €');
+  assert.equal(euro(1234567.891), '1.234.567,89 €');
+  assert.equal(euro(0.5), '0,50 €');
+  assert.equal(hours(10.5), '10,5');
+  assert.equal(hours(1500), '1.500');
+  assert.equal(autoTitle({ kind: 'pie', by: 'column', measure: 'cards' }), 'Cards per column');
+  assert.equal(autoTitle({ kind: 'bar', by: 'who', measure: 'hours' }), 'Hours per person');
+  assert.equal(autoTitle({ kind: 'total', by: 'column', measure: 'euro' }), 'Total euro');
+  assert.equal(autoTitle({ kind: 'progress', by: 'who', measure: 'hours' }), 'Checklist progress');
+});
+
+test('view ops: add, rename, filter, tiles, delete; the last Kanban view stays', () => {
+  const { b, lab, col } = known();
+  const kanban = b.views[0].id;
+  applyOp(b, { kind: 'addView', name: ' Numbers ', type: 'dashboard', id: 'view1111' });
+  const v = b.views.find((x) => x.id === 'view1111')!;
+  assert.equal(v.name, 'Numbers');
+  assert.deepEqual(v.widgets!.map((w) => [w.kind, w.by, w.measure]), [['pie', 'column', 'cards'], ['bar', 'who', 'hours'], ['total', 'column', 'hours'], ['total', 'column', 'euro'], ['progress', 'column', 'cards']]);
+  applyOp(b, { kind: 'view', viewId: 'view1111', name: 'Soldi', filter: { labelIds: [lab('Alta'), lab('Alta')], who: [' Alessio '], columnIds: [] } });
+  assert.equal(v.name, 'Soldi');
+  assert.deepEqual(v.filter, { labelIds: [lab('Alta')], who: ['Alessio'] });
+  applyOp(b, { kind: 'view', viewId: 'view1111', widgets: [{ id: 'tile1111', kind: 'bar', by: 'due-week', measure: 'euro', title: '  ' }, { id: 'tile2222', kind: 'pie', by: 'who', measure: 'cards', title: ' Chi ', extra: 1 } as Widget] });
+  assert.deepEqual(v.widgets, [{ id: 'tile1111', kind: 'bar', by: 'due-week', measure: 'euro' }, { id: 'tile2222', kind: 'pie', by: 'who', measure: 'cards', title: 'Chi' }]);
+  const same = structuredClone(b);
+  const refused: [Parameters<typeof applyOp>[1], RegExp | typeof NotFound][] = [
+    [{ kind: 'view', viewId: 'view1111', filter: { columnIds: ['nothere1'] } }, NotFound],
+    [{ kind: 'view', viewId: 'view1111', name: '' }, /1 to 120/],
+    [{ kind: 'view', viewId: 'view1111', widgets: [{ id: 'tile1111', kind: 'line', by: 'who', measure: 'cards' } as unknown as Widget] }, /A tile is/],
+    [{ kind: 'view', viewId: 'view1111', widgets: [{ id: 'tile1111', kind: 'pie', by: 'who', measure: 'cards' }, { id: 'tile1111', kind: 'pie', by: 'who', measure: 'cards' }] }, /A tile is/],
+    [{ kind: 'view', viewId: kanban, widgets: [] }, /Only a Dashboard/],
+    [{ kind: 'view', viewId: 'nothere1', name: 'X' }, NotFound],
+    [{ kind: 'addView', name: 'Gantt', type: 'gantt' as 'kanban' }, /Kanban or a Dashboard/],
+    [{ kind: 'addView', name: 'Again', type: 'kanban', id: col('In coda') }, /taken/],
+    [{ kind: 'deleteView', viewId: kanban }, /one Kanban view/],
+    [{ kind: 'deleteView', viewId: 'nothere1' }, NotFound],
+  ];
+  for (const [op, why] of refused) assert.throws(() => applyOp(b, op), why as RegExp);
+  assert.deepEqual(b, same); // a refusal changes nothing
+  applyOp(b, { kind: 'addView', name: 'Second Kanban', type: 'kanban', id: 'view2222' });
+  applyOp(b, { kind: 'deleteView', viewId: kanban }); // another Kanban is left
+  applyOp(b, { kind: 'deleteView', viewId: 'view1111' });
+  assert.deepEqual(b.views.map((x) => x.name), ['Second Kanban']);
+  assert.throws(() => applyOp(b, { kind: 'deleteView', viewId: 'view2222' }), /one Kanban view/);
+});
+
+test('views over HTTP: saved, refused byte for byte, never in a card\'s activity', async () => {
+  const w = store.createWorkspace('Dash');
+  const made = store.createBoard(w.id, 'Board');
+  store.changeBoard(w.id, made.id, { kind: 'addCard', columnId: made.columns[0].id, title: 'One', id: 'cardone1' });
+  const file = join(process.env.BUILDPLAN_HOME!, 'workspaces', `${w.id}.json`);
+  const server = createServer((req, res) => handler(req as never, res, () => { res.statusCode = 404; res.end(); }));
+  await new Promise<void>((ok) => server.listen(0, '127.0.0.1', ok));
+  const base = `http://127.0.0.1:${(server.address() as { port: number }).port}/api/workspaces/${w.id}/boards/${made.id}`;
+  const send = async (method: string, path: string, body?: unknown) => {
+    const r = await fetch(base + path, { method, headers: { 'x-buildplan': '1', 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+    return { status: r.status, json: await r.json() };
+  };
+  try {
+    const add = await send('POST', '/views', { name: 'Dashboard', type: 'dashboard', id: 'viewdash', by: 'Claude' });
+    assert.equal(add.status, 201);
+    assert.equal(add.json.views[1].widgets.length, 5);
+    assert.equal((await send('PATCH', '/views/viewdash', { name: 'Numbers', filter: { who: ['Alessio'] } })).status, 200);
+    const saved = store.readWorkspace(w.id)!.boards[0];
+    assert.deepEqual(saved.views.map((v) => [v.name, v.type, v.filter]), [['Kanban', 'kanban', {}], ['Numbers', 'dashboard', { who: ['Alessio'] }]]);
+    const before = readFileSync(file);
+    for (const [method, path, body, status] of [
+      ['DELETE', `/views/${made.views[0].id}`, undefined, 400], // the last Kanban
+      ['PATCH', '/views/nothere1', { name: 'X' }, 404],
+      ['DELETE', '/views/nothere1', undefined, 404],
+      ['PATCH', '/views/viewdash', { widgets: 'all of them' }, 400],
+      ['POST', '/views', { name: 'List', type: 'list' }, 400],
+    ] as const) {
+      const r = await send(method, path, body);
+      assert.equal(r.status, status, `${method} ${path}`);
+      assert.match(r.json.error, /\w/);
+    }
+    assert.deepEqual(readFileSync(file), before); // byte for byte
+    assert.equal((await send('DELETE', '/views/viewdash')).status, 200);
+    const after = store.readWorkspace(w.id)!.boards[0];
+    assert.deepEqual(after.views.map((v) => v.name), ['Kanban']);
+    assert.deepEqual(after.cards[0].activity?.map((a) => a.text), ['added this card to Ricevuto']); // only the card's own change
+  } finally { server.close(); }
+});
