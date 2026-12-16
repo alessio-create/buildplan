@@ -1,0 +1,103 @@
+# Buildplan · plan
+
+Buildplan is the board for building software for a client, from the requirements document (PRD) to delivery. It is a sibling of [Funnelplan](https://github.com/alessio-create/funnelplan): same black drafting-table look, same top bar, Display menu, Share button, right panel with a chat to Claude, MCP server, and it runs on your computer. Where Funnelplan draws a funnel, Buildplan shows boards.
+
+Decided by Alessio on 16/12/2026: black like Funnelplan, the name Buildplan, a public repository. Licence AGPL-3.0, like Funnelplan.
+
+## What it does
+
+- **Workspaces**: one per client, plus your own. Each keeps its hourly rate and its payment split.
+- **Boards** inside a workspace, one per deliverable or product, each with several **views** of the same cards: Kanban, List, Dashboard, Gantt.
+- **Kanban** that reads like a ticket board: columns with a count, cards with coloured priority and type labels, due date, comments count; drag to move.
+- **Cards** with a title, a description, labels, due date, hours, days, dependencies, who, comments, and **checklists** (several per card, items with done / not done, due date, person: the sub-tasks).
+- **Dashboard view**, like an Airtable interface: tiles you choose and save per view (cards per column as a pie, hours per person as bars, hours and € totals, checklist progress).
+- **Claude** in the right panel (local Claude Code, like Funnelplan) and through the MCP server: create and move cards, tick checklists, build a board from a plan.
+- **Share as a proposal**: a read-only link with the project, phases, timeline, the price and the payments, and the board; plus a PDF to attach to an email.
+
+Not in version 1, on purpose: client logins, several people editing live. Clients get read-only links.
+
+## Data shape
+
+```ts
+type Id = string;
+
+interface Workspace {
+  id: Id;
+  name: string;               // the client, or "Alexissolutions"
+  color: string;
+  rate: number;               // € per hour, e.g. 55
+  payments: number[];         // shares of the total, e.g. [30, 40, 30]
+  boards: Board[];
+}
+
+interface Board {
+  id: Id;
+  name: string;               // "Cliente · App prenotazioni"
+  columns: Column[];          // order = position
+  labels: Label[];
+  cards: Card[];
+  views: View[];              // at least one Kanban view
+  start?: string;             // YYYY-MM-DD, for the Gantt and due dates
+  holidays?: string[];
+}
+
+interface Column { id: Id; name: string; color: string }
+interface Label { id: Id; name: string; color: string; group: "priority" | "type" | "other" }
+
+interface Card {
+  id: Id;
+  columnId: Id;
+  order: number;              // position inside the column
+  title: string;
+  description: string;        // markdown
+  labelIds: Id[];
+  due?: string;               // YYYY-MM-DD
+  hours?: number;             // billable; undefined = not billed (client's own task)
+  days?: number;              // calendar working days
+  dependsOn: Id[];
+  who?: string;
+  checklists: Checklist[];
+  comments: Comment[];
+  createdAt: string;
+}
+
+interface Checklist { id: Id; title: string; items: ChecklistItem[] }
+interface ChecklistItem { id: Id; text: string; done: boolean; due?: string; who?: string }
+interface Comment { id: Id; author: string; text: string; at: string }
+
+interface View {
+  id: Id;
+  name: string;
+  type: "kanban" | "list" | "dashboard" | "gantt";
+  filter: { labelIds?: Id[]; who?: string[]; columnIds?: Id[] };
+  widgets?: Widget[];         // dashboard only
+}
+
+interface Widget {
+  id: Id;
+  kind: "pie" | "bar" | "total" | "progress";
+  by: "column" | "label-priority" | "label-type" | "who" | "due-week";
+  measure: "cards" | "hours" | "euro";
+}
+```
+
+Storage: one JSON file per workspace in `~/.buildplan/workspaces/<id>.json`, written by the local server like Funnelplan's map library. Claude edits the same files through the MCP server. Every write is whole-file and atomic.
+
+Default columns of a new software board (the ticket flow Alessio chose on 16/12): Ricevuto, In coda, In corso, Serve feedback, Staging, Da rilasciare, In produzione, In attesa. Default labels: priority Bassa / Media / Alta, type Feature / Modifica / Incidente / Ricerca.
+
+## Phases
+
+Each phase is one pull request into `main`, with typecheck, tests and a look in a real browser. Alessio merges.
+
+| # | Phase | Done when |
+|---|---|---|
+| 1 | **Shell** from Funnelplan under the new name: top bar, menu, Display, Share, right panel, start screen, local server, MCP stub; funnel-only code removed | the app opens with an empty board, typecheck and tests green |
+| 2 | **Model and storage**: workspaces and boards in the menu (create, rename, delete, switch) | survives a restart; store tests |
+| 3 | **Kanban**: columns, cards, drag and drop, labels, add card / column, column count | drag and reorder checked in a browser |
+| 4 | **Card detail**: description, checklists with progress, sub-tasks, due, hours, who, comments | a full card made and reopened in a browser |
+| 5 | **Dashboard view**: choose tiles, saved per view | tile numbers equal a board with known answers (test) |
+| 6 | **Claude**: chat panel, MCP tools (create / move card, tick item, plan to board from `piano.md` with the dates of `gantt.mjs`) | Claude builds a board from a real plan, dates equal the Gantt |
+| 7 | **Share as a proposal**: read-only link + PDF with project, phases, timeline, price, payments, board | opens on a phone, PDF prints clean, design review passes |
+| 8 | **Quality pass**: impeccable critique, simplicity review, docs, release 0.1.0 | same bar as Funnelplan 0.4.0 |
+
+Phases 1 to 3 already replace Kan for Alessio's boards; then a script moves the Kan boards (Funnelplan, vidrev, Vendite, Prodotti e software) into Buildplan.
