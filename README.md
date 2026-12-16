@@ -22,4 +22,6 @@ npm run preview    # serve the build on 4327, Claude included
 
 Files are kept in `~/.buildplan` (or the folder in `BUILDPLAN_HOME`). To give Claude Code the Buildplan MCP server: `claude mcp add buildplan -- node <path to this repo>/server/mcp.ts` (the repo's `.mcp.json` does it when Claude Code is opened in the clone).
 
+On the Kanban, drag a card to move it, or focus it (Tab) and use the keys: Enter edits its title, Alt + arrow keys move it (up and down in its column, left and right across columns), Shift + F10 opens its menu (labels, Move to, Delete), Delete asks to delete it.
+
 Licence: GNU AGPL 3.0.

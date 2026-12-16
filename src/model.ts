@@ -138,3 +138,134 @@ export function checkWorkspace(raw: unknown): Workspace {
 /** What the menu needs of a workspace: its name and colour, and its boards' names. */
 export type WorkspaceInfo = { id: Id; name: string; color: string; boards: { id: Id; name: string }[] };
 export const infoOf = (w: Workspace): WorkspaceInfo => ({ id: w.id, name: w.name, color: w.color, boards: w.boards.map((b) => ({ id: b.id, name: b.name })) });
+
+// ---------- What can be done to a board: the Kanban's changes ----------
+// One function, applyOp, run by the app first (the board changes at once) and then by the server under the lock (its
+// answer wins). The op comes from a request body on the server: every field is checked here, nothing is trusted.
+
+/** A card, a column or a label that is not on the board: the server answers 404. */
+export class NotFound extends Error {}
+
+export type Op =
+  | { kind: 'addCard'; columnId: Id; title: string; id?: Id }
+  /** Title, labels, or a move: to `columnId` (default: where it is), at `index` among that column's other cards (default: the end). */
+  | { kind: 'card'; cardId: Id; title?: string; labelIds?: Id[]; columnId?: Id; index?: number }
+  | { kind: 'deleteCard'; cardId: Id }
+  | { kind: 'addColumn'; name: string; id?: Id }
+  /** Rename, or move to `index` among the columns. */
+  | { kind: 'column'; columnId: Id; name?: string; index?: number }
+  /** Only an empty column: its cards are never deleted with it, nor moved anywhere unasked. */
+  | { kind: 'deleteColumn'; columnId: Id };
+
+export const TITLE_MAX = 500;
+const COLUMN_COLORS = ['#6b7280', '#3b82f6', '#f59e0b', '#0ea5e9', '#14b8a6', '#22c55e', '#ef4444'];
+
+/** A column's cards, top to bottom. */
+export const cardsIn = (b: Board, columnId: Id) => b.cards.filter((c) => c.columnId === columnId).sort((x, y) => x.order - y.order);
+
+/** Every column's cards numbered 0..n-1 again, keeping their order. Run after every change. */
+export function renumber(b: Board) {
+  for (const col of b.columns) cardsIn(b, col.id).forEach((c, i) => { c.order = i; });
+}
+
+/** A card's labels after a click on `labelId`: on becomes off, off becomes on, and a priority replaces the other priority. */
+export function toggledLabels(b: Board, card: Card, labelId: Id): Id[] {
+  if (card.labelIds.includes(labelId)) return card.labelIds.filter((l) => l !== labelId);
+  const label = b.labels.find((l) => l.id === labelId);
+  const priority = new Set(b.labels.filter((l) => l.group === 'priority').map((l) => l.id));
+  return [...card.labelIds.filter((l) => !(label?.group === 'priority' && priority.has(l))), labelId];
+}
+
+const find = <T extends { id: Id }>(list: T[], id: unknown, what: string): T => {
+  const x = list.find((i) => i.id === id);
+  if (!x) throw new NotFound(`No ${what} with that id on this board.`);
+  return x;
+};
+const freshId = (b: Board, id: unknown): Id => {
+  if (id === undefined) return newId();
+  if (typeof id !== 'string' || !ID.test(id)) throw new Error('Not an id.');
+  if ([...b.cards, ...b.columns, ...b.labels].some((x) => x.id === id)) throw new Error('That id is taken.');
+  return id;
+};
+const title = (v: unknown) => {
+  const t = typeof v === 'string' ? v.trim() : '';
+  if (!t || t.length > TITLE_MAX) throw new Error(`A card title is 1 to ${TITLE_MAX} characters.`);
+  return t;
+};
+const colName = (v: unknown) => {
+  const n = cleanName(v);
+  if (!n) throw new Error(`A column name is 1 to ${NAME_MAX} characters.`);
+  return n;
+};
+/** A place in a list of `n`: a whole number from 0, past the end means the end. */
+const place = (v: unknown, n: number) => {
+  if (!Number.isInteger(v) || (v as number) < 0) throw new Error('A position is a whole number from 0.');
+  return Math.min(v as number, n);
+};
+const labelsOk = (b: Board, v: unknown): Id[] => {
+  if (!Array.isArray(v)) throw new Error('Labels are a list of label ids.');
+  const ids = [...new Set(v)].map((id) => find(b.labels, id, 'label').id);
+  if (ids.filter((id) => b.labels.find((l) => l.id === id)!.group === 'priority').length > 1) throw new Error('A card has one priority at most.');
+  return ids;
+};
+
+/** Change the board as `op` says, in place; throws (NotFound, or Error in plain words) and changes nothing when it cannot. */
+export function applyOp(b: Board, op: Op): void {
+  switch (op.kind) {
+    case 'addCard': {
+      const col = find(b.columns, op.columnId, 'column');
+      const t = title(op.title);
+      b.cards.push({
+        id: freshId(b, op.id), columnId: col.id, order: cardsIn(b, col.id).length, title: t, description: '',
+        labelIds: [], dependsOn: [], checklists: [], comments: [], createdAt: new Date().toISOString(),
+      });
+      break;
+    }
+    case 'card': {
+      const card = find(b.cards, op.cardId, 'card');
+      // Everything is checked before anything changes.
+      const t = op.title === undefined ? undefined : title(op.title);
+      const labels = op.labelIds === undefined ? undefined : labelsOk(b, op.labelIds);
+      const moving = op.columnId !== undefined || op.index !== undefined;
+      const to = op.columnId === undefined ? card.columnId : find(b.columns, op.columnId, 'column').id;
+      const rest = cardsIn(b, to).filter((c) => c !== card);
+      const at = op.index === undefined ? rest.length : place(op.index, rest.length);
+      if (t !== undefined) card.title = t;
+      if (labels) card.labelIds = labels;
+      if (moving) {
+        rest.splice(at, 0, card);
+        card.columnId = to;
+        rest.forEach((c, i) => { c.order = i; });
+      }
+      break;
+    }
+    case 'deleteCard': {
+      const card = find(b.cards, op.cardId, 'card');
+      b.cards = b.cards.filter((c) => c !== card);
+      for (const c of b.cards) c.dependsOn = c.dependsOn.filter((d) => d !== card.id);
+      break;
+    }
+    case 'addColumn':
+      b.columns.push({ id: freshId(b, op.id), name: colName(op.name), color: COLUMN_COLORS[b.columns.length % COLUMN_COLORS.length] });
+      break;
+    case 'column': {
+      const col = find(b.columns, op.columnId, 'column');
+      const n = op.name === undefined ? undefined : colName(op.name);
+      const at = op.index === undefined ? undefined : place(op.index, b.columns.length - 1);
+      if (n !== undefined) col.name = n;
+      if (at !== undefined) { b.columns = b.columns.filter((c) => c !== col); b.columns.splice(at, 0, col); }
+      break;
+    }
+    case 'deleteColumn': {
+      const col = find(b.columns, op.columnId, 'column');
+      const n = cardsIn(b, col.id).length;
+      if (n) throw new Error(`${col.name} still holds ${n === 1 ? 'a card' : `${n} cards`}: move ${n === 1 ? 'it' : 'them'} to another column first.`);
+      b.columns = b.columns.filter((c) => c !== col);
+      for (const v of b.views) if (v.filter.columnIds) v.filter.columnIds = v.filter.columnIds.filter((id) => id !== col.id);
+      break;
+    }
+    default:
+      throw new Error('Not a change Buildplan knows.');
+  }
+  renumber(b);
+}

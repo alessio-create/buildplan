@@ -101,3 +101,22 @@ test('a broken file throws, on reading and on saving, and is never written over'
   assert.throws(() => store.writeWorkspace({ ...w, rate: Number.NaN }), /Not a Buildplan workspace/);
   rmSync(file);
 });
+
+test('a Kanban change is saved under the lock and read back by a new process; an unknown id changes nothing on disk', async () => {
+  const w = store.createWorkspace('Kanban');
+  const b = store.createBoard(w.id, 'Board');
+  const [a, c] = b.columns;
+  store.changeBoard(w.id, b.id, { kind: 'addCard', columnId: a.id, title: 'One' });
+  const saved = store.changeBoard(w.id, b.id, { kind: 'addCard', columnId: a.id, title: 'Two' });
+  const two = saved.cards.find((k) => k.title === 'Two')!;
+  store.changeBoard(w.id, b.id, { kind: 'card', cardId: two.id, columnId: c.id, index: 0 });
+  const { out } = await inProcess(`process.stdout.write(JSON.stringify(s.readWorkspace(${JSON.stringify(w.id)}).boards[0].cards.map((k) => [k.title, k.columnId, k.order])));`);
+  assert.deepEqual(JSON.parse(out), [['One', a.id, 0], ['Two', c.id, 0]]);
+  const file = join(home, 'workspaces', `${w.id}.json`);
+  const disk = readFileSync(file, 'utf8');
+  assert.throws(() => store.changeBoard(w.id, b.id, { kind: 'deleteCard', cardId: 'nocard123' }), store.NotFound);
+  assert.throws(() => store.changeBoard(w.id, 'noboard12', { kind: 'addColumn', name: 'X' }), store.NotFound);
+  assert.throws(() => store.changeBoard('nows12345', b.id, { kind: 'addColumn', name: 'X' }), store.NotFound);
+  assert.throws(() => store.changeBoard(w.id, b.id, { kind: 'deleteColumn', columnId: a.id }), /still holds a card/);
+  assert.equal(readFileSync(file, 'utf8'), disk);
+});

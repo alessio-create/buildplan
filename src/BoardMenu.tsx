@@ -47,17 +47,31 @@ export function NameField({ value, onSave, onDone, label, className = '', placeh
   );
 }
 
-/** What is about to be deleted, as the dialog says it. */
-export type Doomed = { kind: 'workspace'; ws: string; name: string; boards: number } | { kind: 'board'; ws: string; board: string; name: string };
+/** What is about to be deleted, as the dialog says it. A column with cards is never deleted: the dialog says why (src/model.ts). */
+export type Doomed = { kind: 'workspace'; ws: string; name: string; boards: number } | { kind: 'board'; ws: string; board: string; name: string }
+  | { kind: 'card'; card: string; name: string } | { kind: 'column'; column: string; name: string; cards: number };
 
 /** Delete, asked in a dialog of the browser's own: Tab stays inside, Escape or Cancel keeps it. */
 export function ConfirmDelete({ what, onDelete, onClose }: { what: Doomed; onDelete: () => void; onClose: () => void }) {
-  const ws = what.kind === 'workspace';
+  if (what.kind === 'column' && what.cards) {
+    const n = what.cards === 1 ? 'a card' : `${what.cards} cards`;
+    return (
+      <dialog ref={asModal} className="modal-back" aria-label={`${what.name} is not empty`} onClose={onClose} onClick={onClose}>
+        <form method="dialog" className="modal confirm" onClick={(e) => e.stopPropagation()} onSubmit={(e) => { e.preventDefault(); onClose(); }}>
+          <h2><TriangleAlert size={18} /> Column not empty</h2>
+          <p><b>{what.name}</b> still holds {n}. A column is deleted only when it is empty: move {what.cards === 1 ? 'it' : 'them'} to another column first. Nothing was deleted.</p>
+          <div className="row"><span className="spacer" /><button type="submit" className="ghost" autoFocus>OK</button></div>
+        </form>
+      </dialog>
+    );
+  }
+  const tail = what.kind === 'board' ? 'and every card on it'
+    : what.kind === 'workspace' && what.boards ? `and its ${what.boards === 1 ? 'board' : `${what.boards} boards`}, with every card on them,` : '';
   return (
     <dialog ref={asModal} className="modal-back" aria-label={`Delete ${what.name}?`} onClose={onClose} onClick={onClose}>
       <form method="dialog" className="modal confirm" onClick={(e) => e.stopPropagation()} onSubmit={(e) => { e.preventDefault(); onDelete(); }}>
-        <h2><TriangleAlert size={18} /> Delete {ws ? 'workspace' : 'board'}?</h2>
-        <p><b>{what.name}</b> {!ws ? 'and every card on it' : what.boards ? `and its ${what.boards === 1 ? 'board' : `${what.boards} boards`}, with every card on them,` : ''} will be deleted from this computer. This cannot be undone.</p>
+        <h2><TriangleAlert size={18} /> Delete {what.kind}?</h2>
+        <p><b className="confirm-name">{what.name}</b> {tail} will be deleted {what.kind === 'card' ? 'from this board' : 'from this computer'}. This cannot be undone.</p>
         <div className="row">
           <span className="spacer" />
           <button type="button" className="ghost" autoFocus onClick={onClose}>Cancel</button>
