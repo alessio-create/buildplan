@@ -204,7 +204,7 @@ test('the stdio server: a client lists the tools and makes a change through it',
     const list = await rpc('tools/list', {});
     assert.deepEqual(list.result.tools.map((t: { name: string }) => t.name).sort(), [
       'add_checklist', 'add_checklist_item', 'add_comment', 'create_board', 'create_card', 'create_cards', 'find_board', 'find_card',
-      'get_board', 'get_card', 'list_workspaces', 'set_item_done', 'update_card',
+      'get_board', 'get_card', 'item_to_card', 'list_workspaces', 'move_checklist_item', 'set_item_done', 'update_card',
     ]);
     const made = await rpc('tools/call', { name: 'create_card', arguments: { board: 'App prenotazioni', column: 'In coda', title: 'Over stdio' } });
     assert.ok(!made.result.isError, made.result.content[0].text);
@@ -231,7 +231,7 @@ test('the chat: with a board on screen Claude gets its ids and the Buildplan too
   assert.match(config.mcpServers.buildplan.args[0], /server[\\/]mcp\.ts$/);
   assert.equal(config.mcpServers.buildplan.env.BUILDPLAN_HOME, home);
   const allowed = f[f.indexOf('--allowedTools') + 1].split(',');
-  assert.equal(allowed.length, 13);
+  assert.equal(allowed.length, 15);
   assert.ok(allowed.every((t) => t.startsWith('mcp__buildplan__')));
   assert.equal(f[f.indexOf('--permission-mode') + 1], 'dontAsk');
 });

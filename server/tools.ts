@@ -83,6 +83,20 @@ const labelsOf = (b: Board, raw: string[]) => raw.map((n) => {
   return l.id;
 });
 
+/** A checklist of the card by title or id: exactly one, or the answer lists them. */
+const checklistIn = (card: Card, raw: string) => {
+  const hits = card.checklists.filter((l) => l.id === raw.trim() || ci(l.title) === ci(raw));
+  if (hits.length !== 1) throw new Error(`${hits.length ? `${hits.length} checklists are` : 'No checklist is'} called «${raw}» on this card. Checklists: ${card.checklists.map((l) => `${l.title} [${l.id}]`).join(', ') || 'none (add_checklist makes one)'}.`);
+  return hits[0];
+};
+/** An item of the card by text or id, with its checklist: exactly one, or the answer lists them. */
+const itemOf = (card: Card, raw: string) => {
+  const all = card.checklists.flatMap((l) => l.items.map((i) => ({ l, i })));
+  const hits = all.filter(({ i }) => i.id === raw.trim() || ci(i.text) === ci(raw));
+  if (hits.length !== 1) throw new Error(`${hits.length ? `${hits.length} items read` : 'No item reads'} «${raw}» on this card${hits.length ? ': give its id' : ''}. Items: ${all.map(({ i }) => `${i.text} [${i.id}]`).join(', ') || 'none'}.`);
+  return hits[0];
+};
+
 // ---------- What a card's fields look like to Claude ----------
 
 const fieldShape = {
@@ -135,7 +149,7 @@ function cardText(wsId: string, boardId: string, cardId: string) {
     [c.due && `Due ${c.due}`, c.hours !== undefined && `${c.hours} h`, c.days !== undefined && `${c.days} days`, c.who && `Who: ${c.who}`].filter(Boolean).join(', ') || 'No due date, hours or person',
     c.dependsOn.length ? `Waits for: ${c.dependsOn.map((id) => `«${title(id)}» [${id}]`).join(', ')}` : '',
     c.description ? `Description:\n${c.description}` : 'No description',
-    ...c.checklists.map((l) => `Checklist ${l.title} [${l.id}]:${l.items.map((i) => `\n  [${i.done ? 'x' : ' '}] ${i.text} [${i.id}]`).join('') || ' (empty)'}`),
+    ...c.checklists.map((l) => `Checklist ${l.title} [${l.id}]:${l.items.map((i) => `\n  [${i.done ? 'x' : ' '}] ${i.text} [${i.id}]${i.due ? `, due ${i.due}` : ''}${i.who ? `, ${i.who}` : ''}`).join('') || ' (empty)'}`),
     c.comments.length ? `Comments:${c.comments.map((m) => `\n  ${m.author}, ${m.at.slice(0, 16).replace('T', ' ')}: ${m.text}`).join('')}` : 'No comments',
     c.activity?.length ? `Last changes:${c.activity.slice(-10).map((a) => `\n  ${a.at.slice(0, 16).replace('T', ' ')} ${a.by}: ${a.text}`).join('')}` : '',
   ].filter(Boolean).join('\n');
@@ -249,11 +263,9 @@ export const TOOLS: Record<string, Tool> = {
     run: (a) => {
       const c = cardOf(a.card);
       return editBoard(c.ws, c.board, (b) => {
-        const card = b.cards.find((x) => x.id === c.id)!;
-        const hits = card.checklists.filter((l) => l.id === a.checklist.trim() || ci(l.title) === ci(a.checklist));
-        if (hits.length !== 1) throw new Error(`${hits.length ? `${hits.length} checklists are` : 'No checklist is'} called «${a.checklist}» on this card. Checklists: ${card.checklists.map((l) => `${l.title} [${l.id}]`).join(', ') || 'none (add_checklist makes one)'}.`);
-        applyLogged(b, { kind: 'addItem', cardId: c.id, checklistId: hits[0].id, text: a.text }, byOf(a.by));
-        return `Added «${a.text.trim()}» to ${hits[0].title}.`;
+        const list = checklistIn(b.cards.find((x) => x.id === c.id)!, a.checklist);
+        applyLogged(b, { kind: 'addItem', cardId: c.id, checklistId: list.id, text: a.text }, byOf(a.by));
+        return `Added «${a.text.trim()}» to ${list.title}.`;
       });
     },
   },
@@ -264,12 +276,43 @@ export const TOOLS: Record<string, Tool> = {
     run: (a) => {
       const c = cardOf(a.card);
       return editBoard(c.ws, c.board, (b) => {
-        const all = b.cards.find((x) => x.id === c.id)!.checklists.flatMap((l) => l.items.map((i) => ({ l, i })));
-        const hits = all.filter(({ i }) => i.id === a.item.trim() || ci(i.text) === ci(a.item));
-        if (hits.length !== 1) throw new Error(`${hits.length ? `${hits.length} items read` : 'No item reads'} «${a.item}» on this card${hits.length ? ': give its id' : ''}. Items: ${all.map(({ i }) => `${i.text} [${i.id}]`).join(', ') || 'none'}.`);
-        const { l, i } = hits[0];
+        const { l, i } = itemOf(b.cards.find((x) => x.id === c.id)!, a.item);
         applyLogged(b, { kind: 'item', cardId: c.id, checklistId: l.id, itemId: i.id, done: a.done ?? true }, byOf(a.by));
         return `${a.done === false ? 'Unticked' : 'Ticked'} «${i.text}» in ${l.title}.`;
+      });
+    },
+  },
+  move_checklist_item: {
+    description: `Move a checklist item of a card: to another checklist of the same card (title or id), and/or to a position (from 0; default the end of the other checklist). The item by its text or id. ${NO_DELETE}`,
+    input: {
+      card: z.string().describe('The card id'), item: z.string().describe('Item text or id'),
+      checklist: z.string().optional().describe('The checklist to move it to, title or id; left out = its own'),
+      index: z.number().int().min(0).optional().describe('Its new position in that checklist, from 0'), by,
+    },
+    write: true,
+    run: (a) => {
+      const c = cardOf(a.card);
+      return editBoard(c.ws, c.board, (b) => {
+        const card = b.cards.find((x) => x.id === c.id)!;
+        const { l, i } = itemOf(card, a.item);
+        const to = a.checklist === undefined ? l : checklistIn(card, a.checklist);
+        applyLogged(b, { kind: 'item', cardId: c.id, checklistId: l.id, itemId: i.id, toChecklistId: to.id, index: a.index }, byOf(a.by));
+        const now = b.cards.find((x) => x.id === c.id)!.checklists.find((x) => x.id === to.id)!;
+        return `Moved «${i.text}» to position ${now.items.findIndex((x) => x.id === i.id)} of ${now.title}.`;
+      });
+    },
+  },
+  item_to_card: {
+    description: `Turn a checklist item of a card into a card of its own, right under it in the same column, with the item's text, who and due date; the item leaves the checklist. The item by its text or id. ${NO_DELETE}`,
+    input: { card: z.string().describe('The card id'), item: z.string().describe('Item text or id'), by },
+    write: true,
+    run: (a) => {
+      const c = cardOf(a.card);
+      return editBoard(c.ws, c.board, (b) => {
+        const { l, i } = itemOf(b.cards.find((x) => x.id === c.id)!, a.item);
+        const id = newId();
+        applyLogged(b, { kind: 'itemToCard', cardId: c.id, checklistId: l.id, itemId: i.id, id }, byOf(a.by));
+        return `Made ${cardLine(b, b.cards.find((x) => x.id === id)!)} from «${i.text}».`;
       });
     },
   },

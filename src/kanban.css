@@ -69,6 +69,7 @@
 .kanban .kb-counts { display: flex; gap: 12px; font: 500 11.5px 'JetBrains Mono Variable', ui-monospace, monospace; color: var(--muted); }
 .kanban .kb-counts span { display: inline-flex; align-items: center; gap: 5px; }
 .kanban .kb-counts .all { color: var(--ok); }
+.kanban .kb-counts .late { color: var(--danger); } /* an unticked item past its due date (src/model.ts isLate) */
 
 /* Where a dragged card lands: a line between two cards, drawn outside them so nothing shifts under the pointer. */
 .kanban .kb-card.drop-before::before, .kanban .kb-card.drop-after::after {

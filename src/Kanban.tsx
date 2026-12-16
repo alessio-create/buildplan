@@ -7,7 +7,7 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent } from 'react';
 import { ArrowLeft, ArrowRight, Check, Ellipsis, ListChecks, MessageSquare, Pencil, Plus, Trash2 } from 'lucide-react';
 import { NameField, type Doomed } from './BoardMenu.tsx';
-import { cardsIn, newId, toggledLabels, type Board, type Card, type Column, type Label, type Op } from './model.ts';
+import { cardsIn, isLate, newId, today, toggledLabels, type Board, type Card, type Column, type Label, type Op } from './model.ts';
 import './kanban.css';
 
 /** "Due 20 Dec 2026": day, month, year, in English words. */
@@ -89,6 +89,7 @@ export default function Kanban({ board, title, open, onOp, onAskDelete, onOpenCa
   const pop = useRef<HTMLDivElement>(null);
   const columns = board.columns.map((col) => ({ col, cards: cardsIn(board, col.id) }));
   const total = board.cards.length;
+  const day = today();
 
   // ---------- The menu: one popover of the browser's own (Escape and a click outside close it), placed by its button ----------
   useLayoutEffect(() => {
@@ -170,6 +171,7 @@ export default function Kanban({ board, title, open, onOp, onAskDelete, onOpenCa
     const labels = board.labels.filter((l) => card.labelIds.includes(l.id));
     const items = card.checklists.flatMap((c) => c.items);
     const done = items.filter((i) => i.done).length;
+    const late = items.some((i) => isLate(i, day));
     return (
       <article key={card.id} data-card={card.id} tabIndex={0} draggable={editing !== card.id} aria-label={card.title}
         aria-keyshortcuts="Enter Delete Alt+ArrowUp Alt+ArrowDown Alt+ArrowLeft Alt+ArrowRight"
@@ -195,7 +197,7 @@ export default function Kanban({ board, title, open, onOp, onAskDelete, onOpenCa
         {(card.comments.length > 0 || items.length > 0) && (
           <div className="kb-counts">
             {card.comments.length > 0 && <span title="Comments"><MessageSquare size={13} aria-label="Comments" /> {card.comments.length}</span>}
-            {items.length > 0 && <span title="Checklist done" className={done === items.length ? 'all' : ''}><ListChecks size={13} aria-label="Checklist" /> {done}/{items.length}</span>}
+            {items.length > 0 && <span title={late ? 'Checklist done: an item is late' : 'Checklist done'} className={late ? 'late' : done === items.length ? 'all' : ''}><ListChecks size={13} aria-label="Checklist" /> {done}/{items.length}</span>}
           </div>
         )}
       </article>

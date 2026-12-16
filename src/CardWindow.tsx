@@ -5,13 +5,13 @@
 // It is a dialog of the browser's own: Tab stays inside, Escape, a click beside it or the close button closes it.
 // Every change is an Op (src/model.ts): App applies it at once and sends it to the server, whose answer wins and carries
 // the activity line the server wrote for it.
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react';
-import { CalendarDays, Check, ListChecks, Plus, Trash2, X } from 'lucide-react';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type PointerEvent } from 'react';
+import { ArrowDown, ArrowUp, CalendarDays, Check, Ellipsis, GripVertical, ListChecks, Plus, SquareArrowOutUpRight, Trash2, X } from 'lucide-react';
 import { asModal } from './Bar.tsx';
 import { NameField, type Doomed } from './BoardMenu.tsx';
 import { Rich } from './Chat.tsx';
 import { readMe, saveMe } from './boards.ts';
-import { cardsIn, newId, toggledLabels, waitsFor, type Activity as ActivityLine, type Board, type Card, type Checklist, type Comment, type Label, type Op } from './model.ts';
+import { cardsIn, isLate, newId, today, toggledLabels, waitsFor, type Activity as ActivityLine, type Board, type Card, type Checklist, type Comment, type Label, type Op } from './model.ts';
 import './card.css';
 
 const GROUPS: [Label['group'], string][] = [['priority', 'Priority'], ['type', 'Type'], ['other', 'Other']];
@@ -65,63 +65,93 @@ function Field({ value, onSave, label, newlines, rows, onKey, className = '', ..
   return rows ? <textarea rows={rows} {...props} /> : <input {...props} />;
 }
 
-/** One checklist: its title, done / total and a bar, its items (tick, edit, due and who, Alt+arrows to move, delete), and a field to add the next. */
-function ChecklistView({ card, list, onOp, onAskDelete }: { card: Card; list: Checklist; onOp: (op: Op) => void; onAskDelete: (what: Doomed) => void }) {
+type Mark = { list: string; before: string | null }; // where a dragged item or checklist lands: before that one, or at the end (null)
+type ListMenu = { list: string; item?: string; from: HTMLElement };
+
+/**
+ * One checklist: its title, done / total and a bar, its items (tick, edit, due and who, Alt+arrows or drag to move, a
+ * menu to move to another checklist, make it a card or delete), and a field to add the next. Checked items can be hidden.
+ */
+function ChecklistView({ card, list, day, mark, dragging, onOp, onMenu, onDragStart }: {
+  card: Card; list: Checklist; day: string; mark: { item?: Mark; list?: Mark }; dragging: string | null; onOp: (op: Op) => void;
+  onMenu: (m: ListMenu) => void; onDragStart: (e: DragEvent<HTMLElement>, what: { item?: string; list: string }) => void;
+}) {
   const [open, setOpen] = useState<string | null>(null); // the item whose due date and person are shown though empty
   const [adding, setAdding] = useState('');
   const at = { cardId: card.id, checklistId: list.id };
   const n = list.items.length;
   const done = list.items.filter((i) => i.done).length;
   const pct = n ? Math.round((done / n) * 100) : 0;
+  const shown = list.hideDone ? list.items.filter((i) => !i.done) : list.items;
   const cancelled = useRef(false); // Esc then blur: the blur must not add what Esc threw away (its `adding` is still the old text)
   const add = () => {
     if (cancelled.current) { cancelled.current = false; return; }
     if (adding.trim()) onOp({ kind: 'addItem', ...at, text: adding.trim(), id: newId() });
     setAdding('');
   };
-  const move = (e: KeyboardEvent<HTMLElement>, itemId: string, i: number) => {
+  // Alt+arrows: past the next item shown (hidden checked items are stepped over); its place in the list is where this one goes.
+  const move = (e: KeyboardEvent<HTMLElement>, itemId: string, p: number) => {
     if (!e.altKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
     e.preventDefault();
-    const to = e.key === 'ArrowUp' ? i - 1 : i + 1;
-    if (to < 0 || to >= n) return;
+    const next = shown[e.key === 'ArrowUp' ? p - 1 : p + 1];
+    if (!next) return;
     const was = (e.target as HTMLElement).className.includes('cd-tick') ? '.cd-tick' : '.cd-item-text';
-    onOp({ kind: 'item', ...at, itemId, index: to });
+    onOp({ kind: 'item', ...at, itemId, index: list.items.indexOf(next) });
     focusLater(`[data-item="${itemId}"] ${was}`);
   };
+  const rest = shown.filter((i) => i.id !== dragging);
+  const lineAt = (id: string) => (mark.item?.before === id ? ' drop-before' : mark.item && mark.item.before === null && rest.at(-1)?.id === id ? ' drop-after' : '');
+  const listMark = mark.list?.before === list.id ? ' drop-before' : mark.list?.before === null ? ' drop-after' : '';
   return (
-    <section className="cd-list" data-checklist={list.id} aria-label={`Checklist ${list.title}`}>
+    <section className={`cd-list${dragging === list.id ? ' dragging' : ''}${listMark}${mark.item && !rest.length ? ' drop-empty' : ''}`} data-checklist={list.id} aria-label={`Checklist ${list.title}`}>
       <div className="cd-list-head">
+        <span className="cd-grip" draggable title="Drag to move the checklist" aria-hidden="true" onDragStart={(e) => onDragStart(e, { list: list.id })}>
+          <GripVertical size={14} />
+        </span>
         <ListChecks size={15} aria-hidden="true" />
         <Field className="cd-list-title" value={list.title} label="Checklist title" maxLength={120}
           onSave={(t) => { if (t.trim()) onOp({ kind: 'checklist', ...at, title: t }); }} />
         <span className={`cd-num${n && done === n ? ' all' : ''}`}>{done}/{n}</span>
-        <button type="button" className="ghost icon small" aria-label={`Delete checklist ${list.title}`}
-          onClick={() => (n ? onAskDelete({ kind: 'checklist', card: card.id, checklist: list.id, name: list.title, items: n }) : onOp({ kind: 'deleteChecklist', ...at }))}>
-          <Trash2 size={14} />
+        {done > 0 && (
+          <button type="button" className="ghost small cd-hide" aria-pressed={!!list.hideDone} onClick={() => onOp({ kind: 'checklist', ...at, hideDone: !list.hideDone })}>
+            {list.hideDone ? `Show checked items (${done})` : `Hide checked items (${done})`}
+          </button>
+        )}
+        <button type="button" className="ghost icon small" aria-label={`Checklist menu: ${list.title}`} aria-haspopup="menu"
+          onClick={(e) => onMenu({ list: list.id, from: e.currentTarget })}>
+          <Ellipsis size={15} />
         </button>
       </div>
       <div className="cd-bar" role="progressbar" aria-label={`${list.title}: ${done} of ${n} done`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}>
         <i style={{ width: `${pct}%` }} />
       </div>
-      {n > 0 && (
+      {shown.length > 0 && (
         <ul className="cd-items">
-          {list.items.map((it, i) => {
+          {shown.map((it, p) => {
             const meta = open === it.id || it.due || it.who;
+            const late = isLate(it, day);
             return (
-              <li key={it.id} data-item={it.id} className={`cd-item${it.done ? ' done' : ''}`}>
+              <li key={it.id} data-item={it.id} className={`cd-item${it.done ? ' done' : ''}${late ? ' late' : ''}${dragging === it.id ? ' dragging' : ''}${lineAt(it.id)}`}>
+                <span className="cd-grip" draggable title="Drag to move" aria-hidden="true" onDragStart={(e) => onDragStart(e, { item: it.id, list: list.id })}>
+                  <GripVertical size={13} />
+                </span>
                 <input type="checkbox" className="cd-tick" checked={it.done} aria-label={`Done: ${it.text}`} aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
-                  onChange={(e) => onOp({ kind: 'item', ...at, itemId: it.id, done: e.target.checked })} onKeyDown={(e) => move(e, it.id, i)} />
-                <Field className="cd-item-text" value={it.text} label="Item" maxLength={500} rows={1} onKey={(e) => move(e, it.id, i)}
+                  onChange={(e) => onOp({ kind: 'item', ...at, itemId: it.id, done: e.target.checked })} onKeyDown={(e) => move(e, it.id, p)} />
+                <Field className="cd-item-text" value={it.text} label="Item" maxLength={500} rows={1} onKey={(e) => move(e, it.id, p)}
                   onSave={(t) => { if (t.trim()) onOp({ kind: 'item', ...at, itemId: it.id, text: t }); else onOp({ kind: 'deleteItem', ...at, itemId: it.id }); }} />
-                <button type="button" className={`ghost icon small cd-item-more${meta ? ' on' : ''}`} aria-label={`Due date and person: ${it.text}`} aria-expanded={!!meta}
+                <button type="button" className={`ghost icon small cd-item-more${meta ? ' on' : ''}`} aria-label={`Due date and person: ${it.text}${late ? ' (late)' : ''}`} aria-expanded={!!meta}
                   onClick={() => { setOpen(open === it.id ? null : it.id); if (open !== it.id) focusLater(`[data-item="${it.id}"] .cd-item-meta input`); }}>
                   <CalendarDays size={13} />
                 </button>
-                <button type="button" className="ghost icon small" aria-label={`Delete item: ${it.text}`} onClick={() => onOp({ kind: 'deleteItem', ...at, itemId: it.id })}><X size={13} /></button>
+                <button type="button" className="ghost icon small" aria-label={`Item menu: ${it.text}`} aria-haspopup="menu"
+                  onClick={(e) => onMenu({ list: list.id, item: it.id, from: e.currentTarget })}>
+                  <Ellipsis size={14} />
+                </button>
                 {meta && (
                   <div className="cd-item-meta">
-                    <input type="date" className="cd-date" value={it.due ?? ''} aria-label={`Due date: ${it.text}`}
+                    <input type="date" className="cd-date" value={it.due ?? ''} aria-label={`Due date: ${it.text}`} title={late ? 'Late: past its due date' : undefined}
                       onChange={(e) => onOp({ kind: 'item', ...at, itemId: it.id, due: e.target.value || null })} />
+                    {late && <span className="cd-late">Late</span>}
                     <Field className="cd-who-small" value={it.who ?? ''} label={`Who: ${it.text}`} placeholder="Who" list="bp-who" maxLength={120}
                       onSave={(w) => onOp({ kind: 'item', ...at, itemId: it.id, who: w })} />
                   </div>
@@ -131,12 +161,182 @@ function ChecklistView({ card, list, onOp, onAskDelete }: { card: Card; list: Ch
           })}
         </ul>
       )}
+      {list.hideDone && done === n && n > 0 && <p className="cd-all-hidden">Every item is checked.</p>}
       <input className="cd-add-item" value={adding} maxLength={500} placeholder="Add an item, Enter for the next" aria-label={`Add an item to ${list.title}`}
         onChange={(e) => setAdding(e.target.value)} onBlur={add}
         onKeyDown={(e) => {
           if (e.key === 'Enter') { e.preventDefault(); add(); }
           if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); cancelled.current = true; setAdding(''); e.currentTarget.blur(); }
         }} />
+    </section>
+  );
+}
+
+/**
+ * The card's checklists: dragged by their grip (an item inside its checklist or into another; a checklist among the
+ * others), the browser's own drag and drop, with a line where it lands; one menu for a checklist or an item; "Add
+ * checklist" and "Copy from…" a checklist of another card of the board.
+ */
+function Checklists({ board, card, onOp, onAskDelete }: { board: Board; card: Card; onOp: (op: Op) => void; onAskDelete: (what: Doomed) => void }) {
+  const drag = useRef<{ item?: string; list: string } | null>(null); // set at once on dragstart; `dragging` follows a frame later, so the drag image is not faded
+  const [dragging, setDragging] = useState<string | null>(null);
+  const [mark, setMark] = useState<{ item?: Mark; list?: Mark }>({});
+  const [menu, setMenu] = useState<ListMenu | null>(null);
+  const pop = useRef<HTMLDivElement>(null);
+  const day = today();
+  const items = card.checklists.flatMap((l) => l.items);
+  const at = (list: string) => ({ cardId: card.id, checklistId: list });
+
+  const startDrag = (e: DragEvent<HTMLElement>, what: { item?: string; list: string }) => {
+    const row = (e.currentTarget as HTMLElement).closest<HTMLElement>(what.item ? '[data-item]' : '[data-checklist]')!;
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', row.innerText.slice(0, 200));
+    e.dataTransfer.setDragImage(row, 16, 16);
+    drag.current = what;
+    requestAnimationFrame(() => setDragging(drag.current ? drag.current.item ?? drag.current.list : null));
+  };
+  const endDrag = () => { drag.current = null; setDragging(null); setMark({}); };
+  /** Where the pointer is: the first of `els` whose middle is below it, else the end. */
+  const before = (els: HTMLElement[], y: number) => els.find((el) => { const r = el.getBoundingClientRect(); return y < r.top + r.height / 2; });
+  const placeOf = (e: DragEvent<HTMLElement>): { item?: Mark; list?: Mark } | null => {
+    const d = drag.current;
+    if (!d) return null;
+    if (d.item) {
+      const section = (e.target as HTMLElement).closest<HTMLElement>('[data-checklist]');
+      if (!section) return null;
+      const els = [...section.querySelectorAll<HTMLElement>('[data-item]')].filter((el) => el.dataset.item !== d.item);
+      return { item: { list: section.dataset.checklist!, before: before(els, e.clientY)?.dataset.item ?? null } };
+    }
+    const els = [...e.currentTarget.querySelectorAll<HTMLElement>('[data-checklist]')].filter((el) => el.dataset.checklist !== d.list);
+    return { list: { list: '', before: before(els, e.clientY)?.dataset.checklist ?? null } };
+  };
+  const dragOver = (e: DragEvent<HTMLElement>) => {
+    const p = placeOf(e);
+    if (!p) return; // a file, some text, or an item outside any checklist: not a place
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    if (JSON.stringify(p) !== JSON.stringify(mark)) setMark(p);
+  };
+  const dropHere = (e: DragEvent<HTMLElement>) => {
+    const p = placeOf(e);
+    const d = drag.current;
+    endDrag();
+    if (!p || !d) return;
+    e.preventDefault();
+    if (p.item && d.item) {
+      const from = card.checklists.find((l) => l.id === d.list)!;
+      const to = card.checklists.find((l) => l.id === p.item!.list)!;
+      const rest = to.items.filter((i) => i.id !== d.item);
+      const index = p.item.before ? rest.findIndex((i) => i.id === p.item!.before) : rest.length;
+      if (to === from && from.items.findIndex((i) => i.id === d.item) === index) return;
+      onOp({ kind: 'item', ...at(from.id), itemId: d.item, ...(to !== from && { toChecklistId: to.id }), index });
+    } else if (p.list) {
+      const rest = card.checklists.filter((l) => l.id !== d.list);
+      const index = p.list.before ? rest.findIndex((l) => l.id === p.list!.before) : rest.length;
+      if (card.checklists.findIndex((l) => l.id === d.list) !== index) onOp({ kind: 'checklist', ...at(d.list), index });
+    }
+  };
+
+  // ---------- The menu: one popover of the browser's own, placed by its button ----------
+  useLayoutEffect(() => {
+    const el = pop.current;
+    if (!el || !menu) return;
+    if (!el.matches(':popover-open')) el.showPopover();
+    const r = menu.from.getBoundingClientRect();
+    const w = el.offsetWidth, h = el.offsetHeight;
+    el.style.left = `${Math.max(8, Math.min(r.right - w, innerWidth - w - 8))}px`;
+    el.style.top = `${r.bottom + 4 + h <= innerHeight - 8 ? r.bottom + 4 : Math.max(8, r.top - 4 - h)}px`;
+    if (!el.contains(document.activeElement)) el.querySelector<HTMLElement>('button:not(:disabled), select')?.focus();
+  }, [menu, card]);
+  // An action closes it at once: left to its toggle event, the board's change would show it again first (the layout effect above).
+  const closeMenu = () => { if (pop.current?.matches(':popover-open')) pop.current.hidePopover(); setMenu(null); };
+  const mList = menu && card.checklists.find((l) => l.id === menu.list);
+  const mItem = menu?.item ? mList?.items.find((i) => i.id === menu.item) : undefined;
+  const li = mList ? card.checklists.indexOf(mList) : -1;
+  const others = card.checklists.filter((l) => l !== mList);
+  const sources = board.cards.filter((c) => c.id !== card.id && c.checklists.length);
+
+  return (
+    <section aria-label="Checklists">
+      <h3>Checklists{items.length > 0 && <span className="cd-num">{items.filter((i) => i.done).length}/{items.length}</span>}</h3>
+      {card.checklists.length > 0 && (
+        <div className="cd-lists" onDragOver={dragOver} onDrop={dropHere} onDragEnd={endDrag}
+          onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setMark({}); }}>
+          {card.checklists.map((l) => (
+            <ChecklistView key={l.id} card={card} list={l} day={day} dragging={dragging} onOp={onOp} onMenu={setMenu} onDragStart={startDrag}
+              mark={{ item: mark.item?.list === l.id ? mark.item : undefined, list: mark.list && (mark.list.before === l.id || (mark.list.before === null && l === card.checklists.filter((x) => x.id !== dragging).at(-1))) ? mark.list : undefined }} />
+          ))}
+        </div>
+      )}
+      <div className="cd-add-row">
+        <button type="button" className="ghost small cd-add" onClick={() => {
+          const id = newId();
+          onOp({ kind: 'addChecklist', cardId: card.id, title: 'Checklist', id });
+          focusLater(`[data-checklist="${id}"] .cd-list-title`, true);
+        }}><Plus size={14} /> Add checklist</button>
+        {sources.length > 0 && (
+          <select className="cd-copy" value="" aria-label="Copy a checklist from another card"
+            onChange={(e) => {
+              const [cardId, checklistId] = e.target.value.split(':');
+              if (checklistId) onOp({ kind: 'addChecklist', cardId: card.id, from: { cardId, checklistId }, id: newId() });
+            }}>
+            <option value="">Copy from…</option>
+            {sources.map((c) => (
+              <optgroup key={c.id} label={c.title.length > 60 ? `${c.title.slice(0, 60)}…` : c.title}>
+                {c.checklists.map((l) => <option key={l.id} value={`${c.id}:${l.id}`}>{l.title} ({l.items.length === 1 ? '1 item' : `${l.items.length} items`})</option>)}
+              </optgroup>
+            ))}
+          </select>
+        )}
+      </div>
+
+      <div ref={pop} popover="auto" className="cw-pick cd-menu" role="menu" aria-label={mItem ? 'Item' : 'Checklist'}
+        onToggle={(e) => {
+          if (e.newState !== 'closed') return;
+          const from = menu?.from;
+          setMenu(null);
+          const a = document.activeElement;
+          if (from?.isConnected && (!a || a === document.body || pop.current?.contains(a))) from.focus();
+        }}
+        onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); pop.current?.hidePopover(); } }}>
+        {mList && mItem && (
+          <>
+            {others.length > 0 && (
+              <label className="cd-menu-move">Move to checklist
+                <select value="" onChange={(e) => {
+                  if (!e.target.value) return;
+                  closeMenu();
+                  onOp({ kind: 'item', ...at(mList.id), itemId: mItem.id, toChecklistId: e.target.value });
+                }}>
+                  <option value="">Choose…</option>
+                  {others.map((l) => <option key={l.id} value={l.id}>{l.title}</option>)}
+                </select>
+              </label>
+            )}
+            <button type="button" role="menuitem" className="cw-pick-item" onClick={() => { closeMenu(); onOp({ kind: 'itemToCard', ...at(mList.id), itemId: mItem.id, id: newId() }); }}>
+              <SquareArrowOutUpRight size={14} /> Make it a card
+            </button>
+            <button type="button" role="menuitem" className="cw-pick-item danger" onClick={() => { closeMenu(); onOp({ kind: 'deleteItem', ...at(mList.id), itemId: mItem.id }); }}>
+              <Trash2 size={14} /> Delete item
+            </button>
+          </>
+        )}
+        {mList && !menu?.item && (
+          <>
+            <button type="button" role="menuitem" className="cw-pick-item" disabled={li === 0} onClick={() => onOp({ kind: 'checklist', ...at(mList.id), index: li - 1 })}>
+              <ArrowUp size={14} /> Move up
+            </button>
+            <button type="button" role="menuitem" className="cw-pick-item" disabled={li === card.checklists.length - 1} onClick={() => onOp({ kind: 'checklist', ...at(mList.id), index: li + 1 })}>
+              <ArrowDown size={14} /> Move down
+            </button>
+            <button type="button" role="menuitem" className="cw-pick-item danger" onClick={() => {
+              closeMenu();
+              if (mList.items.length) onAskDelete({ kind: 'checklist', card: card.id, checklist: mList.id, name: mList.title, items: mList.items.length });
+              else onOp({ kind: 'deleteChecklist', ...at(mList.id) });
+            }}><Trash2 size={14} /> Delete checklist</button>
+          </>
+        )}
+      </div>
     </section>
   );
 }
@@ -321,7 +521,6 @@ export default function CardWindow({ board, card, commentAt, onOp, onAskDelete, 
   const set = (fields: Omit<Extract<Op, { kind: 'card' }>, 'kind' | 'cardId'>) => onOp({ kind: 'card', cardId: card.id, ...fields });
   const num = (v: string) => (v.trim() === '' ? null : Number(v));
   const names = [...new Set(board.cards.flatMap((c) => [c.who, ...c.checklists.flatMap((l) => l.items.map((i) => i.who))]).filter((w): w is string => !!w))].sort();
-  const items = card.checklists.flatMap((l) => l.items);
   const column = board.columns.find((c) => c.id === card.columnId);
   // The window takes the cursor, so Tab starts in it; asked from the board's "Comment", the comment box does (Activity).
   useEffect(() => { if (!commentAt) win.current?.focus({ preventScroll: true }); }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -350,15 +549,7 @@ export default function CardWindow({ board, card, commentAt, onOp, onAskDelete, 
                   placeholder="What it is, what done means. Markdown is kept as text." onSave={(d) => set({ description: d })} onBlur={() => setEditDesc(false)} />}
             </section>
 
-            <section aria-label="Checklists">
-              <h3>Checklists{items.length > 0 && <span className="cd-num">{items.filter((i) => i.done).length}/{items.length}</span>}</h3>
-              {card.checklists.map((l) => <ChecklistView key={l.id} card={card} list={l} onOp={onOp} onAskDelete={onAskDelete} />)}
-              <button type="button" className="ghost small cd-add" onClick={() => {
-                const id = newId();
-                onOp({ kind: 'addChecklist', cardId: card.id, title: 'Checklist', id });
-                focusLater(`[data-checklist="${id}"] .cd-list-title`, true);
-              }}><Plus size={14} /> Add checklist</button>
-            </section>
+            <Checklists board={board} card={card} onOp={onOp} onAskDelete={onAskDelete} />
 
             <Activity card={card} focusAt={commentAt} onOp={onOp} onAskDelete={onAskDelete} />
           </div>

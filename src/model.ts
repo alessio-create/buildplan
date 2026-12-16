@@ -44,7 +44,8 @@ export interface Card {
   activity?: Activity[];      // what was changed on it, oldest first, the last ACTIVITY_MAX (files from before 0.0.2 have none)
 }
 
-export interface Checklist { id: Id; title: string; items: ChecklistItem[] }
+/** `hideDone`: its ticked items are folded away on the card (files from before 0.0.3 have none: shown). */
+export interface Checklist { id: Id; title: string; items: ChecklistItem[]; hideDone?: boolean }
 export interface ChecklistItem { id: Id; text: string; done: boolean; due?: string; who?: string }
 export interface Comment { id: Id; author: string; text: string; at: string; edited?: string }
 /** One change to a card in a sentence ("moved from In coda to In corso"), by whom, when (ISO). Written by the server (applyLogged). */
@@ -116,7 +117,7 @@ const named = (o: Record<string, unknown>) => isId(o.id) && cleanName(o.name) ==
 const day = (v: unknown) => str(v) && /^\d{4}-\d{2}-\d{2}$/.test(v as string);
 const oneOf = (v: unknown, list: string[]) => list.includes(v as string);
 
-const checklistOk = (c: unknown) => isObj(c) && isId(c.id) && str(c.title)
+const checklistOk = (c: unknown) => isObj(c) && isId(c.id) && str(c.title) && opt(c.hideDone, (v) => typeof v === 'boolean')
   && arr(c.items, (i) => isObj(i) && isId(i.id) && str(i.text) && typeof i.done === 'boolean' && opt(i.due, day) && opt(i.who, str));
 const cardOk = (c: unknown) => isObj(c) && isId(c.id) && isId(c.columnId) && num(c.order) && str(c.title) && str(c.description)
   && arr(c.labelIds, isId) && opt(c.due, day) && opt(c.hours, num) && opt(c.days, num) && arr(c.dependsOn, isId) && opt(c.who, str)
@@ -162,13 +163,23 @@ export type Op =
     description?: string; due?: string | null; hours?: number | null; days?: number | null; who?: string | null; dependsOn?: Id[];
   }
   | { kind: 'deleteCard'; cardId: Id }
-  | { kind: 'addChecklist'; cardId: Id; title: string; id?: Id }
-  | { kind: 'checklist'; cardId: Id; checklistId: Id; title: string }
+  /** A new checklist; with `from`, a copy of that checklist of a card of this board: its title (unless `title` is given) and its items, unticked. */
+  | { kind: 'addChecklist'; cardId: Id; title?: string; id?: Id; from?: { cardId: Id; checklistId: Id } }
+  /** Rename, fold its ticked items away (`hideDone`) or show them, or move it to `index` among the card's checklists. */
+  | { kind: 'checklist'; cardId: Id; checklistId: Id; title?: string; hideDone?: boolean; index?: number }
   | { kind: 'deleteChecklist'; cardId: Id; checklistId: Id }
   | { kind: 'addItem'; cardId: Id; checklistId: Id; text: string; id?: Id }
-  /** Text, ticked or not, due, who (null clears them), or a move to `index` in its checklist. */
-  | { kind: 'item'; cardId: Id; checklistId: Id; itemId: Id; text?: string; done?: boolean; due?: string | null; who?: string | null; index?: number }
+  /**
+   * Text, ticked or not, due, who (null clears them), or a move: to `index` in its checklist, or to another checklist of
+   * the same card (`toChecklistId`) at `index` (default its end).
+   */
+  | {
+    kind: 'item'; cardId: Id; checklistId: Id; itemId: Id; text?: string; done?: boolean; due?: string | null; who?: string | null; index?: number;
+    toChecklistId?: Id;
+  }
   | { kind: 'deleteItem'; cardId: Id; checklistId: Id; itemId: Id }
+  /** The item becomes a card (`id`) in the same column, right under its card, with its text, who and due; it leaves the checklist. */
+  | { kind: 'itemToCard'; cardId: Id; checklistId: Id; itemId: Id; id?: Id }
   | { kind: 'addComment'; cardId: Id; author: string; text: string; id?: Id }
   /** A comment's new text: only its author edits it. */
   | { kind: 'comment'; cardId: Id; commentId: Id; author: string; text: string }
@@ -193,6 +204,7 @@ export const ROUTES: Record<Op['kind'], [method: 'POST' | 'PATCH' | 'DELETE', pa
   addCard: ['POST', 'cards'], card: ['PATCH', 'cards/:'], deleteCard: ['DELETE', 'cards/:'],
   addChecklist: ['POST', 'cards/:/checklists'], checklist: ['PATCH', 'cards/:/checklists/:'], deleteChecklist: ['DELETE', 'cards/:/checklists/:'],
   addItem: ['POST', 'cards/:/checklists/:/items'], item: ['PATCH', 'cards/:/checklists/:/items/:'], deleteItem: ['DELETE', 'cards/:/checklists/:/items/:'],
+  itemToCard: ['POST', 'cards/:/checklists/:/items/:/card'],
   addComment: ['POST', 'cards/:/comments'], comment: ['PATCH', 'cards/:/comments/:'], deleteComment: ['DELETE', 'cards/:/comments/:'],
   addColumn: ['POST', 'columns'], column: ['PATCH', 'columns/:'], deleteColumn: ['DELETE', 'columns/:'],
   addView: ['POST', 'views'], view: ['PATCH', 'views/:'], deleteView: ['DELETE', 'views/:'],
@@ -399,12 +411,23 @@ export function applyOp(b: Board, op: Op): void {
     }
     case 'addChecklist': {
       const card = find(b.cards, op.cardId, 'card');
-      card.checklists.push({ id: freshId(b, op.id), title: words(op.title, NAME_MAX, 'A checklist title'), items: [] });
+      const from = op.from === undefined ? undefined : checklistOf(b, isObj(op.from) ? op.from : { cardId: '', checklistId: '' });
+      const t = words(op.title ?? from?.title, NAME_MAX, 'A checklist title');
+      const id = freshId(b, op.id);
+      card.checklists.push({ id, title: t, items: (from?.items ?? []).map((i) => ({ id: newId(), text: i.text, done: false })) });
       break;
     }
-    case 'checklist':
-      checklistOf(b, op).title = words(op.title, NAME_MAX, 'A checklist title');
+    case 'checklist': {
+      const card = find(b.cards, op.cardId, 'card');
+      const list = find(card.checklists, op.checklistId, 'checklist');
+      const t = op.title === undefined ? undefined : words(op.title, NAME_MAX, 'A checklist title');
+      if (op.hideDone !== undefined && typeof op.hideDone !== 'boolean') throw new Error('Hide checked items is true or false.');
+      const at = op.index === undefined ? undefined : place(op.index, card.checklists.length - 1);
+      if (t !== undefined) list.title = t;
+      if (op.hideDone) list.hideDone = true; else if (op.hideDone === false) delete list.hideDone;
+      if (at !== undefined) { card.checklists = card.checklists.filter((l) => l !== list); card.checklists.splice(at, 0, list); }
       break;
+    }
     case 'deleteChecklist': {
       const card = find(b.cards, op.cardId, 'card');
       const list = find(card.checklists, op.checklistId, 'checklist');
@@ -422,18 +445,40 @@ export function applyOp(b: Board, op: Op): void {
       const text = op.text === undefined ? undefined : words(op.text, TITLE_MAX, 'An item');
       if (op.done !== undefined && typeof op.done !== 'boolean') throw new Error('Done is true or false.');
       const due = dayOk(op.due), who = whoOk(op.who);
-      const at = op.index === undefined ? undefined : place(op.index, list.items.length - 1);
+      const to = op.toChecklistId === undefined ? list : checklistOf(b, { cardId: op.cardId, checklistId: op.toChecklistId });
+      const rest = to.items.filter((i) => i !== item);
+      const at = op.index === undefined ? (to === list ? undefined : rest.length) : place(op.index, rest.length);
       if (text !== undefined) item.text = text;
       if (op.done !== undefined) item.done = op.done;
       setOpt(item, 'due', due);
       setOpt(item, 'who', who);
-      if (at !== undefined) { list.items = list.items.filter((i) => i !== item); list.items.splice(at, 0, item); }
+      if (at !== undefined) {
+        list.items = list.items.filter((i) => i !== item);
+        rest.splice(at, 0, item);
+        to.items = rest;
+      }
       break;
     }
     case 'deleteItem': {
       const list = checklistOf(b, op);
       const item = find(list.items, op.itemId, 'item');
       list.items = list.items.filter((i) => i !== item);
+      break;
+    }
+    case 'itemToCard': {
+      const card = find(b.cards, op.cardId, 'card');
+      const list = find(card.checklists, op.checklistId, 'checklist');
+      const item = find(list.items, op.itemId, 'item');
+      // order +0.5 puts it right under its card; renumber below makes it whole again
+      const made: Card = {
+        id: freshId(b, op.id), columnId: card.columnId, order: card.order + 0.5, title: item.text,
+        description: `From the checklist «${list.title}» of «${card.title}»`, labelIds: [], dependsOn: [], checklists: [], comments: [],
+        createdAt: new Date().toISOString(),
+      };
+      if (item.due) made.due = item.due;
+      if (item.who) made.who = item.who;
+      list.items = list.items.filter((i) => i !== item);
+      b.cards.push(made);
       break;
     }
     case 'addComment': {
@@ -561,10 +606,19 @@ export function describe(op: Op, before: Board): string | null {
       }
       break;
     }
-    case 'addChecklist': return `added checklist ${op.title.trim()}`;
+    case 'addChecklist': {
+      if (!op.from) return `added checklist ${op.title!.trim()}`;
+      const src = before.cards.find((c) => c.id === op.from!.cardId);
+      return `copied checklist ${op.title?.trim() || src?.checklists.find((l) => l.id === op.from!.checklistId)?.title} from «${short(src?.title ?? 'a card')}»`;
+    }
     case 'checklist': {
       const l = list(op.checklistId);
-      return l && l.title !== op.title.trim() ? `renamed checklist ${l.title} to ${op.title.trim()}` : null;
+      if (!l || !card) return null;
+      const t = op.title?.trim() || l.title;
+      if (t !== l.title) said.push(`renamed checklist ${l.title} to ${t}`);
+      if (op.hideDone !== undefined && op.hideDone !== !!l.hideDone) said.push(`${op.hideDone ? 'hid' : 'showed'} checked items of ${t}`);
+      if (op.index !== undefined && Math.min(op.index, card.checklists.length - 1) !== card.checklists.indexOf(l)) said.push(`moved checklist ${t}`);
+      break;
     }
     case 'deleteChecklist': return `deleted checklist ${list(op.checklistId)?.title ?? ''}`.trim();
     case 'addItem': return `added ${short(op.text.trim())} to ${list(op.checklistId)?.title ?? 'a checklist'}`;
@@ -580,13 +634,16 @@ export function describe(op: Op, before: Board): string | null {
         const who = op.who?.trim() || null;
         if (who !== (item.who ?? null)) said.push(who ? `gave ${name} to ${who}` : `took ${name} off ${item.who}`);
       }
-      if (op.index !== undefined && Math.min(op.index, l.items.length - 1) !== l.items.indexOf(item)) said.push(`moved ${name} in ${l.title}`);
+      const to = op.toChecklistId === undefined ? l : list(op.toChecklistId);
+      if (to && to !== l) said.push(`moved «${name}» to ${to.title}`);
+      else if (op.index !== undefined && Math.min(op.index, l.items.length - 1) !== l.items.indexOf(item)) said.push(`moved ${name} in ${l.title}`);
       break;
     }
     case 'deleteItem': {
       const l = list(op.checklistId);
       return `removed ${short(l?.items.find((i) => i.id === op.itemId)?.text ?? 'an item')} from ${l?.title ?? 'a checklist'}`;
     }
+    case 'itemToCard': return `turned «${short(list(op.checklistId)?.items.find((i) => i.id === op.itemId)?.text ?? 'an item')}» into a card`;
     case 'deleteComment': return 'deleted a comment';
     default: return null;
   }
@@ -599,6 +656,15 @@ export function applyLogged(b: Board, op: Op, by: string): void {
   applyOp(b, op);
   const text = describe(op, before);
   const card = op.kind === 'addCard' ? b.cards.at(-1) : 'cardId' in op ? b.cards.find((c) => c.id === op.cardId) : undefined;
-  if (!text || !card) return;
-  card.activity = [...(card.activity ?? []), { id: newId(), at: new Date().toISOString(), by, text }].slice(-ACTIVITY_MAX);
+  const log = (c: Card, t: string) => { c.activity = [...(c.activity ?? []), { id: newId(), at: new Date().toISOString(), by, text: t }].slice(-ACTIVITY_MAX); };
+  if (op.kind === 'itemToCard' && card) { // the new card says where it came from
+    const made = b.cards.find((c) => !before.cards.some((x) => x.id === c.id));
+    if (made) log(made, `made from a checklist item of «${short(card.title)}»`);
+  }
+  if (text && card) log(card, text);
 }
+
+/** Today on this computer, YYYY-MM-DD: what an item's due date is compared with. */
+export const today = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+/** An item past its due date and not done: the warning colour, on the card and on its face on the board. */
+export const isLate = (i: ChecklistItem, day: string) => !i.done && !!i.due && i.due < day;
