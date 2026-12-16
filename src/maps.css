@@ -1,0 +1,81 @@
+/*
+ * The board menu (BoardMenu.tsx): Funnelplan's map menu, holding workspaces and their boards.
+ * Loaded before styles.css, so every rule here carries two classes or more.
+ */
+
+/* A name edited where it stands: text until the pointer or the focus is on it, then a field. */
+.map-menu .name-field {
+  display: block; width: 100%; min-width: 0; height: 32px; padding: 0 5px; border-radius: 8px; border: 1px solid var(--line-strong); background: var(--raise);
+  font-size: 13.5px; font-weight: 600; color: var(--text); outline: none; text-overflow: ellipsis;
+}
+.map-menu .name-field::placeholder { color: var(--muted); font-weight: 400; }
+
+.map-menu .pop-label { display: flex; align-items: center; gap: 8px; }
+.map-menu .pop-label .num { margin-left: auto; color: var(--muted); }
+/* The list scrolls inside the menu, so "New workspace" below it stays in view. */
+.map-menu .pop-panel { display: flex; flex-direction: column; max-height: calc(100dvh - 80px); background-color: var(--surface); }
+.map-menu .pop-section { flex: none; }
+.map-menu .pop-section.map-maps { flex: 0 1 auto; min-height: 92px; }
+.map-menu .map-maps > .pop-label { flex: none; }
+.map-menu .map-list {
+  display: flex; flex-direction: column; gap: 2px; flex: 0 1 auto; min-height: 0; max-height: 460px; overflow-y: auto;
+  background:
+    linear-gradient(var(--surface), var(--surface)) top / 100% 14px no-repeat local,
+    linear-gradient(var(--surface), var(--surface)) bottom / 100% 14px no-repeat local,
+    linear-gradient(rgba(255, 255, 255, 0.07), transparent) top / 100% 14px no-repeat scroll,
+    linear-gradient(transparent, rgba(255, 255, 255, 0.07)) bottom / 100% 14px no-repeat scroll;
+}
+.map-menu .map-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; flex: none; padding-right: 6px; border-radius: 10px; }
+.map-menu .map-row:hover, .map-menu .map-row:focus-within { background: var(--hover); }
+.map-menu .map-row.on { background: var(--hover); box-shadow: inset 0 0 0 1px var(--line-strong); }
+.map-menu .map-open { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; padding: 6px 8px; border: 0; border-radius: 10px; background: none; text-align: left; }
+.map-menu .map-open b { font-size: 13.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.map-menu span.map-open { padding: 4px 3px; }
+.map-menu .map-mark {
+  flex: none; padding: 2px 6px; border-radius: 6px; border: 1px solid var(--line-strong);
+  font: 500 10.5px/1.4 'JetBrains Mono Variable', ui-monospace, monospace; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted);
+}
+.map-menu .map-row .ghost.icon.small { flex: none; width: 28px; height: 28px; color: var(--muted); }
+.map-menu .map-row .ghost.icon.small:hover, .map-menu .map-row .ghost.icon.small.on { color: var(--text); background: var(--line-strong); }
+/* A row's own menu opens under it, inside the row. */
+.map-menu .map-more { flex: 0 0 100%; display: flex; flex-direction: column; gap: 1px; margin: 0 -6px 0 0; padding: 4px; border-top: 1px solid var(--line-strong); }
+.map-menu .map-more .pop-item { padding: 7px 8px; border-radius: 8px; color: var(--text); }
+.map-menu .map-more .pop-item:hover { background: var(--line-strong); }
+.map-menu .map-more .pop-item svg { color: var(--muted); }
+.map-menu .map-more .pop-item.danger, .map-menu .map-more .pop-item.danger svg { color: var(--danger); }
+.map-menu .map-none { margin: 0; padding: 10px 8px; font-size: 12.5px; line-height: 1.45; color: var(--muted); }
+.map-menu .map-none.error { color: var(--danger); }
+
+/* A workspace: its name with its colour, its boards indented under it, then "New board". */
+.map-menu .ws-group { display: flex; flex-direction: column; gap: 1px; padding-bottom: 6px; }
+.map-menu .ws-group + .ws-group { padding-top: 6px; border-top: 1px solid var(--line); }
+.map-menu .ws-row { padding-left: 8px; }
+.map-menu .ws-dot { flex: none; width: 9px; height: 9px; border-radius: 3px; }
+.map-menu .ws-name b { font: 500 11.5px 'JetBrains Mono Variable', ui-monospace, monospace; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+.map-menu .board-row { margin-left: 17px; }
+.map-menu .pop-item.board-add { width: auto; margin-left: 17px; padding: 6px 8px; color: var(--muted); font-size: 12.5px; }
+.map-menu .pop-item.board-add:hover { color: var(--text); }
+
+.map-menu .pop-item.map-new { align-items: center; }
+
+/* The bar: the workspace, then the board. */
+.bar .map-name .ws-crumb { color: var(--muted); font-weight: 500; }
+.bar .map-name .ws-crumb::after { content: ' / '; color: var(--faint); }
+
+/* Delete: the dialog's button says what it does, in the danger colour. */
+.modal.confirm .primary.danger { background: var(--danger); color: var(--bg); }
+.modal.confirm h2 svg { color: var(--danger); }
+
+/* The board until the Kanban comes (phase 3): its name and its columns in a row. */
+.canvas.board .board-preview { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 14px; padding: 24px; overflow: auto; }
+.board-preview .board-title { margin: 0; font-size: 18px; font-weight: 650; letter-spacing: -0.01em; }
+.board-preview .board-cols { display: flex; gap: 10px; flex: 1; min-height: 0; }
+.board-preview .board-col { flex: 0 0 200px; display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); }
+.board-preview .board-col header { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; }
+.board-preview .board-col header i { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+.board-preview .board-col header .num { margin-left: auto; font-size: 11.5px; color: var(--muted); }
+.board-preview .board-note { margin: 0; font-size: 12.5px; color: var(--muted); }
+
+@media (max-width: 720px) {
+  .map-menu .pop-panel.left { position: fixed; left: 8px; right: 8px; top: 50px; width: auto; max-height: calc(100dvh - 62px); }
+}

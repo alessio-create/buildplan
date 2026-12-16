@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ChevronDown, Columns3, Eye, Link2, WandSparkles } from 'lucide-react';
 import { Popover } from './Bar.tsx';
+import BoardMenu, { ConfirmDelete, type Doomed } from './BoardMenu.tsx';
+import { api, pickOpen, readOpen, saveOpen, type Open } from './boards.ts';
+import type { Board, WorkspaceInfo } from './model.ts';
 import { AskPill, Chat, PanelTabs } from './Chat.tsx';
 import { AiConnected } from './claudeMark.tsx';
 import { CHAT_KEY, StudioError, capTurns, chat, claudeStatus, readTurns, storedTurns, type ChatTurn } from './studio.ts';
@@ -27,7 +30,7 @@ function Logo() {
 }
 
 export default function App() {
-  // The start screen until a way in is picked; then the board (empty until phase 3 brings the Kanban).
+  // The start screen until a way in is picked or a board opens; then the board.
   const [started, setStarted] = useState(false);
   const [side, setSide] = useState(false); // the right panel, on its Chat tab
   const [toast, setToast] = useState('');
@@ -35,6 +38,60 @@ export default function App() {
     setToast(msg);
     setTimeout(() => setToast((t) => (t === msg ? '' : t)), ms);
   }, []);
+
+  // The workspaces and their boards, kept on this computer (server/store.ts); the board on screen, remembered in this browser.
+  const [list, setList] = useState<WorkspaceInfo[] | null>(null);
+  const [listError, setListError] = useState('');
+  const [open, setOpenRaw] = useState<Open | null>(null);
+  const [board, setBoard] = useState<Board | null>(null);
+  const [doomed, setDoomed] = useState<Doomed | null>(null);
+  const setOpen = (o: Open | null) => { setOpenRaw(o); saveOpen(o); if (o) setStarted(true); };
+  /** Read the list again; `want`: the board to show, if it is still there (else the remembered one, else the first). */
+  const refresh = async (want: Open | null = open ?? readOpen()) => {
+    try {
+      const all = await api.list();
+      setList(all);
+      setListError('');
+      setOpen(pickOpen(all, want));
+      return all;
+    } catch (e) { setListError((e as Error).message); return null; }
+  };
+  useEffect(() => { refresh(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    setBoard(null);
+    if (!open) return;
+    let live = true;
+    api.get(open.ws).then((w) => { if (live) setBoard(w.boards.find((b) => b.id === open.board) ?? null); }, (e) => flash((e as Error).message));
+    return () => { live = false; };
+  }, [open?.ws, open?.board]); // eslint-disable-line react-hooks/exhaustive-deps
+  const openWs = list?.find((w) => w.id === open?.ws);
+  const openInfo = openWs?.boards.find((b) => b.id === open?.board);
+  /** Run a change on the server, then read the list again; a refusal shows in a toast. */
+  const act = async (fn: () => Promise<unknown>, want?: Open | null) => {
+    try { await fn(); } catch (e) { flash((e as Error).message); }
+    await refresh(want);
+  };
+  const newWorkspace = (name: string) => act(async () => { await api.createWorkspace(name); });
+  const newBoard = (ws: string, name: string) => {
+    let made: Open | null = null;
+    act(async () => { made = { ws, board: (await api.createBoard(ws, name)).id }; }).then(() => { if (made) setOpen(made); });
+  };
+  const deleteNow = (what: Doomed) => {
+    setDoomed(null);
+    act(() => (what.kind === 'workspace' ? api.deleteWorkspace(what.ws) : api.deleteBoard(what.ws, what.board)));
+  };
+  /** "Open an empty board": the first board there is, or a workspace and a board made for it. */
+  const openEmpty = async () => {
+    const all = list ?? await refresh();
+    if (!all) return flash(listError || 'Buildplan on this computer did not answer.');
+    const first = pickOpen(all, null);
+    if (first) return setOpen(first);
+    try {
+      const w = await api.createWorkspace('My workspace');
+      const b = await api.createBoard(w.id, 'First board');
+      await refresh({ ws: w.id, board: b.id });
+    } catch (e) { flash((e as Error).message); }
+  };
 
   // Claude runs through Claude Code on this computer, on the person's own subscription.
   const [claudeOn, setClaudeOn] = useState(() => localStorage.getItem(CLAUDE_KEY) !== 'off');
@@ -121,12 +178,16 @@ export default function App() {
           <div className="bar-left">
             <span className="brand" title="Buildplan"><Logo /></span>
             <span className="crumb">/</span>
-            <Popover className="map-menu" label={<><span className="map-name">No board yet</span><ChevronDown size={14} /></>}>
-              {() => (
-                <div className="pop-section">
-                  <div className="pop-label">Workspaces<span className="num">0</span></div>
-                  <p className="map-none">No workspace yet. Workspaces, one per client, and the boards inside them come in the next version.</p>
-                </div>
+            <Popover className="map-menu" label={<>
+              <span className="map-name" title={openInfo ? `${openWs!.name} / ${openInfo.name}` : undefined}>
+                {openInfo ? <><span className="ws-crumb">{openWs!.name}</span>{openInfo.name}</> : 'No board yet'}
+              </span><ChevronDown size={14} />
+            </>}>
+              {(close) => (
+                <BoardMenu close={close} list={list} error={listError} open={open} onShown={() => { refresh(); }} onOpen={setOpen}
+                  onRenameWorkspace={(ws, name) => act(() => api.renameWorkspace(ws, name))}
+                  onRenameBoard={(ws, b, name) => act(() => api.renameBoard(ws, b, name))}
+                  onNewWorkspace={newWorkspace} onNewBoard={newBoard} onAskDelete={setDoomed} />
               )}
             </Popover>
           </div>
@@ -146,11 +207,24 @@ export default function App() {
 
         <main className={`main${side ? ' has-detail' : ''}`}>
           <div className="canvas board">
-            {started && (
+            {started && board && openInfo && (
+              <section className="board-preview" aria-label={openInfo.name}>
+                <h1 className="board-title">{openInfo.name}</h1>
+                <div className="board-cols">
+                  {board.columns.map((c) => (
+                    <div key={c.id} className="board-col">
+                      <header><i style={{ background: c.color }} aria-hidden="true" />{c.name}<span className="num">{board.cards.filter((k) => k.columnId === c.id).length}</span></header>
+                    </div>
+                  ))}
+                </div>
+                <p className="board-note">Cards, drag and drop and the other views come with the Kanban, in the next version.</p>
+              </section>
+            )}
+            {started && !open && list && (
               <div className="board-empty">
                 <Columns3 size={22} aria-hidden="true" />
                 <b>No board yet</b>
-                <span>The Kanban, its columns and its cards come in the next version.</span>
+                <span>Make a workspace and a board from the menu at the top left.</span>
               </div>
             )}
           </div>
@@ -173,8 +247,8 @@ export default function App() {
             <h1>Plan a build, board by board</h1>
             <p>A workspace for each client, a board for each thing you deliver, cards with checklists, hours and dates. Claude works beside it.</p>
             <div className="start-choices two">
-              <button onClick={() => setStarted(true)}>
-                <Columns3 size={18} /><b>Open an empty board</b><small>Where the Kanban goes: its columns and cards come next</small>
+              <button onClick={openEmpty}>
+                <Columns3 size={18} /><b>Open an empty board</b><small>A workspace and a board with the ticket columns, ready for cards</small>
               </button>
               <button onClick={() => { setStarted(true); openChat(); }}>
                 <WandSparkles size={18} /><b>Plan it with Claude</b><small>{hosted ? 'Needs Buildplan running on your computer' : 'Talk through the phases, tasks and hours in the chat'}</small>
@@ -182,6 +256,7 @@ export default function App() {
             </div>
           </div>
         )}
+        {doomed && <ConfirmDelete what={doomed} onDelete={() => deleteNow(doomed)} onClose={() => setDoomed(null)} />}
         {toast && <div className="toast" role="status">{toast}</div>}
       </div>
     </AiConnected.Provider>
