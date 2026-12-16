@@ -1,0 +1,290 @@
+// The Kanban: the board's columns side by side, its cards stacked in them, over the dot grid.
+// Cards are added, renamed (a click on a card edits its title; the full card is phase 4), labelled, moved (drag and drop,
+// Alt + arrow keys, or "Move to" in the card menu) and deleted; columns are added, renamed, moved and deleted when empty.
+// Every change is an Op (src/model.ts): App applies it at once and sends it to the server, whose answer wins.
+import { useLayoutEffect, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent } from 'react';
+import { ArrowLeft, ArrowRight, Check, Ellipsis, ListChecks, MessageSquare, Pencil, Plus, Trash2 } from 'lucide-react';
+import { NameField, type Doomed } from './BoardMenu.tsx';
+import { cardsIn, newId, toggledLabels, type Board, type Card, type Column, type Label, type Op } from './model.ts';
+import './kanban.css';
+
+/** "Due 20 Dec 2026": day, month, year, in English words. */
+export const dueText = (d: string) => `Due ${new Date(`${d}T00:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}`;
+
+type Menu = { kind: 'card' | 'column'; id: string; from: HTMLElement };
+type Drop = { columnId: string; index: number };
+const GROUPS: [Label['group'], string][] = [['priority', 'Priority'], ['type', 'Type'], ['other', 'Other']];
+
+/** Focus a card once the board shows it where it now is. */
+const focusCard = (id: string) => requestAnimationFrame(() => {
+  const el = document.querySelector<HTMLElement>(`[data-card="${id}"]`);
+  el?.focus();
+  el?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+});
+
+/** A card's title edited where it stands: Enter or leaving saves, Escape puts it back. */
+function TitleField({ value, onSave, onDone }: { value: string; onSave: (v: string) => void; onDone: () => void }) {
+  const [text, setText] = useState(value);
+  const done = useRef(false);
+  const finish = (save: boolean) => {
+    if (done.current) return;
+    done.current = true;
+    const t = text.trim();
+    if (save && t && t !== value) onSave(t);
+    onDone();
+  };
+  return (
+    <textarea className="kb-title-field" autoFocus rows={1} maxLength={500} value={text} aria-label="Card title"
+      onFocus={(e) => e.currentTarget.select()} onChange={(e) => setText(e.target.value)} onBlur={() => finish(true)}
+      onClick={(e) => e.stopPropagation()}
+      onKeyDown={(e) => {
+        e.stopPropagation();
+        if (e.key === 'Enter') { e.preventDefault(); finish(true); }
+        if (e.key === 'Escape') { e.preventDefault(); finish(false); }
+      }} />
+  );
+}
+
+/** "+ Add card", then a field: Enter adds and stays open for the next one, Escape closes. */
+function AddCard({ onAdd }: { onAdd: (title: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const [text, setText] = useState('');
+  const button = useRef<HTMLButtonElement>(null);
+  if (!open) return <button ref={button} type="button" className="kb-add" onClick={() => setOpen(true)}><Plus size={14} /> Add card</button>;
+  const close = (refocus: boolean) => {
+    setText('');
+    setOpen(false);
+    if (refocus) requestAnimationFrame(() => button.current?.focus());
+  };
+  return (
+    <textarea className="kb-add-field" autoFocus rows={2} maxLength={500} value={text} placeholder="Card title, Enter to add" aria-label="New card title"
+      onChange={(e) => setText(e.target.value)}
+      onBlur={() => { if (text.trim()) onAdd(text.trim()); close(false); }}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') { e.preventDefault(); if (text.trim()) onAdd(text.trim()); setText(''); }
+        if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(true); }
+      }} />
+  );
+}
+
+/** "+ Add column" at the end of the board, then a field: Enter adds it, Escape closes. */
+function AddColumn({ onAdd }: { onAdd: (name: string) => void }) {
+  const [open, setOpen] = useState(false);
+  if (!open) return <button type="button" className="kb-new-col" onClick={() => setOpen(true)}><Plus size={14} /> Add column</button>;
+  return <NameField value="" label="New column name" placeholder="Column name" className="kb-new-col-field" autoFocus onSave={onAdd} onDone={() => setOpen(false)} />;
+}
+
+export default function Kanban({ board, title, onOp, onAskDelete }: {
+  board: Board; title: string; onOp: (op: Op) => void; onAskDelete: (what: Doomed) => void;
+}) {
+  const [editing, setEditing] = useState<string | null>(null); // the card whose title is being edited
+  const [renaming, setRenaming] = useState<string | null>(null); // the column whose name is being edited
+  const [menu, setMenu] = useState<Menu | null>(null);
+  const [dragging, setDragging] = useState<string | null>(null);
+  const [drop, setDrop] = useState<Drop | null>(null);
+  const dragId = useRef<string | null>(null); // set at once on dragstart; `dragging` follows a frame later, so the drag image is not faded
+  const pop = useRef<HTMLDivElement>(null);
+  const columns = board.columns.map((col) => ({ col, cards: cardsIn(board, col.id) }));
+  const total = board.cards.length;
+
+  // ---------- The menu: one popover of the browser's own (Escape and a click outside close it), placed by its button ----------
+  useLayoutEffect(() => {
+    const el = pop.current;
+    if (!el || !menu) return;
+    if (!el.matches(':popover-open')) el.showPopover();
+    const r = menu.from.getBoundingClientRect();
+    const w = el.offsetWidth, h = el.offsetHeight;
+    el.style.left = `${Math.max(8, Math.min(r.right - w, innerWidth - w - 8))}px`;
+    el.style.top = `${r.bottom + 4 + h <= innerHeight - 8 ? r.bottom + 4 : Math.max(8, r.top - 4 - h)}px`;
+    if (!el.contains(document.activeElement)) el.querySelector<HTMLElement>('button, select')?.focus();
+  }, [menu, board]);
+  // A click on the button of the menu that is open: the click outside closed it just before, so it is not opened again.
+  const closed = useRef({ id: '', at: 0 });
+  const openMenu = (kind: Menu['kind'], id: string, from: HTMLElement) => {
+    if (closed.current.id === id && performance.now() - closed.current.at < 400) return;
+    setMenu({ kind, id, from });
+  };
+  const closeMenu = () => { if (pop.current?.matches(':popover-open')) pop.current.hidePopover(); };
+  const menuCard = menu?.kind === 'card' ? board.cards.find((c) => c.id === menu.id) : undefined;
+  const menuCol = menu?.kind === 'column' ? board.columns.find((c) => c.id === menu.id) : undefined;
+
+  const moveCard = (card: Card, columnId: string, index?: number) => { onOp({ kind: 'card', cardId: card.id, columnId, index }); focusCard(card.id); };
+  const askDeleteColumn = (col: Column) => {
+    const n = cardsIn(board, col.id).length;
+    // An empty column goes at once: nothing is lost. One with cards is never deleted: the dialog says why.
+    if (n) onAskDelete({ kind: 'column', column: col.id, name: col.name, cards: n });
+    else onOp({ kind: 'deleteColumn', columnId: col.id });
+  };
+
+  // ---------- Keys on a focused card ----------
+  const cardKey = (e: KeyboardEvent<HTMLElement>, card: Card) => {
+    if (e.target !== e.currentTarget) return;
+    const ci = board.columns.findIndex((c) => c.id === card.columnId);
+    const list = cardsIn(board, card.columnId);
+    const i = list.indexOf(card);
+    if (e.key === 'Enter') { e.preventDefault(); setEditing(card.id); return; }
+    if (e.key === 'Delete') { e.preventDefault(); onAskDelete({ kind: 'card', card: card.id, name: card.title }); return; }
+    if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+      e.preventDefault();
+      openMenu('card', card.id, e.currentTarget.querySelector<HTMLElement>('.kb-more') ?? e.currentTarget);
+      return;
+    }
+    if (!e.altKey) return;
+    const to = e.key === 'ArrowUp' && i > 0 ? [card.columnId, i - 1]
+      : e.key === 'ArrowDown' && i < list.length - 1 ? [card.columnId, i + 1]
+        : e.key === 'ArrowLeft' && ci > 0 ? [board.columns[ci - 1].id, i]
+          : e.key === 'ArrowRight' && ci < board.columns.length - 1 ? [board.columns[ci + 1].id, i] : null;
+    if (!to) return;
+    e.preventDefault();
+    moveCard(card, to[0] as string, to[1] as number);
+  };
+
+  // ---------- Drag and drop (the browser's own): the place is worked out from the pointer against the cards' middles ----------
+  const indexAt = (e: DragEvent<HTMLElement>) => {
+    const others = [...e.currentTarget.querySelectorAll<HTMLElement>('[data-card]')].filter((el) => el.dataset.card !== dragId.current);
+    const i = others.findIndex((el) => { const r = el.getBoundingClientRect(); return e.clientY < r.top + r.height / 2; });
+    return i < 0 ? others.length : i;
+  };
+  const dragOver = (e: DragEvent<HTMLElement>, col: Column) => {
+    if (!dragId.current) return; // a file or some text: not ours
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    const index = indexAt(e);
+    if (drop?.columnId !== col.id || drop.index !== index) setDrop({ columnId: col.id, index });
+  };
+  const endDrag = () => { dragId.current = null; setDragging(null); setDrop(null); };
+  const dropOn = (e: DragEvent<HTMLElement>, col: Column) => {
+    const card = board.cards.find((c) => c.id === dragId.current);
+    if (!card) return;
+    e.preventDefault();
+    const index = indexAt(e);
+    const same = card.columnId === col.id && cardsIn(board, col.id).indexOf(card) === index;
+    endDrag();
+    if (!same) onOp({ kind: 'card', cardId: card.id, columnId: col.id, index });
+  };
+
+  const cardView = (card: Card, mark: '' | ' drop-before' | ' drop-after') => {
+    const labels = board.labels.filter((l) => card.labelIds.includes(l.id));
+    const items = card.checklists.flatMap((c) => c.items);
+    const done = items.filter((i) => i.done).length;
+    return (
+      <article key={card.id} data-card={card.id} tabIndex={0} draggable={editing !== card.id} aria-label={card.title}
+        aria-keyshortcuts="Enter Delete Alt+ArrowUp Alt+ArrowDown Alt+ArrowLeft Alt+ArrowRight"
+        className={`kb-card${dragging === card.id ? ' dragging' : ''}${mark}`}
+        onClick={() => setEditing(card.id)} onKeyDown={(e) => cardKey(e, card)}
+        onDragStart={(e) => {
+          e.dataTransfer.effectAllowed = 'move';
+          e.dataTransfer.setData('text/plain', card.title);
+          dragId.current = card.id;
+          requestAnimationFrame(() => setDragging(dragId.current));
+        }}
+        onDragEnd={endDrag}>
+        {editing === card.id
+          ? <TitleField value={card.title} onSave={(t) => onOp({ kind: 'card', cardId: card.id, title: t })} onDone={() => { setEditing(null); focusCard(card.id); }} />
+          : <h3 className="kb-title">{card.title}</h3>}
+        <button type="button" className="kb-more" aria-label="Card menu" aria-haspopup="menu" aria-expanded={menu?.id === card.id}
+          onClick={(e) => { e.stopPropagation(); openMenu('card', card.id, e.currentTarget); }}><Ellipsis size={15} /></button>
+        {labels.length > 0 && (
+          <div className="kb-labels">{labels.map((l) => <span key={l.id} className="kb-label" style={{ '--a': l.color } as CSSProperties}>{l.name}</span>)}</div>
+        )}
+        {card.due && <div className="kb-due">{dueText(card.due)}</div>}
+        {(card.comments.length > 0 || items.length > 0) && (
+          <div className="kb-counts">
+            {card.comments.length > 0 && <span title="Comments"><MessageSquare size={13} aria-label="Comments" /> {card.comments.length}</span>}
+            {items.length > 0 && <span title="Checklist done" className={done === items.length ? 'all' : ''}><ListChecks size={13} aria-label="Checklist" /> {done}/{items.length}</span>}
+          </div>
+        )}
+      </article>
+    );
+  };
+
+  return (
+    <section className="kanban" aria-label={title}>
+      <div className="kb-head">
+        <h1 className="kb-board-title">{title}</h1>
+        <span className="kb-total">{total === 1 ? '1 card' : `${total} cards`}</span>
+      </div>
+      <div className="kb-cols">
+        {columns.map(({ col, cards }) => {
+          const others = cards.filter((c) => c.id !== dragging);
+          const here = drop?.columnId === col.id ? drop.index : -1;
+          const mark = (c: Card) => (here < 0 ? '' : others[here]?.id === c.id ? ' drop-before' : here === others.length && others.at(-1)?.id === c.id ? ' drop-after' : '') as '' | ' drop-before' | ' drop-after';
+          return (
+            <div key={col.id} data-column={col.id} className={`kb-col${here >= 0 && !others.length ? ' drop-empty' : ''}`}
+              onDragOver={(e) => dragOver(e, col)} onDrop={(e) => dropOn(e, col)}
+              onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setDrop((d) => (d?.columnId === col.id ? null : d)); }}>
+              <header className="kb-col-head">
+                <i className="kb-dot" style={{ background: col.color }} aria-hidden="true" />
+                {renaming === col.id
+                  ? <NameField value={col.name} label="Column name" className="kb-col-field" autoFocus onSave={(n) => onOp({ kind: 'column', columnId: col.id, name: n })} onDone={() => setRenaming(null)} />
+                  : <button type="button" className="kb-col-name" title={`${col.name}: click to rename`} onClick={() => setRenaming(col.id)}>{col.name}</button>}
+                <span className="kb-count" aria-label={`${cards.length} cards`}>{cards.length}</span>
+                <button type="button" className="kb-more" aria-label={`${col.name} column menu`} aria-haspopup="menu" aria-expanded={menu?.id === col.id}
+                  onClick={(e) => openMenu('column', col.id, e.currentTarget)}><Ellipsis size={15} /></button>
+              </header>
+              <div className="kb-cards">{cards.map((c) => cardView(c, mark(c)))}</div>
+              <AddCard onAdd={(t) => {
+                onOp({ kind: 'addCard', columnId: col.id, title: t, id: newId() });
+                requestAnimationFrame(() => { const el = document.querySelector(`[data-column="${col.id}"] .kb-cards`); if (el) el.scrollTop = el.scrollHeight; });
+              }} />
+            </div>
+          );
+        })}
+        <div className="kb-col kb-col-new"><AddColumn onAdd={(name) => onOp({ kind: 'addColumn', name, id: newId() })} /></div>
+      </div>
+
+      <div ref={pop} popover="auto" className="kb-menu" role="menu" aria-label={menuCard ? 'Card' : menuCol ? `${menuCol.name} column` : 'Menu'}
+        onToggle={(e) => {
+          if (e.newState !== 'closed') return;
+          const from = menu?.from;
+          closed.current = { id: menu?.id ?? '', at: performance.now() };
+          setMenu(null);
+          const a = document.activeElement;
+          if (from?.isConnected && (!a || a === document.body || pop.current?.contains(a))) from.focus();
+        }}
+        onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeMenu(); } }}>
+        {menuCard && (
+          <>
+            <button type="button" role="menuitem" className="kb-item" onClick={() => { closeMenu(); setEditing(menuCard.id); }}><Pencil size={14} /> Edit title</button>
+            {GROUPS.map(([group, name]) => {
+              const ls = board.labels.filter((l) => l.group === group);
+              if (!ls.length) return null;
+              return (
+                <div key={group} role="group" aria-label={name}>
+                  <div className="kb-menu-label">{name}{group === 'priority' && <span> · pick one</span>}</div>
+                  {ls.map((l) => {
+                    const on = menuCard.labelIds.includes(l.id);
+                    return (
+                      <button key={l.id} type="button" role="menuitemcheckbox" aria-checked={on} className="kb-item"
+                        onClick={() => onOp({ kind: 'card', cardId: menuCard.id, labelIds: toggledLabels(board, menuCard, l.id) })}>
+                        <i style={{ background: l.color }} aria-hidden="true" />{l.name}{on && <Check size={14} className="kb-on" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              );
+            })}
+            <label className="kb-move">Move to
+              <select value={menuCard.columnId} onChange={(e) => { closeMenu(); moveCard(menuCard, e.target.value); }}>
+                {board.columns.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              </select>
+            </label>
+            <button type="button" role="menuitem" className="kb-item danger"
+              onClick={() => { closeMenu(); onAskDelete({ kind: 'card', card: menuCard.id, name: menuCard.title }); }}><Trash2 size={14} /> Delete card</button>
+          </>
+        )}
+        {menuCol && (() => {
+          const at = board.columns.indexOf(menuCol);
+          return (
+            <>
+              <button type="button" role="menuitem" className="kb-item" onClick={() => { closeMenu(); setRenaming(menuCol.id); }}><Pencil size={14} /> Rename</button>
+              <button type="button" role="menuitem" className="kb-item" disabled={at === 0} onClick={() => onOp({ kind: 'column', columnId: menuCol.id, index: at - 1 })}><ArrowLeft size={14} /> Move left</button>
+              <button type="button" role="menuitem" className="kb-item" disabled={at === board.columns.length - 1} onClick={() => onOp({ kind: 'column', columnId: menuCol.id, index: at + 1 })}><ArrowRight size={14} /> Move right</button>
+              <button type="button" role="menuitem" className="kb-item danger" onClick={() => { closeMenu(); askDeleteColumn(menuCol); }}><Trash2 size={14} /> Delete column</button>
+            </>
+          );
+        })()}
+      </div>
+    </section>
+  );
+}

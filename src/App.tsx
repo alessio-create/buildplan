@@ -3,7 +3,8 @@ import { ChevronDown, Columns3, Eye, Link2, WandSparkles } from 'lucide-react';
 import { Popover } from './Bar.tsx';
 import BoardMenu, { ConfirmDelete, type Doomed } from './BoardMenu.tsx';
 import { api, pickOpen, readOpen, saveOpen, type Open } from './boards.ts';
-import type { Board, WorkspaceInfo } from './model.ts';
+import { applyOp, type Board, type Op, type WorkspaceInfo } from './model.ts';
+import Kanban from './Kanban.tsx';
 import { AskPill, Chat, PanelTabs } from './Chat.tsx';
 import { AiConnected } from './claudeMark.tsx';
 import { CHAT_KEY, StudioError, capTurns, chat, claudeStatus, readTurns, storedTurns, type ChatTurn } from './studio.ts';
@@ -78,7 +79,35 @@ export default function App() {
   };
   const deleteNow = (what: Doomed) => {
     setDoomed(null);
+    if (what.kind === 'card') return change({ kind: 'deleteCard', cardId: what.card });
+    if (what.kind === 'column') return change({ kind: 'deleteColumn', columnId: what.column });
     act(() => (what.kind === 'workspace' ? api.deleteWorkspace(what.ws) : api.deleteBoard(what.ws, what.board)));
+  };
+
+  // A change on the open board shows at once; the server's answer, once every change sent is answered, wins.
+  // A refusal shows in a toast and the board is read again from the disk.
+  const boardNow = useRef<Board | null>(null);
+  boardNow.current = board;
+  const openNow = useRef(open);
+  openNow.current = open;
+  const sent = useRef(0);
+  const change = (op: Op) => {
+    const at = openNow.current;
+    const b = boardNow.current;
+    if (!at || !b) return;
+    const next = structuredClone(b);
+    try { applyOp(next, op); } catch (e) { return flash((e as Error).message); }
+    boardNow.current = next;
+    setBoard(next);
+    const here = () => openNow.current?.ws === at.ws && openNow.current?.board === at.board;
+    sent.current++;
+    api.change(at.ws, at.board, op).then((saved) => {
+      if (--sent.current === 0 && here()) setBoard(saved);
+    }, (e) => {
+      sent.current--;
+      flash((e as Error).message);
+      if (here()) api.get(at.ws).then((w) => { if (here()) setBoard(w.boards.find((x) => x.id === at.board) ?? null); }, () => {});
+    });
   };
   /** "Open an empty board": the first board there is, or a workspace and a board made for it. */
   const openEmpty = async () => {
@@ -197,7 +226,7 @@ export default function App() {
               {() => (
                 <div className="pop-section">
                   <div className="pop-label">On the board</div>
-                  <p className="map-none">What the cards show, and the Kanban, List, Dashboard and Gantt views, come with the boards.</p>
+                  <p className="map-none">The board shows as a Kanban. What the cards show, and the List, Dashboard and Gantt views, come in later versions.</p>
                 </div>
               )}
             </Popover>
@@ -208,17 +237,7 @@ export default function App() {
         <main className={`main${side ? ' has-detail' : ''}`}>
           <div className="canvas board">
             {started && board && openInfo && (
-              <section className="board-preview" aria-label={openInfo.name}>
-                <h1 className="board-title">{openInfo.name}</h1>
-                <div className="board-cols">
-                  {board.columns.map((c) => (
-                    <div key={c.id} className="board-col">
-                      <header><i style={{ background: c.color }} aria-hidden="true" />{c.name}<span className="num">{board.cards.filter((k) => k.columnId === c.id).length}</span></header>
-                    </div>
-                  ))}
-                </div>
-                <p className="board-note">Cards, drag and drop and the other views come with the Kanban, in the next version.</p>
-              </section>
+              <Kanban board={board} title={openInfo.name} onOp={change} onAskDelete={setDoomed} />
             )}
             {started && !open && list && (
               <div className="board-empty">

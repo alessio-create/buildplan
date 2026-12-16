@@ -4,9 +4,9 @@ import type { Plugin, Connect } from 'vite';
 import type { ServerResponse } from 'node:http';
 import { claudeVersion, runClaude } from './claude.ts';
 import {
-  NotFound, createBoard, createWorkspace, deleteBoard, deleteWorkspace, listWorkspaces, readWorkspace, renameBoard, renameWorkspace,
+  NotFound, changeBoard, createBoard, createWorkspace, deleteBoard, deleteWorkspace, listWorkspaces, readWorkspace, renameBoard, renameWorkspace,
 } from './store.ts';
-import { ID } from '../src/model.ts';
+import { ID, type Op } from '../src/model.ts';
 
 const MAX_BODY = 1_000_000;
 
@@ -38,6 +38,13 @@ function trusted(req: Connect.IncomingMessage) {
  *   PATCH /api/workspaces/<id> { name }   rename                    DELETE /api/workspaces/<id>
  *   POST /api/workspaces/<id>/boards { name }   a new board, with the default columns, labels and a Kanban view
  *   PATCH, DELETE /api/workspaces/<id>/boards/<boardId>
+ * The Kanban (src/model.ts applyOp), each answering the board as saved:
+ *   POST   .../boards/<boardId>/cards { columnId, title, id? }          a card at the end of its column
+ *   PATCH  .../boards/<boardId>/cards/<cardId> { title?, labelIds?, columnId?, index? }   change or move it
+ *   DELETE .../boards/<boardId>/cards/<cardId>
+ *   POST   .../boards/<boardId>/columns { name, id? }                   a column at the end
+ *   PATCH  .../boards/<boardId>/columns/<columnId> { name?, index? }    rename or move it
+ *   DELETE .../boards/<boardId>/columns/<columnId>                      only when it holds no card
  * Errors answer { error } in plain words: 400 for a bad name or id, 404 for none, 500 for a file that cannot be read.
  */
 function workspaces(req: Connect.IncomingMessage, res: ServerResponse) {
@@ -46,10 +53,11 @@ function workspaces(req: Connect.IncomingMessage, res: ServerResponse) {
   const end = (status: number, body: unknown = {}) => { res.statusCode = status; res.end(JSON.stringify(body ?? {})); };
   // The ids become file names: anything but ids stops here ("../x", an encoded slash, a longer path).
   const path = req.url!.split('?')[0].slice('/api/workspaces'.length);
-  const [ws, boards, board, ...rest] = path.split('/').filter(Boolean);
-  if ((path && path[0] !== '/') || rest.length || (ws && !ID.test(ws)) || (boards && boards !== 'boards') || (board && !ID.test(board))) return end(400, { error: 'Not a workspace or board address.' });
-  const run = (fn: (body: { name?: unknown }) => unknown, status = 200) => readBody(req, res, (text) => {
-    let body: { name?: unknown } = {};
+  const [ws, boards, board, part, partId, ...rest] = path.split('/').filter(Boolean);
+  if ((path && path[0] !== '/') || rest.length || (ws && !ID.test(ws)) || (boards && boards !== 'boards') || (board && !ID.test(board))
+    || (part && part !== 'cards' && part !== 'columns') || (partId && !ID.test(partId))) return end(400, { error: 'Not a workspace or board address.' });
+  const run = (fn: (body: Record<string, unknown>) => unknown, status = 200) => readBody(req, res, (text) => {
+    let body: Record<string, unknown> = {};
     try { if (text) body = JSON.parse(text); } catch { return end(400, { error: 'Not JSON.' }); }
     try { end(status, fn(body && typeof body === 'object' ? body : {})); } catch (e) {
       end(e instanceof NotFound ? 404 : /cannot be read/.test((e as Error).message) ? 500 : 400, { error: (e as Error).message });
@@ -64,6 +72,21 @@ function workspaces(req: Connect.IncomingMessage, res: ServerResponse) {
     return end(405);
   }
   if (!board) return m === 'POST' ? run((b) => createBoard(ws, b.name), 201) : end(405);
+  if (part) {
+    // Only the fields an op has are taken from the body; applyOp checks each of them.
+    const op = (b: Record<string, unknown>): Op | null => {
+      if (part === 'cards') {
+        if (!partId) return m === 'POST' ? { kind: 'addCard', columnId: b.columnId as string, title: b.title as string, id: b.id as string | undefined } : null;
+        if (m === 'PATCH') return { kind: 'card', cardId: partId, title: b.title as string | undefined, labelIds: b.labelIds as string[] | undefined, columnId: b.columnId as string | undefined, index: b.index as number | undefined };
+        return m === 'DELETE' ? { kind: 'deleteCard', cardId: partId } : null;
+      }
+      if (!partId) return m === 'POST' ? { kind: 'addColumn', name: b.name as string, id: b.id as string | undefined } : null;
+      if (m === 'PATCH') return { kind: 'column', columnId: partId, name: b.name as string | undefined, index: b.index as number | undefined };
+      return m === 'DELETE' ? { kind: 'deleteColumn', columnId: partId } : null;
+    };
+    if (!op({})) return end(405);
+    return run((b) => changeBoard(ws, board, op(b)!), m === 'POST' ? 201 : 200);
+  }
   if (m === 'PATCH') return run((b) => renameBoard(ws, board, b.name));
   if (m === 'DELETE') return run(() => deleteBoard(ws, board));
   end(405);

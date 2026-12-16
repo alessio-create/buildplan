@@ -1,0 +1,115 @@
+/*
+ * The Kanban (Kanban.tsx): columns side by side over the dot grid, cards stacked in them, like a ticket board.
+ * Loaded before styles.css, so every rule here carries two classes or more.
+ */
+.canvas.board .kanban { position: absolute; inset: 0; display: flex; flex-direction: column; }
+.kanban .kb-head { display: flex; align-items: baseline; gap: 10px; min-width: 0; padding: 18px 24px 2px; }
+.kanban .kb-board-title { margin: 0; min-width: 0; font-size: 18px; font-weight: 650; letter-spacing: -0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kanban .kb-total { flex: none; font: 500 11.5px 'JetBrains Mono Variable', ui-monospace, monospace; color: var(--muted); }
+
+/* The columns scroll sideways; each column scrolls its own cards. At the end of the scroll no column foot is under the Chat pill: "Add column" is there. */
+.kanban .kb-cols {
+  flex: 1; min-height: 0; display: flex; align-items: flex-start; gap: 16px; padding: 12px 24px 24px;
+  overflow-x: auto; overflow-y: hidden; scrollbar-color: var(--line-strong) transparent;
+}
+.kanban .kb-col { flex: 0 0 280px; max-height: 100%; min-height: 0; display: flex; flex-direction: column; border-radius: 14px; }
+.kanban .kb-col-head { flex: none; display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 4px 0 6px; }
+.kanban .kb-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; }
+.kanban .kb-col-name {
+  min-width: 0; padding: 3px 0; border: 0; background: none; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  font: 600 11.5px 'JetBrains Mono Variable', ui-monospace, monospace; text-transform: uppercase; letter-spacing: 0.07em; color: var(--text); cursor: text;
+}
+.kanban .kb-count {
+  flex: none; display: inline-grid; place-items: center; min-width: 22px; height: 20px; padding: 0 6px; border-radius: 999px;
+  background: var(--hover); font: 500 11px 'JetBrains Mono Variable', ui-monospace, monospace; color: var(--muted);
+}
+.kanban .kb-col-head .kb-more { margin-left: auto; }
+.kanban .kb-col-head .name-field, .kanban .kb-col-new .name-field {
+  flex: 1; min-width: 0; height: 28px; padding: 0 8px; border-radius: 8px; border: 1px solid var(--line-strong); background: var(--raise);
+  font-size: 13px; font-weight: 600; color: var(--text);
+}
+/* Room on every side for the focus ring, which a scrolling box would cut. */
+.kanban .kb-cards {
+  display: flex; flex-direction: column; gap: 8px; min-height: 0; padding: 6px 4px 4px; overflow-y: auto; overscroll-behavior: contain;
+  scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent;
+}
+
+/* A card: fixed width, the title bold on three lines at most, never wider than the card. */
+.kanban .kb-card {
+  position: relative; flex: none; display: flex; flex-direction: column; gap: 8px; padding: 12px 12px 12px 13px; border-radius: 12px;
+  background: var(--surface); border: 1px solid var(--line); cursor: grab; transition: border-color 0.12s, opacity 0.12s;
+}
+.kanban .kb-card:hover { border-color: var(--line-strong); }
+.kanban .kb-card.dragging { opacity: 0.35; }
+.kanban .kb-title {
+  margin: 0; padding-right: 24px; font-size: 13.5px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden;
+}
+.kanban .kb-title-field {
+  display: block; width: 100%; padding: 0 24px 0 0; border: 0; background: none; resize: none; field-sizing: content; max-height: 9em;
+  font-size: 13.5px; font-weight: 600; line-height: 1.4; color: var(--text); cursor: text;
+}
+.kanban .kb-title-field:focus-visible { outline: 1px solid var(--muted); outline-offset: 4px; border-radius: 6px; }
+.kanban .kb-more {
+  flex: none; display: grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 7px; background: none; color: var(--muted);
+}
+.kanban .kb-more:hover, .kanban .kb-more[aria-expanded="true"] { background: var(--hover); color: var(--text); }
+.kanban .kb-card .kb-more { position: absolute; top: 7px; right: 7px; opacity: 0; }
+.kanban .kb-card:hover .kb-more, .kanban .kb-card:focus-within .kb-more, .kanban .kb-card .kb-more[aria-expanded="true"] { opacity: 1; }
+@media (hover: none) { .kanban .kb-card .kb-more { opacity: 1; } }
+
+.kanban .kb-labels { display: flex; flex-wrap: wrap; gap: 5px; min-width: 0; }
+.kanban .kb-label {
+  max-width: 100%; height: 21px; display: inline-flex; align-items: center; padding: 0 8px; border-radius: 999px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+  font-size: 11.5px; font-weight: 550; background: color-mix(in oklab, var(--a) 20%, var(--surface)); color: color-mix(in oklab, var(--a) 55%, white);
+}
+.kanban .kb-due { font-size: 12px; color: var(--muted); }
+.kanban .kb-counts { display: flex; gap: 12px; font: 500 11.5px 'JetBrains Mono Variable', ui-monospace, monospace; color: var(--muted); }
+.kanban .kb-counts span { display: inline-flex; align-items: center; gap: 5px; }
+.kanban .kb-counts .all { color: var(--ok); }
+
+/* Where a dragged card lands: a line between two cards, drawn outside them so nothing shifts under the pointer. */
+.kanban .kb-card.drop-before::before, .kanban .kb-card.drop-after::after {
+  content: ''; position: absolute; left: 2px; right: 2px; height: 3px; border-radius: 2px; background: var(--text); pointer-events: none;
+}
+.kanban .kb-card.drop-before::before { top: -6.5px; }
+.kanban .kb-card.drop-after::after { bottom: -6.5px; }
+.kanban .kb-col.drop-empty .kb-cards { min-height: 64px; margin: 4px 4px 0; border-radius: 12px; outline: 1.5px dashed var(--muted); outline-offset: -1px; }
+
+/* Adding: a card at a column's foot, a column at the board's end. */
+.kanban .kb-add, .kanban .kb-new-col {
+  flex: none; display: flex; align-items: center; gap: 6px; width: auto; height: 34px; margin: 4px 4px 0; padding: 0 9px; border: 0; border-radius: 9px;
+  background: none; color: var(--muted); font-size: 13px;
+}
+.kanban .kb-add:hover, .kanban .kb-new-col:hover { background: var(--hover); color: var(--text); }
+.kanban .kb-new-col { margin: 0; height: 38px; border: 1px dashed var(--line-strong); border-radius: 12px; background: color-mix(in oklab, var(--bg) 80%, transparent); }
+.kanban .kb-col-new { padding-top: 0; }
+.kanban .kb-add-field {
+  flex: none; display: block; margin: 4px 4px 0; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line-strong); background: var(--raise);
+  resize: none; field-sizing: content; min-height: 60px; max-height: 9em; font-size: 13.5px; line-height: 1.4; color: var(--text);
+}
+.kanban .kb-add-field::placeholder { color: var(--faint); }
+
+/* The card and column menu: a popover of the browser's own, placed by Kanban.tsx next to its button. */
+.kanban .kb-menu {
+  position: fixed; inset: auto; margin: 0; width: 232px; max-height: calc(100dvh - 16px); overflow-y: auto; padding: 6px;
+  border-radius: 12px; border: 1px solid var(--line-strong); background: var(--surface); color: var(--text); box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+}
+.kanban .kb-item {
+  display: flex; align-items: center; gap: 9px; width: 100%; height: 32px; padding: 0 9px; border: 0; border-radius: 8px; background: none; text-align: left; font-size: 13px;
+}
+.kanban .kb-item:hover:not(:disabled) { background: var(--hover); }
+.kanban .kb-item svg { flex: none; color: var(--muted); }
+.kanban .kb-item i { flex: none; width: 8px; height: 8px; border-radius: 50%; margin: 0 3px; }
+.kanban .kb-item .kb-on { margin-left: auto; color: var(--text); }
+.kanban .kb-item.danger, .kanban .kb-item.danger svg { color: var(--danger); }
+.kanban .kb-menu-label {
+  padding: 9px 9px 4px; border-top: 1px solid var(--line); margin-top: 4px;
+  font: 500 10.5px 'JetBrains Mono Variable', ui-monospace, monospace; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted);
+}
+.kanban .kb-menu-label span { text-transform: none; letter-spacing: 0; color: var(--faint); }
+.kanban .kb-move { display: flex; align-items: center; gap: 8px; margin: 4px 0; padding: 9px 9px 4px; border-top: 1px solid var(--line); font-size: 13px; color: var(--muted); }
+.kanban .kb-move select { flex: 1; min-width: 0; height: 30px; padding: 0 6px; border-radius: 8px; border: 1px solid var(--line-strong); background: var(--raise); color: var(--text); font-size: 13px; }
+
+/* A card's title in the delete dialog: long titles wrap inside it. */
+.modal.confirm .confirm-name { overflow-wrap: anywhere; }

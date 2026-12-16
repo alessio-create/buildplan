@@ -4,7 +4,9 @@
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { ID, checkWorkspace, cleanName, infoOf, newBoard, newWorkspace, type Board, type Workspace, type WorkspaceInfo } from '../src/model.ts';
+import { ID, NotFound, applyOp, checkWorkspace, cleanName, infoOf, newBoard, newWorkspace, type Board, type Op, type Workspace, type WorkspaceInfo } from '../src/model.ts';
+
+export { NotFound };
 
 export const DIR = process.env.BUILDPLAN_HOME ?? join(homedir(), '.buildplan');
 const WS = join(DIR, 'workspaces');
@@ -100,7 +102,6 @@ function change<T>(id: string, fn: (w: Workspace) => T): T {
   });
 }
 
-export class NotFound extends Error {}
 const name = (v: unknown) => {
   const n = cleanName(v);
   if (!n) throw new Error('A name is 1 to 120 characters.');
@@ -132,3 +133,7 @@ export const renameBoard = (workspaceId: string, boardId: string, raw: unknown) 
 export const deleteBoard = (workspaceId: string, boardId: string) => {
   change(workspaceId, (w) => { boardIn(w, boardId); w.boards = w.boards.filter((b) => b.id !== boardId); });
 };
+
+/** Change one board as `op` says (src/model.ts applyOp), under the lock: the board as saved, for the app to show. */
+export const changeBoard = (workspaceId: string, boardId: string, op: Op): Board =>
+  change(workspaceId, (w) => { const b = boardIn(w, boardId); applyOp(b, op); return b; });
