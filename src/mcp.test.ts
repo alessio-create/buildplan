@@ -1,0 +1,218 @@
+// Claude's tools (server/tools.ts, served by server/mcp.ts): each change lands in the workspace file and in the card's
+// activity as Claude's; names are found case-insensitively; a refused change says what to fix and leaves the file
+// byte for byte as it was; a title is never enough for a change; and the stdio server answers a real MCP client.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { mkdtempSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { Board } from './model.ts';
+
+const home = mkdtempSync(join(tmpdir(), 'bp-mcp-'));
+process.env.BUILDPLAN_HOME = home;
+const store = await import('../server/store.ts');
+const { callTool } = await import('../server/tools.ts');
+
+/** A tool's answer: its text, or a failed assertion when it refused. */
+const ok = (name: string, args: object) => {
+  const r = callTool(name, args);
+  assert.ok(!r.isError, `${name} refused: ${r.content[0].text}`);
+  return r.content[0].text;
+};
+/** A tool's refusal, in words. */
+const no = (name: string, args: object) => {
+  const r = callTool(name, args);
+  assert.equal(r.isError, true, `${name} should refuse, said: ${r.content[0].text}`);
+  return r.content[0].text;
+};
+const ids = (t: string) => [...t.matchAll(/\[([a-z0-9]{4,24})\]/g)].map((m) => m[1]);
+const fileOf = (ws: string) => join(home, 'workspaces', `${ws}.json`);
+const boardIn = (ws: string, name: string): Board => store.readWorkspace(ws)!.boards.find((b) => b.name === name)!;
+
+// One workspace, made by create_board, used by every test below.
+const made = ok('create_board', { workspace: 'Studio Rossi', board: 'App prenotazioni' });
+const [WS, BOARD] = ids(made);
+const col = (name: string) => boardIn(WS, 'App prenotazioni').columns.find((c) => c.name === name)!.id;
+const cardOn = (id: string) => boardIn(WS, 'App prenotazioni').cards.find((c) => c.id === id)!;
+
+test('create_board makes the workspace when missing, and refuses a second board with the same name', () => {
+  assert.match(made, /^Made workspace Studio Rossi \[\w+\]\. Made board App prenotazioni \[\w+\] in Studio Rossi\. Columns: Ricevuto, In coda/);
+  assert.equal(store.listWorkspaces().length, 1);
+  const again = ok('create_board', { workspace: 'studio rossi', board: 'Sito' });
+  assert.doesNotMatch(again, /Made workspace/);
+  assert.equal(store.listWorkspaces().length, 1);
+  assert.match(no('create_board', { workspace: 'Studio Rossi', board: 'SITO' }), /already has a board «Sito»/);
+});
+
+test('find_board and find_card: case-insensitive, with ids; unknown names list what there is', () => {
+  assert.equal(ok('find_board', { workspace: 'STUDIO ROSSI', board: 'app PRENOTAZIONI' }), `Studio Rossi [${WS}] / App prenotazioni [${BOARD}]`);
+  assert.equal(ok('find_board', { board: 'app prenotazioni' }), `Studio Rossi [${WS}] / App prenotazioni [${BOARD}]`);
+  assert.equal(no('find_board', { board: 'Shop' }), 'No board «Shop». Boards: Studio Rossi / App prenotazioni, Studio Rossi / Sito.');
+  assert.match(no('find_board', { workspace: 'Bianchi', board: 'x' }), /^No workspace «Bianchi»\. Workspaces: Studio Rossi\.$/);
+  const t = ok('create_card', { board: 'App prenotazioni', column: 'Ricevuto', title: 'Find me please' });
+  assert.match(ok('find_card', { title: 'FIND ME', board: 'app prenotazioni' }), new RegExp(`«Find me please» \\[${ids(t)[0]}\\] in Ricevuto on App prenotazioni`));
+  assert.equal(ok('find_card', { title: 'nothing like it' }), 'No card has «nothing like it» in its title.');
+});
+
+test('create_card: the card with its fields lands in the file, its activity by Claude', () => {
+  const t = ok('create_card', {
+    workspace: 'Studio Rossi', board: 'App prenotazioni', column: 'in coda', title: 'Slots API',
+    description: 'The booking slots', labels: ['alta', 'Feature'], due: '2027-01-20', hours: 6, days: 2, who: 'Giuseppe',
+  });
+  const [id] = ids(t);
+  assert.equal(t, `Added «Slots API» [${id}] in In coda on App prenotazioni.`);
+  const file = JSON.parse(readFileSync(fileOf(WS), 'utf8'));
+  const card = file.boards.find((b: Board) => b.id === BOARD).cards.find((c: { id: string }) => c.id === id);
+  assert.equal(card.columnId, col('In coda'));
+  assert.equal(card.description, 'The booking slots');
+  assert.deepEqual([card.due, card.hours, card.days, card.who], ['2027-01-20', 6, 2, 'Giuseppe']);
+  assert.equal(card.labelIds.length, 2);
+  assert.deepEqual(card.activity.map((a: { by: string; text: string }) => [a.by, a.text]), [
+    ['Claude', 'added this card to In coda'],
+    ['Claude', 'set priority Alta, added label Feature, added a description, set the due date to 20 Jan 2027, set the hours to 6 hours, set the days to 2 days, gave it to Giuseppe'],
+  ]);
+});
+
+test('update_card moves and changes a card; `by` names someone else', () => {
+  const [id] = ids(ok('create_card', { board: BOARD, column: 'In coda', title: 'Login page' }));
+  assert.equal(ok('update_card', { card: id, column: 'IN CORSO' }), `Saved «Login page» [${id}] in In corso on App prenotazioni: moved from In coda to In corso.`);
+  ok('update_card', { card: id, labels: ['Media'], hours: 3, who: 'Hodaya', by: 'Agent 7' });
+  const c = cardOn(id);
+  assert.equal(c.columnId, col('In corso'));
+  assert.deepEqual(c.activity!.slice(-2).map((a) => [a.by, a.text]), [
+    ['Claude', 'moved from In coda to In corso'], ['Agent 7', 'set priority Media, set the hours to 3 hours, gave it to Hodaya'],
+  ]);
+  ok('update_card', { card: id, hours: null, who: null });
+  assert.deepEqual([cardOn(id).hours, cardOn(id).who], [undefined, undefined]);
+});
+
+test('add_comment: signed Claude, or the author given', () => {
+  const [id] = ids(ok('create_card', { board: BOARD, column: 'In corso', title: 'Fase 4 · Card detail' }));
+  assert.match(ok('add_comment', { card: id, text: 'Tests pass.' }), /as Claude\.$/);
+  ok('add_comment', { card: id, text: 'Seen.', author: 'Alessio' });
+  assert.deepEqual(cardOn(id).comments.map((m) => [m.author, m.text]), [['Claude', 'Tests pass.'], ['Alessio', 'Seen.']]);
+});
+
+test('add_checklist, add_checklist_item and set_item_done, each in the activity as Claude', () => {
+  const [id] = ids(ok('create_card', { board: BOARD, column: 'In corso', title: 'Checklist card' }));
+  ok('add_checklist', { card: id, title: 'Backend', items: ['Slots table', 'Auth'] });
+  ok('add_checklist_item', { card: id, checklist: 'backend', text: 'Emails' });
+  assert.equal(ok('set_item_done', { card: id, item: 'slots TABLE' }), 'Ticked «Slots table» in Backend.');
+  const c = cardOn(id);
+  assert.deepEqual(c.checklists[0].items.map((i) => [i.text, i.done]), [['Slots table', true], ['Auth', false], ['Emails', false]]);
+  assert.deepEqual(c.activity!.slice(1).map((a) => [a.by, a.text]), [
+    ['Claude', 'added checklist Backend'], ['Claude', 'added Slots table to Backend'], ['Claude', 'added Auth to Backend'],
+    ['Claude', 'added Emails to Backend'], ['Claude', 'ticked Slots table'],
+  ]);
+  ok('set_item_done', { card: id, item: c.checklists[0].items[0].id, done: false });
+  assert.equal(cardOn(id).checklists[0].items[0].done, false);
+  assert.match(no('add_checklist_item', { card: id, checklist: 'Frontend', text: 'x' }), /^No checklist is called «Frontend» on this card\. Checklists: Backend \[\w+\]\.$/);
+});
+
+test('create_cards: a plan in one call, dependsOn indexes turned into the new cards ids', () => {
+  const t = ok('create_cards', {
+    board: 'App prenotazioni',
+    tasks: [
+      { title: 'Database', column: 'In coda', hours: 4, labels: ['Feature'] },
+      { title: 'API', hours: 8, dependsOn: [0] },
+      { title: 'App', column: 'In coda', dependsOn: [0, 1], who: 'Giuseppe' },
+    ],
+  });
+  const [db, api, app] = ids(t);
+  assert.match(t, /^Added 3 cards to App prenotazioni:\n0\. «Database»/);
+  assert.equal(cardOn(api).columnId, col('Ricevuto')); // no column: the first
+  assert.deepEqual(cardOn(api).dependsOn, [db]);
+  assert.deepEqual(cardOn(app).dependsOn, [db, api]);
+  assert.deepEqual(cardOn(app).activity!.map((a) => a.by), ['Claude', 'Claude']);
+  assert.match(cardOn(app).activity![1].text, /now waits for Database, now waits for API/);
+});
+
+test('a refused change says what to fix and leaves the file byte-identical', () => {
+  const [id] = ids(ok('create_card', { board: BOARD, column: 'In coda', title: 'Untouched' }));
+  const before = readFileSync(fileOf(WS));
+  const same = () => assert.ok(readFileSync(fileOf(WS)).equals(before), 'the file changed');
+  assert.equal(no('create_card', { board: BOARD, column: 'Done', title: 'X' }),
+    'No column «Done». Columns: Ricevuto, In coda, In corso, Serve feedback, Staging, Da rilasciare, In produzione, In attesa.');
+  same();
+  assert.match(no('create_card', { board: BOARD, column: 'In coda', title: 'X', labels: ['Urgent'] }), /^No label «Urgent»\. Labels: Bassa \(priority\), Media \(priority\)/);
+  same();
+  assert.match(no('update_card', { card: id, column: 'Done' }), /^No column «Done»/);
+  same();
+  assert.match(no('update_card', { card: 'zzzz9999', title: 'Y' }), /^No card with the id «zzzz9999»: a change needs the card's id\. Call find_card for it\.$/);
+  same();
+  assert.match(no('create_cards', { board: BOARD, tasks: [{ title: 'Good' }, { title: 'Bad', dependsOn: [5] }] }), /^Task 1 \(«Bad»\): dependsOn 5 is not another task's index \(0 to 1\)\.$/);
+  same();
+  assert.match(no('create_cards', { board: BOARD, tasks: [{ title: 'Good' }, { title: 'Bad', column: 'Nope' }] }), /^Task 1 \(«Bad»\): No column «Nope»/);
+  same();
+  assert.match(no('add_comment', { card: id, text: '   ' }), /A comment is 1 to/);
+  same();
+  assert.match(no('set_item_done', { card: id, item: 'Auth' }), /^No item reads «Auth» on this card\. Items: none\.$/);
+  same();
+  assert.match(no('create_card', { board: BOARD, title: 'No column' }), /column: /); // the shape check
+  same();
+});
+
+test('a title is never enough for a change: the cards it matches are listed with their ids', () => {
+  const [a] = ids(ok('create_card', { board: BOARD, column: 'In coda', title: 'Payments page' }));
+  const [b] = ids(ok('create_card', { board: BOARD, column: 'In coda', title: 'Payments API' }));
+  const before = readFileSync(fileOf(WS));
+  const both = no('update_card', { card: 'payments', column: 'In corso' });
+  assert.match(both, /^No card with the id «payments»: a change needs the card's id\. 2 cards match that title: /);
+  assert.ok(both.includes(`[${a}]`) && both.includes(`[${b}]`));
+  assert.match(no('add_comment', { card: 'Payments page', text: 'hi' }), new RegExp(`One card matches that title: «Payments page» \\[${a}\\]`));
+  assert.ok(readFileSync(fileOf(WS)).equals(before));
+});
+
+test('the stdio server: a client lists the tools and makes a change through it', async () => {
+  const child = spawn(process.execPath, [new URL('../server/mcp.ts', import.meta.url).pathname.replace(/^\/(\w:)/, '$1')],
+    { env: { ...process.env, BUILDPLAN_HOME: home }, stdio: ['pipe', 'pipe', 'inherit'] });
+  let buf = '';
+  const waiting = new Map<number, (v: any) => void>(); // eslint-disable-line @typescript-eslint/no-explicit-any
+  child.stdout.setEncoding('utf8');
+  child.stdout.on('data', (d: string) => {
+    buf += d;
+    for (let i; (i = buf.indexOf('\n')) >= 0;) { const m = JSON.parse(buf.slice(0, i)); buf = buf.slice(i + 1); waiting.get(m.id)?.(m); }
+  });
+  let n = 0;
+  const rpc = (method: string, params: object) => new Promise<any>((done) => { // eslint-disable-line @typescript-eslint/no-explicit-any
+    waiting.set(++n, done);
+    child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: n, method, params }) + '\n');
+  });
+  try {
+    await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '0' } });
+    child.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n');
+    const list = await rpc('tools/list', {});
+    assert.deepEqual(list.result.tools.map((t: { name: string }) => t.name).sort(), [
+      'add_checklist', 'add_checklist_item', 'add_comment', 'create_board', 'create_card', 'create_cards', 'find_board', 'find_card',
+      'get_board', 'get_card', 'list_workspaces', 'set_item_done', 'update_card',
+    ]);
+    const made = await rpc('tools/call', { name: 'create_card', arguments: { board: 'App prenotazioni', column: 'In coda', title: 'Over stdio' } });
+    assert.ok(!made.result.isError, made.result.content[0].text);
+    const [id] = ids(made.result.content[0].text);
+    assert.deepEqual(cardOn(id).activity!.map((a) => [a.by, a.text]), [['Claude', 'added this card to In coda']]);
+    const bad = await rpc('tools/call', { name: 'update_card', arguments: { card: id, column: 'Done' } });
+    assert.equal(bad.result.isError, true);
+    assert.match(bad.result.content[0].text, /^No column «Done»/);
+  } finally { child.kill(); }
+});
+
+test('the chat: with a board on screen Claude gets its ids and the Buildplan tools, and only those', async () => {
+  const { chatRequest } = await import('./studio.ts');
+  const { boardFlags } = await import('../server/claude.ts');
+  const on = chatRequest([], 'add a card', { ws: WS, wsName: 'Studio Rossi', board: BOARD, boardName: 'App prenotazioni' });
+  assert.equal(on.board, true);
+  assert.ok(on.system.includes(`«App prenotazioni» [${BOARD}] in workspace «Studio Rossi» [${WS}]`));
+  const off = chatRequest([], 'hi');
+  assert.equal(off.board, false);
+  assert.match(off.system, /No board is open/);
+  const f = boardFlags();
+  const config = JSON.parse(f[f.indexOf('--mcp-config') + 1]);
+  assert.deepEqual(Object.keys(config.mcpServers), ['buildplan']);
+  assert.match(config.mcpServers.buildplan.args[0], /server[\\/]mcp\.ts$/);
+  assert.equal(config.mcpServers.buildplan.env.BUILDPLAN_HOME, home);
+  const allowed = f[f.indexOf('--allowedTools') + 1].split(',');
+  assert.equal(allowed.length, 13);
+  assert.ok(allowed.every((t) => t.startsWith('mcp__buildplan__')));
+  assert.equal(f[f.indexOf('--permission-mode') + 1], 'dontAsk');
+});

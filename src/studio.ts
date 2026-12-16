@@ -4,7 +4,8 @@
 export class StudioError extends Error {}
 
 const BRIDGE = { 'x-buildplan': '1' }; // the header the local server asks of its own page
-type Ask = { system: string; prompt: string; schema?: object };
+/** `board`: Claude gets Buildplan's tools (server/claude.ts boardFlags). */
+type Ask = { system: string; prompt: string; schema?: object; board?: boolean };
 
 async function ask(req: Ask, signal: AbortSignal, onText: (chunk: string) => void): Promise<{ text: string; structured?: unknown }> {
   let res: Response;
@@ -80,7 +81,8 @@ export function readTurns(key: string): ChatTurn[] {
 }
 
 const CHAT_SYSTEM = `You are Claude, working beside Buildplan, a board for building software for a client: from the requirements document (PRD) to delivery, with workspaces per client, kanban boards, cards with checklists, hours and dates. The person talks to you in a chat next to the board.
-This version has no boards yet: you cannot see or change any. Help with planning the build in words: phases, tasks, estimates, risks, what to ask the client.
+Help with planning the build: phases, tasks, estimates, risks, what to ask the client.
+{BOARD}
 How you answer (the chat shows it formatted):
 - The answer comes first, in the first sentence; the reasons after. 120 words at most unless the person asks for more.
 - Lists start with "- ", or "1. " for steps in order. A short label ending in ":" on its own line may head a list. No "#" headings, no tables, **bold** only for one key word.
@@ -90,17 +92,28 @@ How you answer (the chat shows it formatted):
 /** A turn as Claude reads it back. */
 const turnLine = (t: ChatTurn) => `${t.role === 'you' ? 'You' : 'Claude'}: ${t.text}`;
 
-/** The request for a message: the last 6 turns that said something, then the message. */
-export function chatRequest(turns: ChatTurn[], message: string): Ask {
+/** The board on screen, for Claude: names and ids. */
+export type OnScreen = { ws: string; wsName: string; board: string; boardName: string };
+
+/** What Claude is told of the board on screen and its tools; without one, that it sees no board. */
+const boardPart = (on: OnScreen | null) => (on
+  ? `The board on screen: «${on.boardName}» [${on.board}] in workspace «${on.wsName}» [${on.ws}]. You have the buildplan tools: read it with get_board, find cards with find_card, and add or change cards, comments and checklists. "This board" means that one.
+- Change the board only when the person asks for a change; to plan or estimate, answer in words.
+- A change needs the card id: get_board or find_card first. Columns and labels go by name.
+- After a change, say in one line what you did. You cannot delete anything: say the person can do it in the app.`
+  : 'No board is open: you cannot see or change any.');
+
+/** The request for a message: the last 6 turns that said something, then the message; with the board on screen, its tools. */
+export function chatRequest(turns: ChatTurn[], message: string, on: OnScreen | null = null): Ask & { board: boolean } {
   const said = turns.filter((t) => t.text.trim() && (t.role === 'you' || t.state === 'done' || t.state === 'stopped')).slice(-6);
   const parts = [said.length ? `The conversation so far:\n${said.map(turnLine).join('\n')}` : '', `The person now says:\n${message}`].filter(Boolean);
-  return { system: CHAT_SYSTEM, prompt: parts.join('\n\n') };
+  return { system: CHAT_SYSTEM.replace('{BOARD}', boardPart(on)), prompt: parts.join('\n\n'), board: !!on };
 }
 
-/** Send what the person typed. onText: Claude's words so far, as they stream in. */
-export async function chat(turns: ChatTurn[], message: string, signal: AbortSignal, onText: (say: string) => void): Promise<string> {
+/** Send what the person typed, with the board on screen. onText: Claude's words so far, as they stream in. */
+export async function chat(turns: ChatTurn[], message: string, on: OnScreen | null, signal: AbortSignal, onText: (say: string) => void): Promise<string> {
   let raw = '';
-  const out = await ask(chatRequest(turns, message), signal, (t) => { raw += t; onText(raw); });
+  const out = await ask(chatRequest(turns, message, on), signal, (t) => { raw += t; onText(raw); });
   const text = (out.text || raw).trim();
   if (!text) throw new StudioError('Claude ended without an answer. Try again.');
   return text;

@@ -20,7 +20,19 @@ npm run build      # type check + static build in dist/
 npm run preview    # serve the build on 4327, Claude included
 ```
 
-Files are kept in `~/.buildplan` (or the folder in `BUILDPLAN_HOME`). To give Claude Code the Buildplan MCP server: `claude mcp add buildplan -- node <path to this repo>/server/mcp.ts` (the repo's `.mcp.json` does it when Claude Code is opened in the clone).
+Files are kept in `~/.buildplan` (or the folder in `BUILDPLAN_HOME`).
+
+## Let Claude Code work on your boards
+
+Give Claude Code the Buildplan MCP server, once, in a terminal:
+
+```bash
+claude mcp add buildplan -- node <path to this repo>/server/mcp.ts
+```
+
+(The repo's `.mcp.json` does it when Claude Code is opened in the clone.) Then any session can read your boards and work on them: `find_board`, `find_card`, `get_board`, `get_card` to read; `create_card`, `update_card` (move, rename, labels, due, hours, who), `add_comment`, `add_checklist`, `add_checklist_item`, `set_item_done`; `create_board` and `create_cards` to turn a plan into a board in one call. Columns and labels go by name; a change to a card needs its id (`find_card` gives it). Each change shows in the card's activity as Claude's, and the open app shows it within a couple of seconds. Nothing can be deleted through these tools.
+
+The chat in the right panel uses the same tools on the board on screen: ask it to add a card, move one, comment, or tick an item. It gets only those tools: no shell, no files.
 
 On the Kanban, drag a card to move it, or focus it (Tab) and use the keys: Enter opens it, Alt + arrow keys move it (up and down in its column, left and right across columns), Shift + F10 opens its menu (Edit title, Comment, labels, Move to, Delete), Delete asks to delete it.
 
