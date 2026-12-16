@@ -1,8 +1,12 @@
-// Local endpoint the app calls: /api/claude/status and /api/claude (streams NDJSON).
+// Local endpoint the app calls: /api/claude/status and /api/claude (streams NDJSON), and /api/workspaces.
 // Mounted on the Vite dev and preview servers, so it only exists on this machine.
 import type { Plugin, Connect } from 'vite';
 import type { ServerResponse } from 'node:http';
 import { claudeVersion, runClaude } from './claude.ts';
+import {
+  NotFound, createBoard, createWorkspace, deleteBoard, deleteWorkspace, listWorkspaces, readWorkspace, renameBoard, renameWorkspace,
+} from './store.ts';
+import { ID } from '../src/model.ts';
 
 const MAX_BODY = 1_000_000;
 
@@ -27,9 +31,48 @@ function trusted(req: Connect.IncomingMessage) {
   return req.headers[HEADER] === '1' && (!origin || origin === `http://${host}` || origin === `https://${host}`);
 }
 
+/**
+ * The workspaces, on this computer's disk (server/store.ts):
+ *   GET  /api/workspaces                  every workspace with its boards' names
+ *   POST /api/workspaces { name }         a new workspace           GET /api/workspaces/<id>   one, whole
+ *   PATCH /api/workspaces/<id> { name }   rename                    DELETE /api/workspaces/<id>
+ *   POST /api/workspaces/<id>/boards { name }   a new board, with the default columns, labels and a Kanban view
+ *   PATCH, DELETE /api/workspaces/<id>/boards/<boardId>
+ * Errors answer { error } in plain words: 400 for a bad name or id, 404 for none, 500 for a file that cannot be read.
+ */
+function workspaces(req: Connect.IncomingMessage, res: ServerResponse) {
+  res.setHeader('content-type', 'application/json');
+  res.setHeader('cache-control', 'no-store');
+  const end = (status: number, body: unknown = {}) => { res.statusCode = status; res.end(JSON.stringify(body ?? {})); };
+  // The ids become file names: anything but ids stops here ("../x", an encoded slash, a longer path).
+  const path = req.url!.split('?')[0].slice('/api/workspaces'.length);
+  const [ws, boards, board, ...rest] = path.split('/').filter(Boolean);
+  if ((path && path[0] !== '/') || rest.length || (ws && !ID.test(ws)) || (boards && boards !== 'boards') || (board && !ID.test(board))) return end(400, { error: 'Not a workspace or board address.' });
+  const run = (fn: (body: { name?: unknown }) => unknown, status = 200) => readBody(req, res, (text) => {
+    let body: { name?: unknown } = {};
+    try { if (text) body = JSON.parse(text); } catch { return end(400, { error: 'Not JSON.' }); }
+    try { end(status, fn(body && typeof body === 'object' ? body : {})); } catch (e) {
+      end(e instanceof NotFound ? 404 : /cannot be read/.test((e as Error).message) ? 500 : 400, { error: (e as Error).message });
+    }
+  });
+  const m = req.method;
+  if (!ws) return m === 'GET' ? run(() => listWorkspaces()) : m === 'POST' ? run((b) => createWorkspace(b.name), 201) : end(405);
+  if (!boards) {
+    if (m === 'GET') return run(() => { const w = readWorkspace(ws); if (!w) throw new NotFound('No workspace with that id.'); return w; });
+    if (m === 'PATCH') return run((b) => renameWorkspace(ws, b.name));
+    if (m === 'DELETE') return run(() => deleteWorkspace(ws));
+    return end(405);
+  }
+  if (!board) return m === 'POST' ? run((b) => createBoard(ws, b.name), 201) : end(405);
+  if (m === 'PATCH') return run((b) => renameBoard(ws, board, b.name));
+  if (m === 'DELETE') return run(() => deleteBoard(ws, board));
+  end(405);
+}
+
 export const handler: Connect.NextHandleFunction = (req, res: ServerResponse, next) => {
-  if (!req.url?.startsWith('/api/claude')) return next();
+  if (!req.url?.startsWith('/api/claude') && !req.url?.startsWith('/api/workspaces')) return next();
   if (!trusted(req)) { res.statusCode = 403; return res.end('Forbidden'); }
+  if (req.url.startsWith('/api/workspaces')) return workspaces(req, res);
 
   if (req.method === 'GET' && req.url.startsWith('/api/claude/status')) {
     claudeVersion().then((version) => {

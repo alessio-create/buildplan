@@ -1,0 +1,165 @@
+// The board menu, under the board's name in the top bar: every workspace with its
+// boards; open one, rename either where it stands, add a board or a workspace, delete (asked in a dialog, ConfirmDelete).
+import { useEffect, useRef, useState } from 'react';
+import { Ellipsis, Pencil, Plus, Trash2, TriangleAlert } from 'lucide-react';
+import { asModal } from './Bar.tsx';
+import type { Open } from './boards.ts';
+import type { WorkspaceInfo } from './model.ts';
+import './maps.css';
+
+/**
+ * A name edited where it stands. Enter or leaving the field saves, Escape puts back what
+ * was there. An emptied name is no name: the old one stays.
+ */
+export function NameField({ value, onSave, onDone, label, className = '', placeholder, autoFocus }: {
+  value: string; onSave: (v: string) => void; onDone?: () => void; label: string; className?: string; placeholder?: string; autoFocus?: boolean;
+}) {
+  const [draft, setDraft] = useState(value);
+  const el = useRef<HTMLInputElement>(null);
+  const cancelled = useRef(false);
+  const now = useRef({ draft, onSave }); // read when the field goes away, outside a render
+  now.current = { draft, onSave };
+  const sent = useRef(value); // the text as given or as last saved: nothing is saved twice
+  useEffect(() => { setDraft(value); sent.current = value; }, [value]);
+  useEffect(() => { if (autoFocus) { el.current?.focus(); el.current?.select(); } }, [autoFocus]);
+  const save = () => {
+    const next = now.current.draft.trim();
+    if (next === sent.current || !next) return false;
+    sent.current = next;
+    now.current.onSave(next);
+    return true;
+  };
+  const finish = () => {
+    if (cancelled.current || !save()) { setDraft(sent.current); now.current.draft = sent.current; }
+    cancelled.current = false;
+    onDone?.();
+  };
+  // The menu closed around the field (a click outside it): the field goes with no blur, and what was typed is saved all the same.
+  useEffect(() => () => { if (!cancelled.current) save(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <input ref={el} maxLength={120} className={`name-field ${className}`} value={draft} placeholder={placeholder} aria-label={label} onBlur={finish}
+      onChange={(e) => setDraft(e.target.value)}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur(); }
+        // Escape here puts the text back: it must not also close the menu around the field.
+        if (e.key === 'Escape') { e.stopPropagation(); cancelled.current = true; e.currentTarget.blur(); }
+      }} />
+  );
+}
+
+/** What is about to be deleted, as the dialog says it. */
+export type Doomed = { kind: 'workspace'; ws: string; name: string; boards: number } | { kind: 'board'; ws: string; board: string; name: string };
+
+/** Delete, asked in a dialog of the browser's own: Tab stays inside, Escape or Cancel keeps it. */
+export function ConfirmDelete({ what, onDelete, onClose }: { what: Doomed; onDelete: () => void; onClose: () => void }) {
+  const ws = what.kind === 'workspace';
+  return (
+    <dialog ref={asModal} className="modal-back" aria-label={`Delete ${what.name}?`} onClose={onClose} onClick={onClose}>
+      <form method="dialog" className="modal confirm" onClick={(e) => e.stopPropagation()} onSubmit={(e) => { e.preventDefault(); onDelete(); }}>
+        <h2><TriangleAlert size={18} /> Delete {ws ? 'workspace' : 'board'}?</h2>
+        <p><b>{what.name}</b> {!ws ? 'and every card on it' : what.boards ? `and its ${what.boards === 1 ? 'board' : `${what.boards} boards`}, with every card on them,` : ''} will be deleted from this computer. This cannot be undone.</p>
+        <div className="row">
+          <span className="spacer" />
+          <button type="button" className="ghost" autoFocus onClick={onClose}>Cancel</button>
+          <button type="submit" className="primary danger">Delete</button>
+        </div>
+      </form>
+    </dialog>
+  );
+}
+
+type Act =
+  | { kind: 'ws' | 'board'; id: string; mode: 'more' | 'rename' }
+  | { kind: 'new-board'; ws: string }
+  | { kind: 'new-ws' }
+  | null;
+
+export default function BoardMenu(p: {
+  close: () => void; list: WorkspaceInfo[] | null; error: string; open: Open | null; onShown: () => void;
+  onOpen: (o: Open) => void; onRenameWorkspace: (ws: string, name: string) => void; onRenameBoard: (ws: string, board: string, name: string) => void;
+  onNewWorkspace: (name: string) => void; onNewBoard: (ws: string, name: string) => void; onAskDelete: (what: Doomed) => void;
+}) {
+  const [act, setAct] = useState<Act>(null);
+  const { onShown } = p;
+  useEffect(() => { onShown(); }, []); // eslint-disable-line react-hooks/exhaustive-deps -- once, when the menu opens: the files may have changed (Claude, another tab)
+  const list = p.list ?? [];
+  const more = (kind: 'ws' | 'board', id: string) => act && 'id' in act && act.kind === kind && act.id === id ? act.mode : null;
+  const toggleMore = (kind: 'ws' | 'board', id: string) => setAct(more(kind, id) === 'more' ? null : { kind, id, mode: 'more' });
+  const ask = (what: Doomed) => { p.close(); p.onAskDelete(what); };
+
+  return (
+    <>
+      <div className="pop-section map-maps">
+        <div className="pop-label">Workspaces<span className="num">{list.length}</span></div>
+        <div className="map-list">
+          {p.error && <p className="map-none error">{p.error}</p>}
+          {!p.error && p.list && !list.length && <p className="map-none">No workspace yet. Make one for each client: its boards, its hourly rate and its payments live in it.</p>}
+          {list.map((w) => {
+            const wMode = more('ws', w.id);
+            return (
+              <div key={w.id} className="ws-group" role="group" aria-label={w.name}>
+                <div className="map-row ws-row">
+                  <span className="ws-dot" style={{ background: w.color }} aria-hidden="true" />
+                  {wMode === 'rename'
+                    ? <span className="map-open"><NameField autoFocus value={w.name} label={`New name for ${w.name}`} onSave={(v) => p.onRenameWorkspace(w.id, v)} onDone={() => setAct(null)} /></span>
+                    : <span className="map-open ws-name"><b>{w.name}</b></span>}
+                  <button className={`ghost icon small${wMode === 'more' ? ' on' : ''}`} aria-label={`More for ${w.name}`} aria-expanded={wMode === 'more'}
+                    onClick={() => toggleMore('ws', w.id)}><Ellipsis size={16} /></button>
+                  {wMode === 'more' && (
+                    <div className="map-more">
+                      <button className="pop-item compact" onClick={() => setAct({ kind: 'ws', id: w.id, mode: 'rename' })}><Pencil size={14} /> Rename</button>
+                      <button className="pop-item compact" onClick={() => setAct({ kind: 'new-board', ws: w.id })}><Plus size={14} /> New board</button>
+                      <button className="pop-item compact danger" onClick={() => ask({ kind: 'workspace', ws: w.id, name: w.name, boards: w.boards.length })}><Trash2 size={14} /> Delete workspace</button>
+                    </div>
+                  )}
+                </div>
+                {w.boards.map((b) => {
+                  const on = p.open?.ws === w.id && p.open.board === b.id;
+                  const bMode = more('board', b.id);
+                  return (
+                    <div key={b.id} className={`map-row board-row${on ? ' on' : ''}`}>
+                      {bMode === 'rename' ? (
+                        <span className="map-open"><NameField autoFocus value={b.name} label={`New name for ${b.name}`} onSave={(v) => p.onRenameBoard(w.id, b.id, v)} onDone={() => setAct(null)} /></span>
+                      ) : (
+                        <button className="map-open" aria-current={on || undefined} title={on ? 'The board on screen' : `Open ${b.name}`}
+                          onClick={() => { p.close(); if (!on) p.onOpen({ ws: w.id, board: b.id }); }}>
+                          <b>{b.name}</b>
+                        </button>
+                      )}
+                      {on && <span className="map-mark">Open</span>}
+                      <button className={`ghost icon small${bMode === 'more' ? ' on' : ''}`} aria-label={`More for ${b.name}`} aria-expanded={bMode === 'more'}
+                        onClick={() => toggleMore('board', b.id)}><Ellipsis size={16} /></button>
+                      {bMode === 'more' && (
+                        <div className="map-more">
+                          <button className="pop-item compact" onClick={() => setAct({ kind: 'board', id: b.id, mode: 'rename' })}><Pencil size={14} /> Rename</button>
+                          <button className="pop-item compact danger" onClick={() => ask({ kind: 'board', ws: w.id, board: b.id, name: b.name })}><Trash2 size={14} /> Delete board</button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+                {act?.kind === 'new-board' && act.ws === w.id ? (
+                  <div className="map-row board-row adding">
+                    <span className="map-open"><NameField autoFocus value="" placeholder="Board name, e.g. the app or the site" label={`New board in ${w.name}`} onSave={(v) => p.onNewBoard(w.id, v)} onDone={() => setAct(null)} /></span>
+                  </div>
+                ) : (
+                  <button className="pop-item compact board-add" onClick={() => setAct({ kind: 'new-board', ws: w.id })}><Plus size={14} /> New board</button>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+      <div className="pop-section">
+        {act?.kind === 'new-ws' ? (
+          <NameField autoFocus value="" placeholder="Workspace name, e.g. the client" label="New workspace" onSave={p.onNewWorkspace} onDone={() => setAct(null)} />
+        ) : (
+          <button className="pop-item map-new" disabled={!!p.error} onClick={() => setAct({ kind: 'new-ws' })}>
+            <span className="pop-icon"><Plus size={16} /></span>
+            <span className="pop-text"><b>New workspace</b><small>One per client: its boards, its hourly rate and its payments</small></span>
+          </button>
+        )}
+      </div>
+    </>
+  );
+}
