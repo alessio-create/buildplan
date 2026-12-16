@@ -1,18 +1,22 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { ArrowRight, Check, Copy, CornerDownLeft, PenLine, RotateCcw, Square, X } from 'lucide-react';
+import { ArrowRight, Check, Copy, CornerDownLeft, PenLine, RotateCcw, Square, SquareKanban, X } from 'lucide-react';
 import { ChatIcon, ClaudeMark } from './claudeMark.tsx';
 import type { ChatTurn } from './studio.ts';
 import { blocksOf, spansOf, tookText } from './chatText.ts';
 
-/** The tabs at the top of the right panel. For now the chat is its only one: the card tab comes with the cards. */
-export function PanelTabs({ onClose }: { onClose: () => void }) {
+/** The tabs at the top of the right panel: Chat, and Card while a card is open. The close button closes the panel. */
+export function PanelTabs({ tab, card, onTab, onClose }: { tab: 'chat' | 'card'; card: boolean; onTab: (t: 'chat' | 'card') => void; onClose: () => void }) {
+  const t = (id: 'chat' | 'card', label: ReactNode) => (
+    <button role="tab" id={`tab-${id}`} aria-selected={tab === id} className={tab === id ? 'on' : ''} onClick={() => onTab(id)}>{label}</button>
+  );
   return (
     <div className="d-tabs">
       <div className="tabs" role="tablist" aria-label="Panel">
-        <button role="tab" aria-selected className="on"><ChatIcon size={13} /> Chat</button>
+        {t('chat', <><ChatIcon size={13} /> Chat</>)}
+        {card && t('card', <><SquareKanban size={13} /> Card</>)}
       </div>
       <span className="spacer" />
-      <button className="ghost icon" onClick={onClose} aria-label="Close the chat"><X size={16} /></button>
+      <button className="ghost icon" onClick={onClose} aria-label={card ? 'Close the card' : 'Close the chat'} aria-keyshortcuts="Escape"><X size={16} /></button>
     </div>
   );
 }
@@ -68,8 +72,8 @@ function CopyButton({ text, label = 'Copy' }: { text: string; label?: string }) 
   );
 }
 
-/** Claude's words as they read: paragraphs, short labels, lists, bold. */
-function Rich({ text }: { text: string }) {
+/** Claude's words as they read: paragraphs, short labels, lists, bold. A card's description reads the same way. */
+export function Rich({ text }: { text: string }) {
   const line = (l: string, key: number) => <span key={key}>{spansOf(l).map((s, i) => (i % 2 === 0 ? s : <b key={i}>{s}</b>))}</span>;
   return (
     <>

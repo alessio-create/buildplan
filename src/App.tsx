@@ -5,6 +5,7 @@ import BoardMenu, { ConfirmDelete, type Doomed } from './BoardMenu.tsx';
 import { api, pickOpen, readOpen, saveOpen, type Open } from './boards.ts';
 import { applyOp, type Board, type Op, type WorkspaceInfo } from './model.ts';
 import Kanban from './Kanban.tsx';
+import CardPanel from './CardPanel.tsx';
 import { AskPill, Chat, PanelTabs } from './Chat.tsx';
 import { AiConnected } from './claudeMark.tsx';
 import { CHAT_KEY, StudioError, capTurns, chat, claudeStatus, readTurns, storedTurns, type ChatTurn } from './studio.ts';
@@ -16,6 +17,8 @@ const STARTERS = [
   'What should I ask a client before quoting a custom build?',
 ];
 const uid = () => crypto.randomUUID().slice(0, 8);
+/** The open card, kept in the address (#card=<id>) so a reload opens it again. */
+const cardInHash = () => /^#card=([a-z0-9]{4,24})$/.exec(location.hash)?.[1] ?? null;
 
 /** The Buildplan mark: three columns of cards, the board seen from afar. */
 function Logo() {
@@ -33,7 +36,10 @@ function Logo() {
 export default function App() {
   // The start screen until a way in is picked or a board opens; then the board.
   const [started, setStarted] = useState(false);
-  const [side, setSide] = useState(false); // the right panel, on its Chat tab
+  // The right panel, on its Chat tab or on the open card's.
+  const [cardId, setCardId] = useState<string | null>(cardInHash);
+  const [side, setSide] = useState(() => !!cardId);
+  const [tab, setTab] = useState<'chat' | 'card'>(() => (cardId ? 'card' : 'chat'));
   const [toast, setToast] = useState('');
   const flash = useCallback((msg: string, ms = 3600) => {
     setToast(msg);
@@ -81,6 +87,8 @@ export default function App() {
     setDoomed(null);
     if (what.kind === 'card') return change({ kind: 'deleteCard', cardId: what.card });
     if (what.kind === 'column') return change({ kind: 'deleteColumn', columnId: what.column });
+    if (what.kind === 'checklist') return change({ kind: 'deleteChecklist', cardId: what.card, checklistId: what.checklist });
+    if (what.kind === 'comment') return change({ kind: 'deleteComment', cardId: what.card, commentId: what.comment });
     act(() => (what.kind === 'workspace' ? api.deleteWorkspace(what.ws) : api.deleteBoard(what.ws, what.board)));
   };
 
@@ -140,7 +148,29 @@ export default function App() {
   const [busy, setBusy] = useState<{ phase: string } | null>(null);
   const abort = useRef<AbortController | null>(null);
   const stop = () => abort.current?.abort();
-  const openChat = () => { setSide(true); setChatFocus(Date.now()); };
+  const openChat = () => { setSide(true); setTab('chat'); setChatFocus(Date.now()); };
+  const openCard = (id: string) => {
+    setCardId(id); setTab('card'); setSide(true);
+    // The board stays where it is; only a card the panel now covers is brought into view.
+    requestAnimationFrame(() => document.querySelector(`[data-card="${id}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' }));
+  };
+  /** Close the panel, and the card with it: the board keeps its place, the card gets the cursor back. */
+  const closePanel = () => {
+    const was = cardId;
+    if (was) requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-card="${was}"]`)?.focus({ preventScroll: true }));
+    setSide(false);
+    setCardId(null);
+    setTab('chat');
+  };
+  useEffect(() => {
+    const h = cardId ? `#card=${cardId}` : '';
+    if (location.hash !== h) history.replaceState(null, '', h || location.pathname + location.search);
+  }, [cardId]);
+  const card = board?.cards.find((c) => c.id === cardId);
+  // A card that is gone (deleted, or on another board) closes its tab.
+  useEffect(() => {
+    if (cardId && ((board && !card) || (list && !open))) { setCardId(null); if (tab === 'card') setSide(false); setTab('chat'); }
+  }, [board, list]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const patchTurn = (id: string, patch: Partial<Extract<ChatTurn, { role: 'claude' }>>) =>
     setTurns((ts) => ts.map((t) => (t.id === id && t.role === 'claude' ? { ...t, ...patch } : t)));
@@ -186,13 +216,13 @@ export default function App() {
     if (before?.role === 'you') sendChat(before.text, turnId);
   };
 
-  // Keys: / opens the chat, Escape closes it. Typing in a field is never a key for the app.
+  // Keys: / opens the chat, Escape closes the panel. Typing in a field, or a dialog's Escape, is never a key for the app.
   const keyRef = useRef<(e: KeyboardEvent) => void>(() => {});
   keyRef.current = (e: KeyboardEvent) => {
     if ((e.target as HTMLElement).closest('input, textarea, select, [contenteditable="true"]')) return;
-    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.ctrlKey || e.metaKey || e.altKey || doomed) return;
     if (e.key === '/') { e.preventDefault(); openChat(); }
-    else if (e.key === 'Escape') setSide(false);
+    else if (e.key === 'Escape' && side) closePanel();
   };
   useEffect(() => {
     const on = (e: KeyboardEvent) => keyRef.current(e);
@@ -237,7 +267,7 @@ export default function App() {
         <main className={`main${side ? ' has-detail' : ''}`}>
           <div className="canvas board">
             {started && board && openInfo && (
-              <Kanban board={board} title={openInfo.name} onOp={change} onAskDelete={setDoomed} />
+              <Kanban board={board} title={openInfo.name} open={side && tab === 'card' ? cardId : null} onOp={change} onAskDelete={setDoomed} onOpenCard={openCard} />
             )}
             {started && !open && list && (
               <div className="board-empty">
@@ -248,14 +278,17 @@ export default function App() {
             )}
           </div>
           {side && (
-            <aside className="detail on-claude" aria-label="Details">
-              <PanelTabs onClose={() => setSide(false)} />
-              <Chat turns={turns} text={chatText} onText={setChatText} busy={!!busy} phase={busy?.phase ?? null}
+            <aside className={`detail ${tab === 'card' ? 'on-card' : 'on-claude'}`} aria-label="Details">
+              <PanelTabs tab={tab} card={!!card} onTab={(t) => { setTab(t); if (t === 'chat') setChatFocus(Date.now()); }} onClose={closePanel} />
+              {tab === 'card' && card && board && (
+                <CardPanel key={card.id} board={board} card={card} onOp={change} onAskDelete={setDoomed} onOpenCard={openCard} />
+              )}
+              {tab === 'chat' && <Chat turns={turns} text={chatText} onText={setChatText} busy={!!busy} phase={busy?.phase ?? null}
                 placeholder="Ask about a build: phases, tasks, hours" intro="Talk through a build with Claude: the phases, the tasks, the hours, what to ask the client. Boards Claude can change come in a later version."
                 starters={STARTERS} claude={{ on: claudeOn, state: claude, toggle: setClaudeOn, recheck: recheckClaude }} hostedLink={hosted ? `${REPO_URL}#run-it` : null}
                 setupLink={`${REPO_URL}#run-it`} focusAt={chatFocus}
                 queue={queue} onQueue={(t) => setQueue((q) => [...q, { id: uid(), text: t }])} onUnqueue={(qid) => setQueue((q) => q.filter((m) => m.id !== qid))} onSendQueued={sendQueued}
-                onSend={(t) => { sendChat(t); }} onStop={stop} onRetry={retryTurn} onClear={() => setTurns(() => [])} />
+                onSend={(t) => { sendChat(t); }} onStop={stop} onRetry={retryTurn} onClear={() => setTurns(() => [])} />}
             </aside>
           )}
           {!side && <AskPill busy={busy ? `${busy.phase}…` : null} keyHint={!hosted} onOpen={openChat} onStop={stop} />}

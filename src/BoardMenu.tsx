@@ -49,7 +49,8 @@ export function NameField({ value, onSave, onDone, label, className = '', placeh
 
 /** What is about to be deleted, as the dialog says it. A column with cards is never deleted: the dialog says why (src/model.ts). */
 export type Doomed = { kind: 'workspace'; ws: string; name: string; boards: number } | { kind: 'board'; ws: string; board: string; name: string }
-  | { kind: 'card'; card: string; name: string } | { kind: 'column'; column: string; name: string; cards: number };
+  | { kind: 'card'; card: string; name: string } | { kind: 'column'; column: string; name: string; cards: number }
+  | { kind: 'checklist'; card: string; checklist: string; name: string; items: number } | { kind: 'comment'; card: string; comment: string; name: string };
 
 /** Delete, asked in a dialog of the browser's own: Tab stays inside, Escape or Cancel keeps it. */
 export function ConfirmDelete({ what, onDelete, onClose }: { what: Doomed; onDelete: () => void; onClose: () => void }) {
@@ -66,12 +67,14 @@ export function ConfirmDelete({ what, onDelete, onClose }: { what: Doomed; onDel
     );
   }
   const tail = what.kind === 'board' ? 'and every card on it'
-    : what.kind === 'workspace' && what.boards ? `and its ${what.boards === 1 ? 'board' : `${what.boards} boards`}, with every card on them,` : '';
+    : what.kind === 'workspace' && what.boards ? `and its ${what.boards === 1 ? 'board' : `${what.boards} boards`}, with every card on them,`
+      : what.kind === 'checklist' ? `and its ${what.items === 1 ? 'item' : `${what.items} items`}` : '';
+  const where = what.kind === 'workspace' || what.kind === 'board' ? 'from this computer' : what.kind === 'card' ? 'from this board' : 'from this card';
   return (
     <dialog ref={asModal} className="modal-back" aria-label={`Delete ${what.name}?`} onClose={onClose} onClick={onClose}>
       <form method="dialog" className="modal confirm" onClick={(e) => e.stopPropagation()} onSubmit={(e) => { e.preventDefault(); onDelete(); }}>
         <h2><TriangleAlert size={18} /> Delete {what.kind}?</h2>
-        <p><b className="confirm-name">{what.name}</b> {tail} will be deleted {what.kind === 'card' ? 'from this board' : 'from this computer'}. This cannot be undone.</p>
+        <p><b className="confirm-name">{what.name}</b> {tail} will be deleted {where}. This cannot be undone.</p>
         <div className="row">
           <span className="spacer" />
           <button type="button" className="ghost" autoFocus onClick={onClose}>Cancel</button>
