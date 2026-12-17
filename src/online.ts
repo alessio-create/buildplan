@@ -88,7 +88,7 @@ const SAY = {
   en: {
     startMoved: (a: string, b: string) => `Start moved from ${a} to ${b}`, endMoved: (a: string, b: string) => `Delivery moved from ${a} to ${b}`,
     endSet: (b: string) => `Delivery set to ${b}`, toSet: 'Delivery date to be set',
-    added: (t: string) => `Added ${t}`, removed: (t: string) => `Removed ${t}`,
+    added: (t: string) => `Added ${t}`, removed: (n: number) => (n === 1 ? '1 activity removed' : `${n} activities removed`),
     span: (a: string, b: string) => (a === b ? a : `${a} to ${b}`), dates: (t: string, now: string, was: string) => `${t}: ${now}, was ${was}`,
     days: (t: string, now: number, was: number) => `${t}: ${now === 1 ? '1 working day' : `${now} working days`}, was ${was}`,
     more: (n: number) => `And ${n === 1 ? '1 more change' : `${n} more changes`}`, details: 'Other details updated',
@@ -96,7 +96,7 @@ const SAY = {
   it: {
     startMoved: (a: string, b: string) => elide(`Inizio spostato dal ${a} al ${b}`), endMoved: (a: string, b: string) => elide(`Consegna spostata dal ${a} al ${b}`),
     endSet: (b: string) => elide(`Consegna fissata al ${b}`), toSet: 'Data di consegna da definire',
-    added: (t: string) => `Aggiunto: ${t}`, removed: (t: string) => `Tolto: ${t}`,
+    added: (t: string) => `Aggiunto: ${t}`, removed: (n: number) => (n === 1 ? '1 attività tolta' : `${n} attività tolte`),
     span: (a: string, b: string) => elide(a === b ? `il ${a}` : `dal ${a} al ${b}`), dates: (t: string, now: string, was: string) => `${t}: ${now}, prima ${was}`,
     days: (t: string, now: number, was: number) => `${t}: ${now === 1 ? '1 giorno lavorativo' : `${now} giorni lavorativi`}, prima ${was}`,
     more: (n: number) => (n === 1 ? 'E un\'altra modifica' : `E altre ${n} modifiche`), details: 'Altri dettagli aggiornati',
@@ -125,7 +125,7 @@ function parts(s: Share): { start?: string; end?: string; items: Map<string, Ite
 
 /**
  * What changed from `was` to `now`, the same share later, in plain sentences in `now`'s language: the start and the
- * delivery, activities added and removed, an activity's dates or days, a card's column (Board), the price (Proposal),
+ * delivery, activities added and how many removed (never their titles), an activity's dates or days, a card's column (Board), the price (Proposal),
  * the counts (Dashboard). At most a dozen, then "and N more"; never empty when the two differ.
  */
 export function diffShare(was: Share, now: Share): string[] {
@@ -137,7 +137,9 @@ export function diffShare(was: Share, now: Share): string[] {
   else if (!a.end && b.end && a.start) out.push(T.endSet(d(b.end)));
   else if (a.end && !b.end) out.push(T.toSet);
   for (const t of b.items.keys()) if (!a.items.has(t)) out.push(T.added(t));
-  for (const t of a.items.keys()) if (!b.items.has(t)) out.push(T.removed(t));
+  // Removed: only how many. A title the client no longer sees must not stay online in "What changed".
+  const removed = [...a.items.keys()].filter((t) => !b.items.has(t)).length;
+  if (removed) out.push(T.removed(removed));
   for (const [t, x] of b.items) {
     const y = a.items.get(t);
     if (!y) continue;
@@ -152,7 +154,8 @@ export function diffShare(was: Share, now: Share): string[] {
       if (!x.has(t)) out.push(`Added ${t} to ${col}`);
       else if (x.get(t) !== col) out.push(`${t} moved from ${x.get(t)} to ${col}`);
     }
-    for (const t of x.keys()) if (!y.has(t)) out.push(`Removed ${t}`);
+    const removed = [...x.keys()].filter((t) => !y.has(t)).length;
+    if (removed) out.push(removed === 1 ? '1 card removed' : `${removed} cards removed`);
   }
   if (was.kind === 'dashboard' && now.kind === 'dashboard') {
     if (was.cards !== now.cards) out.push(`Cards: ${now.cards}, was ${was.cards}`);

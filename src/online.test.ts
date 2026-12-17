@@ -90,20 +90,25 @@ test('what changed in a plan: the delivery, an activity\'s dates, added and remo
   assert.deepEqual(en, [
     'Delivery moved from 19 Jan to 21 Jan',
     'Added Login con Google',
-    'Removed Testi del cliente',
+    '1 activity removed',
     'Calendario: 14 Jan to 21 Jan, was 14 Jan to 19 Jan',
   ]);
   const it = diffShare(share('plan', ws, b, 'it'), share('plan', later, later.boards[0], 'it'));
   assert.deepEqual(it, [
     'Consegna spostata dal 19 gen al 21 gen',
     'Aggiunto: Login con Google',
-    'Tolto: Testi del cliente',
+    '1 attività tolta',
     'Calendario: dal 14 gen al 21 gen, prima dal 14 gen al 19 gen',
   ]);
   const moved = after(ws, (x) => applyOp(x, { kind: 'start', start: '2027-01-18' }));
   assert.equal(diffShare(share('plan', ws, b), share('plan', moved, moved.boards[0]))[0], 'Start moved from 11 Jan to 18 Jan');
   assert.equal(diffShare(share('plan', ws, b, 'it'), share('plan', moved, moved.boards[0], 'it'))[0], 'Inizio spostato dall\'11 gen al 18 gen');
   assert.deepEqual(diffShare(share('plan', ws, b), share('plan', ws, b)), [], 'nothing changed: nothing said');
+  // A removed activity is counted, never named: its title must not stay online in "What changed".
+  const fewer = after(ws, (x) => { applyOp(x, { kind: 'deleteCard', cardId: 'card0003' }); applyOp(x, { kind: 'deleteCard', cardId: 'card0002' }); });
+  const gone = [...diffShare(share('plan', ws, b), share('plan', fewer, fewer.boards[0])), ...diffShare(share('plan', ws, b, 'it'), share('plan', fewer, fewer.boards[0], 'it'))];
+  assert.ok(gone.includes('2 activities removed') && gone.includes('2 attività tolte'), gone.join(' / '));
+  assert.ok(!gone.some((t) => /Testi|Calendario/.test(t)), gone.join(' / '));
 });
 
 test('what changed in a proposal (Italian): the price', () => {
@@ -128,7 +133,7 @@ test('what changed on a board: a card moved column, added, removed', () => {
     applyOp(x, { kind: 'deleteCard', cardId: 'card0003' });
   });
   const [from, to, first] = [b.columns[1].name, b.columns[2].name, b.columns[0].name];
-  assert.deepEqual(diffShare(share('board', ws, b), share('board', later, later.boards[0])), [`SECRETCARD Login moved from ${from} to ${to}`, `Added Pagamenti to ${first}`, 'Removed Testi del cliente']);
+  assert.deepEqual(diffShare(share('board', ws, b), share('board', later, later.boards[0])), [`SECRETCARD Login moved from ${from} to ${to}`, `Added Pagamenti to ${first}`, '1 card removed']);
 });
 
 test('what changed on a Dashboard: the cards and the steps done; anything else, said in one line', () => {
