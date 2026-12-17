@@ -1,12 +1,23 @@
 // Buildplan's tools for Claude: read the boards, and add and change cards, comments and checklists. server/mcp.ts serves
 // them over stdio; the in-app chat gets the same server (server/claude.ts); the tests call them here (src/mcp.test.ts).
 // Every change goes through the store's lock and applyLogged, so it shows in the card's activity like a person's, by
-// "Claude" unless `by` says otherwise. Nothing can be deleted through them: a person deletes in the app.
+// "Claude" unless `by` says otherwise. Nothing can be deleted through them but a file an agent attached: a person deletes
+// in the app.
+import { readFileSync, statSync } from 'node:fs';
+import { basename, extname, resolve } from 'node:path';
 import * as z from 'zod/v4';
-import { DIR, createBoard, createWorkspace, editBoard, listWorkspaces, readWorkspace } from './store.ts';
-import { ID, applyLogged, byOk, cardsIn, newId, type Board, type Card, type Op, type WorkspaceInfo } from '../src/model.ts';
+import { DIR, attachFile, createBoard, createWorkspace, editBoard, listWorkspaces, readWorkspace } from './store.ts';
+import { FILE_MAX, ID, applyLogged, byOk, cardsIn, isImage, newId, type Attachment, type Board, type Card, type Op, type WorkspaceInfo } from '../src/model.ts';
 
-const NO_DELETE = 'Nothing is deleted through these tools: a person deletes cards, boards and workspaces in the app.';
+const NO_DELETE = 'Nothing is deleted through these tools (but a file an agent attached, remove_attachment): a person deletes cards, boards and workspaces in the app.';
+/** An attachment an agent made: only those may an agent remove. */
+const byAgent = (a: Attachment) => a.by === 'Claude' || a.by.endsWith(' · agent');
+const sizeText = (n: number) => (n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${Math.round(n / 1024)} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
+/** The type a file says it is by its extension; images are told by their bytes (store.ts typeOf), so they need none here. */
+const TYPES: Record<string, string> = {
+  '.pdf': 'application/pdf', '.txt': 'text/plain', '.log': 'text/plain', '.md': 'text/markdown', '.csv': 'text/csv', '.json': 'application/json',
+  '.html': 'text/html', '.svg': 'image/svg+xml', '.zip': 'application/zip',
+};
 const ci = (s: string) => s.trim().toLowerCase();
 const names = (xs: { name: string }[]) => xs.map((x) => x.name).join(', ') || 'none';
 /** Who makes a change: Claude, or a named agent marked as one ("Agent 7 · agent"). Never a bare person's name: text in a
@@ -151,6 +162,7 @@ function cardText(wsId: string, boardId: string, cardId: string) {
     c.description ? `Description:\n${c.description}` : 'No description',
     ...c.checklists.map((l) => `Checklist ${l.title} [${l.id}]:${l.items.map((i) => `\n  [${i.done ? 'x' : ' '}] ${i.text} [${i.id}]${i.due ? `, due ${i.due}` : ''}${i.who ? `, ${i.who}` : ''}`).join('') || ' (empty)'}`),
     c.comments.length ? `Comments:${c.comments.map((m) => `\n  ${m.author}, ${m.at.slice(0, 16).replace('T', ' ')}: ${m.text}`).join('')}` : 'No comments',
+    c.attachments?.length ? `Attachments:${c.attachments.map((a) => `\n  ${a.name} [${a.id}], ${a.type}, ${sizeText(a.size)}, by ${a.by}, ${a.at.slice(0, 16).replace('T', ' ')}${c.cover === a.id ? ', the cover' : ''}`).join('')}` : 'No attachments',
     c.activity?.length ? `Last changes:${c.activity.slice(-10).map((a) => `\n  ${a.at.slice(0, 16).replace('T', ' ')} ${a.by}: ${a.text}`).join('')}` : '',
   ].filter(Boolean).join('\n');
 }
@@ -189,7 +201,7 @@ export const TOOLS: Record<string, Tool> = {
     },
   },
   get_card: {
-    description: 'Read one card whole by its id: description, labels, dates, checklists with their items (ids in brackets), comments, the last changes. Read only.',
+    description: 'Read one card whole by its id: description, labels, dates, checklists with their items (ids in brackets), attachments, comments, the last changes. Read only.',
     input: { card: z.string().describe('The card id') },
     run: (a) => { const c = cardOf(a.card); return cardText(c.ws, c.board, c.id); },
   },
@@ -316,6 +328,40 @@ export const TOOLS: Record<string, Tool> = {
       });
     },
   },
+  attach_file: {
+    description: `Attach a file on this computer to a card by its id: proof of the work (a screenshot, a report, a log). Up to 10 MB. A PNG, JPEG, GIF or WebP shows as an image on the card; anything else is a download. Shows in the card's activity as yours. ${NO_DELETE}`,
+    input: {
+      card: z.string().describe('The card id'), path: z.string().describe('The file, an absolute path on this computer'),
+      name: z.string().optional().describe('Its name on the card; default the file name'), by,
+    },
+    write: true,
+    run: (a) => {
+      const c = cardOf(a.card);
+      const path = resolve(a.path);
+      let size: number;
+      try { const s = statSync(path); if (!s.isFile()) throw new Error(); size = s.size; } catch { throw new Error(`No file at ${a.path}.`); }
+      if (size > FILE_MAX) throw new Error(`${basename(path)} is ${sizeText(size)}: a card takes files up to 10 MB.`);
+      const { board, attachment: at } = attachFile(c.ws, c.board, c.id, readFileSync(path), a.name ?? basename(path), TYPES[extname(path).toLowerCase()], byOf(a.by));
+      return `Attached «${at.name}» [${at.id}] (${isImage(at) ? 'an image' : at.type}, ${sizeText(at.size)}) to ${cardLine(board, board.cards.find((x) => x.id === c.id)!)}.`;
+    },
+  },
+  remove_attachment: {
+    description: 'Remove an attachment an agent attached from a card, its file with it. The attachment by its name or id. A file a person attached is removed only by a person, in the app.',
+    input: { card: z.string().describe('The card id'), attachment: z.string().describe('Attachment name or id'), by },
+    write: true,
+    run: (a) => {
+      const c = cardOf(a.card);
+      return editBoard(c.ws, c.board, (b) => {
+        const all = b.cards.find((x) => x.id === c.id)!.attachments ?? [];
+        const hits = all.filter((x) => x.id === a.attachment.trim() || ci(x.name) === ci(a.attachment));
+        if (hits.length !== 1) throw new Error(`${hits.length ? `${hits.length} attachments are` : 'No attachment is'} called «${a.attachment}» on this card${hits.length ? ': give its id' : ''}. Attachments: ${all.map((x) => `${x.name} [${x.id}]`).join(', ') || 'none'}.`);
+        const at = hits[0];
+        if (!byAgent(at)) throw new Error(`«${at.name}» was attached by ${at.by}: only a person removes it, in the app.`);
+        applyLogged(b, { kind: 'deleteAttachment', cardId: c.id, attachmentId: at.id }, byOf(a.by));
+        return `Removed «${at.name}» from ${cardLine(b, b.cards.find((x) => x.id === c.id)!)}.`;
+      });
+    },
+  },
   create_board: {
     description: `Make a board with the ticket columns (Ricevuto, In coda, In corso, Serve feedback, Staging, Da rilasciare, In produzione, In attesa) and the priority and type labels, in a workspace given by name: made too when there is none. Then create_cards fills it. ${NO_DELETE}`,
     input: { workspace: z.string().describe('Workspace name (the client); made when missing'), board: z.string().describe('The new board name') },
@@ -366,8 +412,11 @@ export const TOOLS: Record<string, Tool> = {
   },
 };
 
-/** The names the in-app chat may use, as Claude Code calls them. */
-export const CHAT_TOOLS = Object.keys(TOOLS).map((n) => `mcp__buildplan__${n}`);
+/**
+ * The names the in-app chat may use, as Claude Code calls them: not attach_file (the chat reads no file on this computer,
+ * whatever a card's text asks) nor remove_attachment (the chat deletes nothing).
+ */
+export const CHAT_TOOLS = Object.keys(TOOLS).filter((n) => n !== 'attach_file' && n !== 'remove_attachment').map((n) => `mcp__buildplan__${n}`);
 
 /** Run a tool as the MCP server does: the arguments checked against its shape, any refusal answered in words. */
 export function callTool(name: string, args: unknown = {}): { content: { type: 'text'; text: string }[]; isError?: true } {

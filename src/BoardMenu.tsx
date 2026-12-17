@@ -51,7 +51,7 @@ export function NameField({ value, onSave, onDone, label, className = '', placeh
 export type Doomed = { kind: 'workspace'; ws: string; name: string; boards: number } | { kind: 'board'; ws: string; board: string; name: string }
   | { kind: 'card'; card: string; name: string } | { kind: 'column'; column: string; name: string; cards: number }
   | { kind: 'checklist'; card: string; checklist: string; name: string; items: number } | { kind: 'comment'; card: string; comment: string; name: string }
-  | { kind: 'view'; view: string; name: string };
+  | { kind: 'view'; view: string; name: string } | { kind: 'attachment'; card: string; attachment: string; name: string };
 
 /** Delete, asked in a dialog of the browser's own: Tab stays inside, Escape or Cancel keeps it. */
 export function ConfirmDelete({ what, onDelete, onClose }: { what: Doomed; onDelete: () => void; onClose: () => void }) {

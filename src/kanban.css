@@ -70,6 +70,12 @@
 .kanban .kb-counts span { display: inline-flex; align-items: center; gap: 5px; }
 .kanban .kb-counts .all { color: var(--ok); }
 .kanban .kb-counts .late { color: var(--danger); } /* an unticked item past its due date (src/model.ts isLate) */
+/* The cover: the card's image across its top, cut to a fixed height. */
+.kanban .kb-card .kb-cover {
+  display: block; width: calc(100% + 25px); height: 132px; margin: -12px -12px 0 -13px; object-fit: cover;
+  border-radius: 11px 11px 0 0; background: var(--raise);
+}
+.kanban .kb-card.has-cover .kb-more { background: var(--mask); }
 
 /* Where a dragged card lands: a line between two cards, drawn outside them so nothing shifts under the pointer. */
 .kanban .kb-card.drop-before::before, .kanban .kb-card.drop-after::after {

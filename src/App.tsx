@@ -3,7 +3,7 @@ import { ChevronDown, Columns3, Eye, Link2, WandSparkles } from 'lucide-react';
 import { Popover } from './Bar.tsx';
 import BoardMenu, { ConfirmDelete, type Doomed } from './BoardMenu.tsx';
 import { api, pickOpen, readOpen, saveOpen, type Open } from './boards.ts';
-import { applyOp, type Board, type Op, type WorkspaceInfo } from './model.ts';
+import { FILE_MAX, applyOp, type Board, type Op, type WorkspaceInfo } from './model.ts';
 import Kanban from './Kanban.tsx';
 import Dashboard, { ViewTabs } from './Dashboard.tsx';
 import CardWindow from './CardWindow.tsx';
@@ -104,6 +104,10 @@ export default function App() {
     if (what.kind === 'checklist') return change({ kind: 'deleteChecklist', cardId: what.card, checklistId: what.checklist });
     if (what.kind === 'comment') return change({ kind: 'deleteComment', cardId: what.card, commentId: what.comment });
     if (what.kind === 'view') return change({ kind: 'deleteView', viewId: what.view });
+    if (what.kind === 'attachment') {
+      requestAnimationFrame(() => document.querySelector<HTMLElement>('.cw-attach')?.focus()); // its row is gone: the cursor goes to Attach
+      return change({ kind: 'deleteAttachment', cardId: what.card, attachmentId: what.attachment });
+    }
     act(() => (what.kind === 'workspace' ? api.deleteWorkspace(what.ws) : api.deleteBoard(what.ws, what.board)));
   };
 
@@ -132,6 +136,21 @@ export default function App() {
       flash((e as Error).message);
       if (here()) api.get(at.ws).then((w) => { if (here()) setBoard(w.boards.find((x) => x.id === at.board) ?? null); }, () => {});
     });
+  };
+  /** Attach files to a card of the open board, one after the other: the server keeps the bytes and answers the board. */
+  const upload = async (cardId: string, files: File[]) => {
+    const at = openNow.current;
+    if (!at) return;
+    const here = () => openNow.current?.ws === at.ws && openNow.current?.board === at.board;
+    for (const f of files) {
+      if (f.size > FILE_MAX) { flash(`${f.name} is ${(f.size / 1024 / 1024).toFixed(1)} MB: a card takes files up to 10 MB.`); continue; }
+      sent.current++;
+      changes.current++;
+      try {
+        const saved = await api.upload(at.ws, at.board, cardId, f);
+        if (--sent.current === 0 && here()) setBoard(saved);
+      } catch (e) { sent.current--; flash((e as Error).message); }
+    }
   };
   // Changes saved by another process (Claude through the MCP server, a script) show within about 2 s: every second the
   // files' fingerprint is read, and when it moved the list and the open board are read again. Never while a change of
@@ -314,7 +333,7 @@ export default function App() {
           <div className="canvas board">
             {started && board && openInfo && view?.type === 'dashboard' && <Dashboard board={board} rate={rate} view={view} title={openInfo.name} onOp={change} />}
             {started && board && openInfo && view?.type !== 'dashboard' && (
-              <Kanban board={board} title={openInfo.name} open={card ? cardId : null} onOp={change} onAskDelete={setDoomed} onOpenCard={openCard} />
+              <Kanban ws={open!.ws} board={board} title={openInfo.name} open={card ? cardId : null} onOp={change} onAskDelete={setDoomed} onOpenCard={openCard} />
             )}
             {started && !open && list && (
               <div className="board-empty">
@@ -353,7 +372,7 @@ export default function App() {
           </div>
         )}
         {card && board && (
-          <CardWindow key={card.id} board={board} card={card} commentAt={commentAt} onOp={change} onAskDelete={setDoomed} onOpenCard={(id) => openCard(id)} onClose={closeCard} />
+          <CardWindow key={card.id} ws={open!.ws} board={board} card={card} onUpload={(files) => upload(card.id, files)} onFlash={flash} commentAt={commentAt} onOp={change} onAskDelete={setDoomed} onOpenCard={(id) => openCard(id)} onClose={closeCard} />
         )}
         {doomed && <ConfirmDelete what={doomed} onDelete={() => deleteNow(doomed)} onClose={() => setDoomed(null)} />}
         {toast && <div className="toast" role="status">{toast}</div>}

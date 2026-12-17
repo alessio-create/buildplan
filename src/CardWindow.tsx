@@ -6,12 +6,15 @@
 // Every change is an Op (src/model.ts): App applies it at once and sends it to the server, whose answer wins and carries
 // the activity line the server wrote for it.
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type PointerEvent } from 'react';
-import { ArrowDown, ArrowUp, CalendarDays, Check, Ellipsis, GripVertical, ListChecks, Plus, SquareArrowOutUpRight, Trash2, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, CalendarDays, Check, Ellipsis, GripVertical, ListChecks, Paperclip, Plus, SquareArrowOutUpRight, Trash2, X } from 'lucide-react';
 import { asModal } from './Bar.tsx';
 import { NameField, type Doomed } from './BoardMenu.tsx';
 import { Rich } from './Chat.tsx';
-import { readMe, saveMe } from './boards.ts';
-import { cardsIn, isLate, newId, today, toggledLabels, waitsFor, type Activity as ActivityLine, type Board, type Card, type Checklist, type Comment, type Label, type Op } from './model.ts';
+import { fileUrl, readMe, saveMe } from './boards.ts';
+import {
+  cardsIn, isImage, isLate, newId, today, toggledLabels, waitsFor,
+  type Activity as ActivityLine, type Attachment, type Board, type Card, type Checklist, type Comment, type Label, type Op,
+} from './model.ts';
 import './card.css';
 
 const GROUPS: [Label['group'], string][] = [['priority', 'Priority'], ['type', 'Type'], ['other', 'Other']];
@@ -341,6 +344,86 @@ function Checklists({ board, card, onOp, onAskDelete }: { board: Board; card: Ca
   );
 }
 
+/** An image attachment, fetched with the app's header (boards.ts fileUrl); an empty block of the same size until it is there. */
+export function FileImg({ ws, board, card, a, className }: { ws: string; board: string; card: string; a: Attachment; className: string }) {
+  const [src, setSrc] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    fileUrl(ws, board, card, a).then((u) => { if (live) setSrc(u); }, () => {});
+    return () => { live = false; };
+  }, [ws, board, card, a.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  return src ? <img className={className} src={src} alt="" draggable={false} /> : <span className={className} aria-hidden="true" />;
+}
+
+/** "820 B", "14 KB", "2.4 MB". */
+const sizeText = (n: number) => (n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${Math.round(n / 1024)} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
+
+/**
+ * The card's files: a thumbnail for an image, name, size, when and who; open or download, rename, make it the cover,
+ * remove. "Attach" picks files; dropping files on the window or pasting an image does the same (CardWindow).
+ */
+function Attachments({ ws, board, card, pending, onPick, onOp, onAskDelete, onFlash }: {
+  ws: string; board: Board; card: Card; pending: string[]; onPick: (files: File[]) => void; onOp: (op: Op) => void;
+  onAskDelete: (what: Doomed) => void; onFlash: (msg: string) => void;
+}) {
+  const picker = useRef<HTMLInputElement>(null);
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const list = card.attachments ?? [];
+  /** An image opens in a new tab; anything else downloads (fileUrl typed it so it never runs here). */
+  const open = async (a: Attachment, download = !isImage(a)) => {
+    try {
+      const u = await fileUrl(ws, board.id, card.id, a);
+      const link = document.createElement('a');
+      link.href = u;
+      if (download) link.download = a.name; else { link.target = '_blank'; link.rel = 'noopener'; }
+      link.click();
+    } catch (e) { onFlash((e as Error).message); }
+  };
+  return (
+    <section className="cw-files" aria-label="Attachments">
+      <h3>Attachments{list.length > 0 && <span className="cd-num">{list.length}</span>}
+        <button type="button" className="ghost small cw-attach" onClick={() => picker.current?.click()}><Paperclip size={13} /> Attach</button>
+      </h3>
+      <input ref={picker} type="file" multiple hidden onChange={(e) => { onPick([...(e.target.files ?? [])]); e.target.value = ''; }} />
+      {pending.length > 0 && <p className="cw-uploading" role="status">Attaching {pending.join(', ')}…</p>}
+      {list.length > 0 ? (
+        <ul className="cw-att-list">
+          {list.map((a) => {
+            const ext = a.name.includes('.') ? a.name.split('.').pop()!.slice(0, 4) : 'file';
+            return (
+              <li key={a.id} className="cw-att" data-attachment={a.id}>
+                <button type="button" className="cw-att-thumb" tabIndex={-1} aria-hidden="true" onClick={() => open(a)}>
+                  {isImage(a) ? <FileImg ws={ws} board={board.id} card={card.id} a={a} className="cw-att-img" /> : <span className="cw-att-ext">{ext}</span>}
+                </button>
+                <div className="cw-att-body">
+                  {renaming === a.id
+                    ? <Field className="cw-att-field" value={a.name} label={`New name for ${a.name}`} maxLength={120} autoFocus
+                      onSave={(n) => { if (n.trim()) onOp({ kind: 'attachment', cardId: card.id, attachmentId: a.id, name: n }); }}
+                      onBlur={() => { setRenaming(null); focusLater(`[data-attachment="${a.id}"] .cw-att-rename`); }} />
+                    : <button type="button" className="cw-att-name" title={isImage(a) ? `Open ${a.name} in a new tab` : `Download ${a.name}`} onClick={() => open(a)}>{a.name}</button>}
+                  <span className="cw-att-meta">
+                    {sizeText(a.size)} · <When at={a.at} /> · {a.by}
+                    {card.cover === a.id && <span className="cw-att-cover">Cover</span>}
+                  </span>
+                  <div className="cw-att-actions">
+                    <button type="button" className="ghost small" aria-label={`Download ${a.name}`} onClick={() => open(a, true)}>Download</button>
+                    <button type="button" className="ghost small cw-att-rename" aria-label={`Rename ${a.name}`} onClick={() => setRenaming(a.id)}>Rename</button>
+                    {isImage(a) && (card.cover === a.id
+                      ? <button type="button" className="ghost small" onClick={() => onOp({ kind: 'card', cardId: card.id, cover: null })}>Remove cover</button>
+                      : <button type="button" className="ghost small" aria-label={`Make ${a.name} the cover`} onClick={() => onOp({ kind: 'card', cardId: card.id, cover: a.id })}>Make cover</button>)}
+                    <button type="button" className="ghost small" aria-label={`Remove ${a.name}`}
+                      onClick={() => onAskDelete({ kind: 'attachment', card: card.id, attachment: a.id, name: a.name })}>Remove</button>
+                  </div>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      ) : !pending.length && <p className="cw-none">Attach a file, drop one on this card, or paste an image.</p>}
+    </section>
+  );
+}
+
 /** The card's labels as coloured tags, priority first, and "+" for the picker: Priority (one of), Type, Other. */
 function Tags({ board, card, onOp }: { board: Board; card: Card; onOp: (op: Op) => void }) {
   const pop = useRef<HTMLDivElement>(null);
@@ -512,10 +595,20 @@ function Activity({ card, focusAt, onOp, onAskDelete }: { card: Card; focusAt: n
   );
 }
 
-export default function CardWindow({ board, card, commentAt, onOp, onAskDelete, onOpenCard, onClose }: {
-  board: Board; card: Card; commentAt: number; onOp: (op: Op) => void; onAskDelete: (what: Doomed) => void; onOpenCard: (id: string) => void; onClose: () => void;
+export default function CardWindow({ ws, board, card, commentAt, onOp, onUpload, onFlash, onAskDelete, onOpenCard, onClose }: {
+  ws: string; board: Board; card: Card; commentAt: number; onOp: (op: Op) => void; onUpload: (files: File[]) => Promise<void>; onFlash: (msg: string) => void;
+  onAskDelete: (what: Doomed) => void; onOpenCard: (id: string) => void; onClose: () => void;
 }) {
   const [editDesc, setEditDesc] = useState(false);
+  // Files on their way to the server, by name; and a file dragged over the window.
+  const [pending, setPending] = useState<string[]>([]);
+  const [dropping, setDropping] = useState(false);
+  const attach = (files: File[]) => {
+    if (!files.length) return;
+    setPending((p) => [...p, ...files.map((f) => f.name)]);
+    onUpload(files).finally(() => setPending((p) => p.slice(files.length)));
+  };
+  const hasFiles = (e: DragEvent<HTMLElement>) => e.dataTransfer.types.includes('Files');
   const win = useRef<HTMLDivElement>(null);
   const downOnBack = useRef(false); // a click closes the card only when it started and ended beside the window (a text selection dragged out does not)
   const set = (fields: Omit<Extract<Op, { kind: 'card' }>, 'kind' | 'cardId'>) => onOp({ kind: 'card', cardId: card.id, ...fields });
@@ -529,8 +622,23 @@ export default function CardWindow({ board, card, commentAt, onOp, onAskDelete, 
     <dialog ref={asModal} className="modal-back cw-back" aria-label={card.title}
       onCancel={(e) => { e.preventDefault(); onClose(); }}
       onPointerDown={(e: PointerEvent) => { downOnBack.current = e.target === e.currentTarget; }}
-      onClick={(e) => { if (downOnBack.current && e.target === e.currentTarget) onClose(); }}>
-      <div ref={win} className="cw" tabIndex={-1}>
+      onClick={(e) => { if (downOnBack.current && e.target === e.currentTarget) onClose(); }}
+      // A file let go beside the card would make the browser open it and leave the app: here it does nothing.
+      onDragOver={(e) => { if (hasFiles(e)) e.preventDefault(); }}
+      onDrop={(e) => { if (hasFiles(e)) e.preventDefault(); }}
+      onPaste={(e) => {
+        // An image copied (a screenshot) is attached; text pasted into a field stays text.
+        const files = [...e.clipboardData.files];
+        const inField = (e.target as HTMLElement).closest('input, textarea') && e.clipboardData.types.includes('text/plain');
+        if (!files.length || inField) return;
+        e.preventDefault();
+        const stamp = new Date().toLocaleString('sv').replace(/:/g, '.');
+        attach(files.map((f) => (f.name && f.name !== 'image.png' ? f : new File([f], `Pasted ${stamp}.${f.type.split('/')[1] || 'png'}`, { type: f.type }))));
+      }}>
+      <div ref={win} className={`cw${dropping ? ' dropping' : ''}`} tabIndex={-1}
+        onDragOver={(e) => { if (!hasFiles(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; setDropping(true); }}
+        onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setDropping(false); }}
+        onDrop={(e) => { if (!hasFiles(e)) return; e.preventDefault(); setDropping(false); attach([...e.dataTransfer.files]); }}>
         <header className="cw-head">
           <span className="cw-where"><i style={{ background: column?.color }} aria-hidden="true" />{column?.name}</span>
           <span className="spacer" />
@@ -548,6 +656,8 @@ export default function CardWindow({ board, card, commentAt, onOp, onAskDelete, 
                 : <Field className="cd-desc" value={card.description} label="Description" rows={4} newlines autoFocus={editDesc} maxLength={20_000}
                   placeholder="What it is, what done means. Markdown is kept as text." onSave={(d) => set({ description: d })} onBlur={() => setEditDesc(false)} />}
             </section>
+
+            <Attachments ws={ws} board={board} card={card} pending={pending} onPick={attach} onOp={onOp} onAskDelete={onAskDelete} onFlash={onFlash} />
 
             <Checklists board={board} card={card} onOp={onOp} onAskDelete={onAskDelete} />
 
