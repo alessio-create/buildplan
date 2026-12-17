@@ -5,7 +5,7 @@
 // here they are only drawn, in plain SVG and CSS. The filter row above the tiles scopes every tile; it is saved in the view.
 // Every change is an Op ({ kind: 'view' }), applied at once by App and saved by the server.
 import { useState, type ReactNode } from 'react';
-import { ChartBar, ChartGantt, ChartPie, Check, ChevronDown, ChevronUp, Ellipsis, FileText, ListChecks, Pencil, Plus, Sigma, Trash2, X } from 'lucide-react';
+import { CalendarClock, ChartBar, ChartGantt, ChartPie, Check, ChevronDown, ChevronUp, Columns3, Ellipsis, FileText, ListChecks, Pencil, Plus, Sigma, Tag, Trash2, Users, X, type LucideIcon } from 'lucide-react';
 import { Popover } from './Bar.tsx';
 import { NameField, type Doomed } from './BoardMenu.tsx';
 import { BYS, KINDS, MEASURES, autoTitle, euro, measured, people, shares, tileData, type TileData } from './dashboard.ts';
@@ -158,9 +158,12 @@ export default function Dashboard({ board, rate, view, title, onOp }: { board: B
 }
 
 /** One filter: a menu of checkboxes; its button says how many are on. The Kanban's search uses it too. */
+/** Each filter's icon, so Labels, People, Due and Columns read at a glance. */
+const FILTER_ICON: Record<string, LucideIcon> = { Labels: Tag, People: Users, Due: CalendarClock, Columns: Columns3 };
+
 export function FilterPick({ name, options, on, onToggle }: { name: string; options: { id: string; name: string; color?: string }[]; on: string[]; onToggle: (id: string) => void }) {
   return (
-    <Popover className={`db-filter${on.length ? ' set' : ''}`} label={<>{name}{on.length > 0 && <span className="db-n">{on.length}</span>}</>}>
+    <Popover className={`db-filter${on.length ? ' set' : ''}`} label={<>{(() => { const I = FILTER_ICON[name]; return I && <I size={13} aria-hidden="true" />; })()}{name}{on.length > 0 && <span className="db-n">{on.length}</span>}</>}>
       {() => (
         <div className="pop-section">
           {!options.length && <p className="map-none">Nothing to pick yet.</p>}
