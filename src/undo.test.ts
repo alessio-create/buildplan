@@ -10,7 +10,7 @@ import { cardsIn, type Board } from './model.ts';
 
 process.env.BUILDPLAN_HOME = mkdtempSync(join(tmpdir(), 'bp-undo-'));
 const store = await import('../server/store.ts');
-const { withPending } = await import('./boards.ts');
+const { serial, withPending } = await import('./boards.ts');
 type Pending = import('./boards.ts').Pending;
 
 const PNG = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d4944415478da63f8ffff3f0005fe02fea7d6a4c50000000049454e44ae426082', 'hex');
@@ -84,4 +84,20 @@ test('a deleted checklist is hidden on its card only; Undo shows it back in its 
   assert.deepEqual(card(now).checklists.map((l) => [l.title, l.items.map((i) => [i.text, i.done])]), [['Steps', [['One', true]]], ['Other', [['Two', false]]]]);
   // Another board's delete never hides anything here.
   assert.equal(withPending(now, { ...p, board: 'another1' }), now);
+});
+
+test('changes go to the server one at a time, in the order made, however long each takes or if one is refused', async () => {
+  // The waiting delete of a column's only card, then that column: the column must never arrive first (refused, not empty).
+  const queue = serial();
+  const log: string[] = [];
+  const req = (name: string, ms: number, refused = false) => queue(async () => {
+    log.push(`start ${name}`);
+    await new Promise((r) => setTimeout(r, ms));
+    log.push(`end ${name}`);
+    if (refused) throw new Error(`${name} refused`);
+    return name;
+  });
+  const got = await Promise.allSettled([req('deleteCard', 40), req('deleteColumn', 0, true), req('move', 0)]);
+  assert.deepEqual(log, ['start deleteCard', 'end deleteCard', 'start deleteColumn', 'end deleteColumn', 'start move', 'end move']);
+  assert.deepEqual(got.map((g) => g.status), ['fulfilled', 'rejected', 'fulfilled']);
 });

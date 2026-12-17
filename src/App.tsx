@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { ChevronDown, Columns3, Eye, Link2, WandSparkles } from 'lucide-react';
 import { Popover } from './Bar.tsx';
 import BoardMenu, { ConfirmDelete, type Doomed } from './BoardMenu.tsx';
-import { api, pickOpen, readOpen, saveOpen, withPending, type Open, type Pending } from './boards.ts';
+import { api, pickOpen, readOpen, saveOpen, serial, withPending, type Open, type Pending } from './boards.ts';
 import { FILE_MAX, applyOp, type Board, type Op, type WorkspaceInfo } from './model.ts';
 import Kanban from './Kanban.tsx';
 import Dashboard, { ViewTabs } from './Dashboard.tsx';
@@ -26,6 +26,8 @@ const KEYS: [string, string][] = [
 ];
 /** How long a deleted card or checklist can be brought back, in ms: its delete is sent after that. */
 const UNDO_MS = 8000;
+/** The board changes and uploads sent to the server, one at a time in the order made (a delete before the change after it). */
+const inOrder = serial();
 /** The open card, kept in the address (#card=<id>) so a reload opens it again. */
 const cardInHash = () => /^#card=([a-z0-9]{4,24})$/.exec(location.hash)?.[1] ?? null;
 /** The view open on each board, kept in this browser: { <board id>: <view id> }. */
@@ -121,6 +123,8 @@ export default function App() {
       requestAnimationFrame(() => document.querySelector<HTMLElement>('.cw-attach')?.focus()); // its row is gone: the cursor goes to Attach
       return change({ kind: 'deleteAttachment', cardId: what.card, attachmentId: what.attachment });
     }
+    const p = pendingNow.current; // a delete waiting on that board goes with it: nothing to send
+    if (p && p.ws === what.ws && (what.kind === 'workspace' || p.board === what.board)) forget();
     act(() => (what.kind === 'workspace' ? api.deleteWorkspace(what.ws) : api.deleteBoard(what.ws, what.board)));
   };
 
@@ -133,11 +137,14 @@ export default function App() {
   const sent = useRef(0);
   /** Every change goes here: the delete waiting for its Undo is sent first, so each change lands on the board as shown. */
   const change = (op: Op) => { commit(); send(op); };
-  const send = (op: Op, at = openNow.current) => {
+  /** `keepalive`: sent even as the page goes. `gone`: a "not found" answer means it was done elsewhere already, no error. */
+  const send = (op: Op, at = openNow.current, keepalive = false, gone = false) => {
     const b = boardNow.current;
     if (!at) return;
+    const post = () => inOrder(() => api.change(at.ws, at.board, op, undefined, keepalive));
+    const fail = (e: Error & { status?: number }) => { if (!(gone && e.status === 404)) flash(e.message); };
     if (at.ws !== openNow.current?.ws || at.board !== openNow.current.board || !b) { // another board is open now: just send it
-      api.change(at.ws, at.board, op).catch((e) => flash((e as Error).message));
+      post().catch(fail);
       return;
     }
     const next = structuredClone(b);
@@ -147,11 +154,11 @@ export default function App() {
     changes.current++;
     const here = () => openNow.current?.ws === at.ws && openNow.current?.board === at.board;
     sent.current++;
-    api.change(at.ws, at.board, op).then((saved) => {
+    post().then((saved) => {
       if (--sent.current === 0 && here()) setBoard(saved);
     }, (e) => {
       sent.current--;
-      flash((e as Error).message);
+      fail(e);
       if (here()) api.get(at.ws).then((w) => { if (here()) setBoard(w.boards.find((x) => x.id === at.board) ?? null); }, () => {});
     });
   };
@@ -159,12 +166,14 @@ export default function App() {
   const pendingNow = useRef<Pending | null>(null);
   const undoTimer = useRef(0);
   const forget = () => { clearTimeout(undoTimer.current); pendingNow.current = null; setPending(null); };
-  /** Send the waiting delete: its Undo is over (time up, the next change, another board, the page going). */
-  const commit = () => {
+  /** Send the waiting delete: its Undo is over (time up, the next change, another board, the page going or hidden). */
+  const commit = (keepalive = false) => {
     const p = pendingNow.current;
     if (!p) return;
     forget();
-    send(p.op, p);
+    const b = boardNow.current;
+    if (b?.id === p.board && withPending(b, p) === b) return; // already gone (another tab, Claude): nothing to send
+    send(p.op, p, keepalive, true);
   };
   /** Delete a card or a checklist now on screen, with "Undo" in the toast; nothing is asked and nothing is sent yet. */
   const deleteSoft = (what: Extract<Doomed, { kind: 'card' | 'checklist' }>) => {
@@ -184,18 +193,16 @@ export default function App() {
   };
   /** What the board, a card and the menus ask to delete: a card or a checklist goes at once with Undo, the rest is asked first. */
   const askDelete = (what: Doomed) => (what.kind === 'card' || what.kind === 'checklist' ? deleteSoft(what) : setDoomed(what));
-  // Another board opened: its delete is sent. The tab closing or reloading: sent too, on a request that outlives the page.
+  // Another board opened: its delete is sent. The tab closing, reloading, kept in the back/forward cache or hidden (a phone
+  // may freeze or kill a background tab with no pagehide): sent too, on a request that outlives the page, and the toast goes.
   useEffect(() => { if (pendingNow.current && (pendingNow.current.ws !== open?.ws || pendingNow.current.board !== open?.board)) commit(); }, [open?.ws, open?.board]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    const away = () => {
-      const p = pendingNow.current;
-      if (!p) return;
-      pendingNow.current = null;
-      api.change(p.ws, p.board, p.op, undefined, true).catch(() => {});
-    };
+    // ponytail: queued behind a change still on its way, the delete is lost if the page dies first (the card stays, nothing lost).
+    const away = (e: Event) => { if (e.type === 'pagehide' || document.visibilityState === 'hidden') commit(true); };
     addEventListener('pagehide', away);
-    return () => removeEventListener('pagehide', away);
-  }, []);
+    document.addEventListener('visibilitychange', away);
+    return () => { removeEventListener('pagehide', away); document.removeEventListener('visibilitychange', away); };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** Attach files to a card of the open board, one after the other: the server keeps the bytes and answers the board. */
   const upload = async (cardId: string, files: File[]) => {
@@ -208,7 +215,7 @@ export default function App() {
       sent.current++;
       changes.current++;
       try {
-        const saved = await api.upload(at.ws, at.board, cardId, f);
+        const saved = await inOrder(() => api.upload(at.ws, at.board, cardId, f));
         if (--sent.current === 0 && here()) setBoard(saved);
       } catch (e) { sent.current--; flash((e as Error).message); }
     }

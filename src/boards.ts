@@ -12,8 +12,18 @@ async function call<T>(path: string, method = 'GET', body?: unknown, keepalive =
   // A static copy of the app (no local server) answers with its page, not JSON.
   if (!(r.headers.get('content-type') ?? '').includes('json')) throw new Error('Boards are kept by Buildplan running on your computer: start it with npm run dev.');
   const out = await r.json();
-  if (!r.ok) throw new Error(out?.error ?? `The server answered ${r.status}.`);
+  if (!r.ok) throw Object.assign(new Error(out?.error ?? `The server answered ${r.status}.`), { status: r.status });
   return out as T;
+}
+
+/** Requests one at a time, in the order asked: each starts once the one before has answered (App's board changes). */
+export function serial() {
+  let last: Promise<unknown> = Promise.resolve();
+  return <T>(fn: () => Promise<T>): Promise<T> => {
+    const p = last.then(fn);
+    last = p.catch(() => {});
+    return p;
+  };
 }
 
 export const api = {
@@ -96,7 +106,7 @@ export function showFile(ws: string, board: string, card: string, a: Attachment)
 /**
  * A delete with its Undo still on screen (App): a card or a checklist, on the board it was on, and its name for the toast.
  * Nothing is sent while it waits: the card stays whole on the disk, its files too, and Claude may still write on it. It is
- * sent when the toast's time is up, at the next change, or as the page goes (keepalive); Undo just forgets it.
+ * sent when the toast's time is up, at the next change, or as the page goes or hides (keepalive); Undo just forgets it.
  */
 export type Pending = { ws: string; board: string; op: Extract<Op, { kind: 'deleteCard' | 'deleteChecklist' }>; name: string };
 
