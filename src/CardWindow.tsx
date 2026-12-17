@@ -13,7 +13,7 @@ import { Rich } from './Chat.tsx';
 import Labels from './Labels.tsx';
 import { fileUrl, readMe, saveMe, showFile } from './boards.ts';
 import {
-  cardsIn, isImage, isLate, labelsOf, newId, today, waitsFor,
+  cardsIn, daysOf, isImage, isLate, labelsOf, newId, today, waitsFor,
   type Activity as ActivityLine, type Attachment, type Board, type Card, type Checklist, type Comment, type Op,
 } from './model.ts';
 import './card.css';
@@ -584,8 +584,8 @@ function Activity({ card, focusAt, onOp, onAskDelete }: { card: Card; focusAt: n
   );
 }
 
-export default function CardWindow({ ws, board, card, commentAt, onOp, onUpload, onFlash, onAskDelete, onOpenCard, onClose, toasts }: {
-  ws: string; board: Board; card: Card; commentAt: number; onOp: (op: Op) => void; onUpload: (files: File[]) => Promise<void>; onFlash: (msg: string) => void;
+export default function CardWindow({ ws, board, card, perDay, commentAt, onOp, onUpload, onFlash, onAskDelete, onOpenCard, onClose, toasts }: {
+  ws: string; board: Board; card: Card; perDay: number; commentAt: number; onOp: (op: Op) => void; onUpload: (files: File[]) => Promise<void>; onFlash: (msg: string) => void;
   onAskDelete: (what: Doomed) => void; onOpenCard: (id: string) => void; onClose: () => void;
   /** The app's toasts (a message, Undo after a delete): shown inside this modal window, where they can be clicked. */
   toasts?: ReactNode;
@@ -678,7 +678,10 @@ export default function CardWindow({ ws, board, card, commentAt, onOp, onUpload,
                 <Field type="number" min={0} step={0.5} value={card.days === undefined ? '' : String(card.days)} label="Days" placeholder="–" onSave={(v) => set({ days: num(v) })} />
               </label>
             </div>
-            <span className="cd-hint">Hours are billable: empty means not billed. Days are working days.</span>
+            {card.days === undefined && (card.hours ?? 0) > 0 && (
+              <span className="cd-derived">≈ {daysOf(card, perDay) === 1 ? '1 working day' : `${daysOf(card, perDay)} working days`} from {card.hours} h ({perDay} h a day)</span>
+            )}
+            <span className="cd-hint">Hours are billable: empty means not billed. Days are working days; empty, they come from the hours.</span>
             <datalist id="bp-who">{names.map((n) => <option key={n} value={n} />)}</datalist>
 
             <div className="cw-waits" role="group" aria-label="Waits for">

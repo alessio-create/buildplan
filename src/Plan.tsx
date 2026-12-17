@@ -63,7 +63,7 @@ function AddActivity({ lang, phase, billed, onAdd }: { lang: Lang; phase?: strin
 }
 
 /** What the app passes to edit the plan where it stands. */
-type Editing = { board: Board; onOp: (op: Op) => void; onOpenCard: (id: string) => void };
+type Editing = { board: Board; perDay: number; onOp: (op: Op) => void; onOpenCard: (id: string) => void };
 
 /** The plan on the proposal's sheet. With `edit`, its activities are edited in place and new ones added. */
 export function PlanView({ p, ref, edit }: { p: Plan; ref?: Ref<HTMLElement>; edit?: Editing }) {
@@ -74,7 +74,7 @@ export function PlanView({ p, ref, edit }: { p: Plan; ref?: Ref<HTMLElement>; ed
   const num = (v: string) => (v.trim() === '' ? null : Number(v));
   /** Add an activity in the phase of label `labelId` (none: no phase): plan.ts activityOps, which throws what is refused. */
   const add = (labelId: string | undefined, a: { title: string; hours?: number; days?: number }, wait = true) => {
-    for (const op of activityOps(edit!.board, labelId, a, today(), wait)) edit!.onOp(op);
+    for (const op of activityOps(edit!.board, labelId, a, today(), edit!.perDay, wait)) edit!.onOp(op);
   };
   const activity = (a: PlanActivity, i: number) => {
     const c = card(a.id);
@@ -168,11 +168,11 @@ export function PlanView({ p, ref, edit }: { p: Plan; ref?: Ref<HTMLElement>; ed
 }
 
 /** The Document view: the plan, edited where it stands, under its bar: start date and language. Share is the top bar's. */
-export function DocumentView({ board, client, view, onOp, onOpenCard }: {
-  board: Board; client: string; view: View; onOp: (op: Op) => void; onOpenCard: (id: string) => void;
+export function DocumentView({ board, client, perDay, view, onOp, onOpenCard }: {
+  board: Board; client: string; perDay: number; view: View; onOp: (op: Op) => void; onOpenCard: (id: string) => void;
 }) {
   const lang: Lang = view.lang ?? 'en';
-  const p = plan({ name: client }, board, { today: today(), lang });
+  const p = plan({ name: client, hoursADay: perDay }, board, { today: today(), lang });
   return (
     <section className="doc-view" aria-label={`${board.name}, plan document`}>
       <div className="doc-bar view-bar">
@@ -188,7 +188,7 @@ export function DocumentView({ board, client, view, onOp, onOpenCard }: {
           <ViewTip>The plan the client reads, written from the board. Titles, texts, hours and days are edited where they stand. Hours stay here: Share sends the plan with no prices.</ViewTip>
         </div>
       </div>
-      <div className="doc-sheet"><PlanView p={p} edit={{ board, onOp, onOpenCard }} /></div>
+      <div className="doc-sheet"><PlanView p={p} edit={{ board, perDay, onOp, onOpenCard }} /></div>
     </section>
   );
 }

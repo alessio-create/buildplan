@@ -28,6 +28,7 @@
 .cw h3 .ghost.small { margin-left: auto; text-transform: none; letter-spacing: 0; font-family: 'Inter Variable', system-ui, sans-serif; }
 .cw .cd-num { font: 500 11.5px 'JetBrains Mono Variable', ui-monospace, monospace; letter-spacing: 0; text-transform: none; color: var(--muted); }
 .cw .cd-num.all { color: var(--ok); }
+.cw .cd-derived { margin-top: -6px; font: 500 11.5px 'JetBrains Mono Variable', ui-monospace, monospace; color: var(--muted); }
 .cw .cd-hint { margin-top: -6px; font-size: 11.5px; line-height: 1.45; color: var(--muted); }
 .cw :is(input, select, textarea) { min-width: 0; }
 .cw :is(input[type='date'], select) { color-scheme: dark; }

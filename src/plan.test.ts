@@ -4,7 +4,7 @@
 // Italian, and through its #plan= link.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { applyLogged, applyOp, newBoard, newWorkspace, type Board } from './model.ts';
+import { applyLogged, applyOp, checkWorkspace, daysOf, hoursADay, infoOf, newBoard, newWorkspace, type Board } from './model.ts';
 import { boardSchedule, proposal, startOf, workingDays } from './proposal.ts';
 import { activityOps, checkPlan, phasesOf, plan, withFirst, type Plan } from './plan.ts';
 import { decodeShare, encodeShare } from './share.ts';
@@ -29,7 +29,7 @@ function site(): Board {
   card('home1111', 'Home page', { hours: 12, days: 3, labelIds: ['phasesv1'], dependsOn: [], who: 'Giuseppe', description: 'La prima pagina del sito.\n\nNota interna: chiedere budget' });
   card('reqs1111', 'Requisiti', { hours: 4, days: 2, labelIds: ['phasean1', lab('Ricerca')] });
   card('copy1111', 'Testi e foto', { days: 2 }); // no hours: the client's
-  card('cont1111', 'Contatti', { hours: 3, labelIds: ['phasesv1'] }); // no days
+  card('cont1111', 'Contatti', { hours: 3, days: 0, labelIds: ['phasesv1'] }); // days 0: no days (its own days win over its hours)
   applyOp(b, { kind: 'card', cardId: 'home1111', dependsOn: ['reqs1111', 'copy1111'] });
   applyOp(b, { kind: 'addChecklist', cardId: 'home1111', title: 'Sezioni', id: 'list1111' });
   for (const [t, id] of [['Hero', 'item1111'], ['Servizi', 'item2222']]) applyOp(b, { kind: 'addItem', cardId: 'home1111', checklistId: 'list1111', text: t, id });
@@ -43,7 +43,7 @@ test('the schedule: working days from the board\'s start, after what each card w
   const b = site();
   assert.equal(startOf(b, '2026-12-17'), '2027-01-11');
   assert.equal(startOf({ ...b, start: undefined }, '2026-12-17'), '2026-12-21', 'none set: the next Monday');
-  const rows = boardSchedule(b, startOf(b, '2026-12-17')).map((r) => [r.card.title, r.start, r.last]);
+  const rows = boardSchedule(b, startOf(b, '2026-12-17'), 8).map((r) => [r.card.title, r.start, r.last]);
   assert.deepEqual(rows, [
     ['Requisiti', '2027-01-11', '2027-01-12'],
     ['Testi e foto', '2027-01-11', '2027-01-12'],
@@ -53,7 +53,7 @@ test('the schedule: working days from the board\'s start, after what each card w
   assert.deepEqual(p.timeline.map((t) => [t.title, t.start, t.last]), rows, 'one schedule for the proposal and the views');
   assert.equal(p.end, '2027-01-15');
   // 6 January (Epifania) is a holiday, as in the proposal
-  assert.deepEqual(boardSchedule(b, '2027-01-05').map((r) => [r.card.title, r.start, r.last])[0], ['Requisiti', '2027-01-05', '2027-01-07']);
+  assert.deepEqual(boardSchedule(b, '2027-01-05', 8).map((r) => [r.card.title, r.start, r.last])[0], ['Requisiti', '2027-01-05', '2027-01-07']);
 });
 
 test('a bar dragged to a day: the working days from its first day to that day, weekends and holidays left out', () => {
@@ -65,7 +65,7 @@ test('a bar dragged to a day: the working days from its first day to that day, w
 
 test('the phases: one per phase label, in the order the work happens; the cards with no phase apart; one phase per card', () => {
   const b = site();
-  const rows = boardSchedule(b, '2027-01-11');
+  const rows = boardSchedule(b, '2027-01-11', 8);
   const when = new Map(rows.map((r) => [r.card.id, r]));
   const groups = phasesOf(b, b.cards, when);
   assert.deepEqual(groups.map((g) => [g.label?.name ?? '-', g.start, g.last, g.cards.map((c) => c.title)]), [
@@ -166,16 +166,82 @@ test('the text edited in the Document: one paragraph, the notes after it kept af
 test('Add activity: the phase by its label id, every op tried first, a board with no column said', () => {
   const b = site();
   applyOp(b, { kind: 'label', labelId: 'phasesv1', name: 'Fase 2 \u2014 Sviluppo' });
-  const ops = activityOps(b, 'phasesv1', { title: 'Footer', hours: 2, days: 1 }, '2026-12-17');
+  const ops = activityOps(b, 'phasesv1', { title: 'Footer', hours: 2, days: 1 }, '2026-12-17', 8);
   assert.deepEqual(ops.map((o) => o.kind), ['addCard', 'card']);
   assert.deepEqual(ops[1].kind === 'card' && [ops[1].labelIds, ops[1].dependsOn], [['phasesv1'], ['home1111']], 'in its phase, after the last card of it');
-  const none = activityOps(b, undefined, { title: 'Hosting', hours: 1 }, '2026-12-17');
+  const none = activityOps(b, undefined, { title: 'Hosting', hours: 1 }, '2026-12-17', 8);
   assert.ok(none[1].kind === 'card' && !none[1].labelIds, 'no label id: no phase');
   const n = b.cards.length;
-  assert.throws(() => activityOps(b, 'phasesv1', { title: 'Bad', hours: -1 }, '2026-12-17'), /Hours are a number from 0/);
-  assert.throws(() => activityOps(b, undefined, { title: 'Bad', days: 200000 }, '2026-12-17'), /Days are a number from 0/);
+  assert.throws(() => activityOps(b, 'phasesv1', { title: 'Bad', hours: -1 }, '2026-12-17', 8), /Hours are a number from 0/);
+  assert.throws(() => activityOps(b, undefined, { title: 'Bad', days: 200000 }, '2026-12-17', 8), /Days are a number from 0/);
   assert.equal(b.cards.length, n, 'the board itself is not touched');
   const empty = newBoard('Vuota');
   empty.columns = [];
-  assert.throws(() => activityOps(empty, undefined, { title: 'X' }, '2026-12-17'), /no column/);
+  assert.throws(() => activityOps(empty, undefined, { title: 'X' }, '2026-12-17', 8), /no column/);
+});
+
+// ---------- Plan by hours alone ----------
+
+test('a card with hours and no days lasts its hours over the hours a day, in whole working days; holidays still skip', () => {
+  assert.equal(daysOf({ hours: 14 }, 7), 2);
+  assert.equal(daysOf({ hours: 14 }, 8), 2, '1.75 days: 2 whole days');
+  assert.equal(daysOf({ hours: 0.5 }, 8), 1);
+  assert.equal(daysOf({}, 8), undefined, 'no hours, no days: none');
+  assert.equal(daysOf({ hours: 0 }, 8), undefined, 'not billed: none');
+  const b = newBoard('Ore');
+  const col = b.columns[0].id;
+  applyOp(b, { kind: 'addCard', columnId: col, title: 'Solo ore', id: 'hour1111' });
+  applyOp(b, { kind: 'card', cardId: 'hour1111', hours: 14 });
+  applyOp(b, { kind: 'addCard', columnId: col, title: 'Dopo', id: 'next1111' });
+  applyOp(b, { kind: 'card', cardId: 'next1111', hours: 8, dependsOn: ['hour1111'] });
+  // Tue 5 January 2027; Wed 6 (Epifania) is a holiday: 2 working days are Tue 5 and Thu 7, the next card Fri 8
+  assert.deepEqual(boardSchedule(b, '2027-01-05', 8).map((r) => [r.card.title, r.start, r.last, r.days]),
+    [['Solo ore', '2027-01-05', '2027-01-07', 2], ['Dopo', '2027-01-08', '2027-01-08', 1]]);
+  assert.deepEqual(boardSchedule(b, '2027-01-05', 4).map((r) => [r.card.title, r.last, r.days]),
+    [['Solo ore', '2027-01-11', 4], ['Dopo', '2027-01-13', 2]], '4 h a day: twice as long');
+});
+
+test('explicit days always win over hours, 0 too', () => {
+  assert.equal(daysOf({ hours: 40, days: 1 }, 8), 1);
+  assert.equal(daysOf({ hours: 40, days: 0 }, 8), undefined, 'days 0: no length, whatever the hours');
+  const b = newBoard('Giorni');
+  applyOp(b, { kind: 'addCard', columnId: b.columns[0].id, title: 'Uno', id: 'one11111' });
+  applyOp(b, { kind: 'card', cardId: 'one11111', hours: 40, days: 1 });
+  assert.deepEqual(boardSchedule(b, '2027-01-11', 8).map((r) => [r.start, r.last]), [['2027-01-11', '2027-01-11']]);
+});
+
+test('the hours a day are the workspace\'s: none (an older file) is 8; the proposal, the plan and the Gantt share read them', async () => {
+  const old = { id: 'wsold111', name: 'Old', color: '#3b82f6', rate: 55, payments: [30, 40, 30], boards: [site()] };
+  const w = checkWorkspace(JSON.parse(JSON.stringify(old)));
+  assert.equal(hoursADay(w), 8);
+  assert.equal(infoOf(w).hoursADay, 8);
+  for (const bad of [0, -1, 25, '8', Number.NaN]) assert.throws(() => checkWorkspace({ ...old, hoursADay: bad }), /Not a Buildplan workspace/, String(bad));
+  const b = site();
+  applyOp(b, { kind: 'card', cardId: 'cont1111', days: null }); // Contatti: 3 h, no days
+  const ws = { ...newWorkspace('Studio Rossi'), hoursADay: 2 };
+  const p = proposal(ws, b, { start: '2027-01-11', withBoard: false, today: '2026-12-17' });
+  assert.deepEqual(p.timeline.find((t) => t.title === 'Contatti'), { title: 'Contatti', start: '2027-01-11', last: '2027-01-12', yours: false }, '3 h at 2 h a day: 2 days');
+  const doc = plan(ws, b, { today: '2026-12-17', lang: 'en' });
+  assert.equal(doc.phases.flatMap((f) => f.activities).find((a) => a.title === 'Contatti')?.days, 2);
+  assert.ok(!doc.questions.some((q) => q.title === 'Contatti'), 'it has days now: not an open question');
+  const { buildShare } = await import('./share.ts');
+  const g = buildShare('gantt', ws, b, { today: '2026-12-17', start: '2027-01-11', lang: 'en', withBoard: false });
+  assert.ok(g.kind === 'gantt' && g.phases.flatMap((f) => f.bars).some((x) => x.title === 'Contatti' && x.days === 2));
+  assert.ok(g.kind === 'gantt' && g.undated === 0);
+});
+
+test('a 0.1.0 file still loads and plans its cards with hours at 8 a day', () => {
+  // As Buildplan 0.1.0 wrote it: no hoursADay; a card with hours and no days.
+  const file = {
+    id: 'ws010aaa', name: 'Studio 0.1.0', color: '#22c55e', rate: 55, payments: [30, 40, 30],
+    boards: [{
+      id: 'bd010aaa', name: 'Sito', start: '2027-01-11',
+      columns: [{ id: 'cl010aaa', name: 'In coda', color: '#94a3b8' }],
+      labels: [{ id: 'lb010aaa', name: 'Sviluppo', color: '#22c55e', group: 'phase' }],
+      views: [{ id: 'vw010aaa', name: 'Kanban', type: 'kanban', filter: {} }, { id: 'vw010bbb', name: 'Plan', type: 'document', filter: {}, lang: 'it' }],
+      cards: [{ id: 'cd010aaa', columnId: 'cl010aaa', order: 0, title: 'Home', description: '', labelIds: ['lb010aaa'], hours: 20, dependsOn: [], checklists: [], comments: [], createdAt: '2026-12-16T10:00:00.000Z' }],
+    }],
+  };
+  const w = checkWorkspace(JSON.parse(JSON.stringify(file)));
+  assert.deepEqual(boardSchedule(w.boards[0], '2027-01-11', hoursADay(w)).map((r) => [r.start, r.last, r.days]), [['2027-01-11', '2027-01-13', 3]]);
 });
