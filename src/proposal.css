@@ -97,7 +97,7 @@
   .pp-pay { grid-template-columns: 52px minmax(0, 1fr); }
   .pp-pay .pp-e { grid-column: 2; text-align: left; }
   .pp-board { grid-template-columns: minmax(0, 1fr); }
-  .pp-g-axis, .pp-tag, .pp-col h3 small, .pp-pay .pp-n, .pp-row .pp-n { font-size: 13px; }
+  .pp-g-axis, .pp-tag, .pp-col h3 small, .pp-pay .pp-n, .pp-row .pp-n, .pp-eyebrow, .pp-figures dt, .pp-foot { font-size: 13px; }
 }
 
 /* Printed: black on white, A4, each section from a new page, nothing of the app. */
@@ -111,6 +111,7 @@
   .pp-sec { padding-top: 0; }
   .pp-sec + .pp-sec { margin-top: 36px; }
   .pp-sec-price { break-inside: avoid; }
+  .pp-tag { color: color-mix(in oklab, var(--a) 45%, var(--pp-text)); } /* on the light tints of print: at least 4.5:1 */
   .pp-sec-board { break-before: page; margin-top: 0; }
   .pp-head + .pp-sec { padding-top: 28px; }
   .pp h2, .pp h3 { break-after: avoid; }

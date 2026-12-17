@@ -95,7 +95,7 @@ export function ProposalView({ p, ref }: { p: Proposal; ref?: Ref<HTMLElement> }
           <h2>Tempi</h2>
           <p className="pp-lead">
             {article(first, 'Dal')}<b>{longDate(first)}</b>{p.end && <>, con la consegna prevista {article(p.end, 'il')}<b>{longDate(p.end)}</b></>}.
-            I giorni sono lavorativi, dal lunedì al venerdì.
+            I giorni sono lavorativi, dal lunedì al venerdì, festivi esclusi.
           </p>
           <Gantt rows={p.timeline} />
         </section>

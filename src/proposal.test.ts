@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { applyOp, newBoard, newWorkspace, type Board } from './model.ts';
 import {
-  MOMENTS, article, checkProposal, longDate, decodeProposal, encodeProposal, euro, fileSlug, nextMonday, noDash, proposal, schedule, short, split,
+  MOMENTS, article, italianHolidays, checkProposal, longDate, decodeProposal, encodeProposal, euro, fileSlug, nextMonday, noDash, proposal, schedule, short, split,
 } from './proposal.ts';
 
 // gantt.mjs --test: T01 4 h 2 d, T02 6,5 h 3 d after T01, T03 5 h 1 d after T02, T04 the client's, 2 d after T01 and T03.
@@ -157,8 +157,8 @@ test('timeline: a dependency on a card without days passes through to what that 
   const a = add('A', 2);
   const mid = add('Senza giorni', null, [a]);
   add('C', 1, [mid]);
-  const t = proposal(ws, b, { start: '2027-01-04', withBoard: false, today: '2026-12-17' }).timeline;
-  assert.deepEqual(t.map((x) => [x.title, x.start, x.last]), [['A', '2027-01-04', '2027-01-05'], ['C', '2027-01-06', '2027-01-06']]);
+  const t = proposal(ws, b, { start: '2027-01-11', withBoard: false, today: '2026-12-17' }).timeline;
+  assert.deepEqual(t.map((x) => [x.title, x.start, x.last]), [['A', '2027-01-11', '2027-01-12'], ['C', '2027-01-13', '2027-01-13']]);
 });
 
 test('link: one that inflates past the cap is refused before it is read', async () => {
@@ -168,3 +168,16 @@ test('link: one that inflates past the cap is refused before it is read', async 
 });
 const deflate = async (t: string) => new Uint8Array(await new Response(new Blob([t]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer());
 const toB64 = (u: Uint8Array) => btoa(String.fromCharCode(...u)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+
+test('timeline: Italian national holidays are not working days (Pasquetta from Easter)', () => {
+  const h = italianHolidays(2026, 2028);
+  for (const d of ['2026-04-06', '2027-03-29', '2028-04-17', '2026-12-25', '2026-12-26', '2027-01-01', '2027-01-06']) assert.ok(h.includes(d), d);
+  const ws = newWorkspace('Studio Prova');
+  const b = newBoard('Natale');
+  ws.boards.push(b);
+  applyOp(b, { kind: 'addCard', columnId: b.columns[0].id, title: 'Lavoro' });
+  applyOp(b, { kind: 'card', cardId: b.cards[0].id, hours: 1, days: 5 });
+  // Mon 21/12 to Fri 25/12 would be 5 days; Christmas, Santo Stefano (a Saturday) and the weekend move the last day to Mon 28/12
+  const p = proposal(ws, b, { start: '2026-12-21', withBoard: false, today: '2026-12-17' });
+  assert.deepEqual([p.timeline[0].start, p.timeline[0].last, p.end], ['2026-12-21', '2026-12-28', '2026-12-28']);
+});

@@ -106,6 +106,22 @@ export function short(md: string, max = 200): string {
 
 const cents = (n: number) => Math.round(n * 100) / 100;
 
+/** Italy's national holidays in the years given (Pasquetta from the Gregorian Easter): a client's timeline never counts them as working days. */
+export function italianHolidays(from: number, to: number): string[] {
+  const out: string[] = [];
+  const pad = (n: number) => String(n).padStart(2, '0');
+  for (let y = from; y <= to; y++) {
+    for (const md of ['01-01', '01-06', '04-25', '05-01', '06-02', '08-15', '11-01', '12-08', '12-25', '12-26']) out.push(`${y}-${md}`);
+    const a = y % 19, b = Math.floor(y / 100), c = y % 100, d = Math.floor(b / 4), e = b % 4, f = Math.floor((b + 8) / 25);
+    const g = Math.floor((b - f + 1) / 3), h = (19 * a + b - d - g + 15) % 30, i = Math.floor(c / 4), k = c % 4;
+    const l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451);
+    const easter = new Date(Date.UTC(y, Math.floor((h + l - 7 * m + 114) / 31) - 1, ((h + l - 7 * m + 114) % 31) + 1));
+    easter.setUTCDate(easter.getUTCDate() + 1);
+    out.push(`${y}-${pad(easter.getUTCMonth() + 1)}-${pad(easter.getUTCDate())}`);
+  }
+  return out;
+}
+
 /**
  * What the client reads, from `board` of `ws`: never its comments, activity, checklists, people or attachments
  * (only a cover, as a data URL from `options.covers`).
@@ -132,7 +148,7 @@ export function proposal(ws: Workspace, board: Board, options: ProposalOptions):
   let timeline: Proposal['timeline'] = [];
   const startOf = new Map<string, string>();
   try {
-    timeline = schedule(timed.map((c) => ({ id: c.id, days: c.days!, deps: [...new Set(c.dependsOn.flatMap((d) => via(d)))], c })), options.start, board.holidays)
+    timeline = schedule(timed.map((c) => ({ id: c.id, days: c.days!, deps: [...new Set(c.dependsOn.flatMap((d) => via(d)))], c })), options.start, [...(board.holidays ?? []), ...italianHolidays(+options.start.slice(0, 4), +options.start.slice(0, 4) + 3)])
       .map((t) => { startOf.set(t.c.id, t.start); return { title: noDash(t.c.title), start: t.start, last: t.last, yours: !((t.c.hours ?? 0) > 0) }; })
       .sort((x, y) => x.start.localeCompare(y.start)); // in time order, so the bars step down (board order on a tie)
   } catch { /* ponytail: a dependency cycle (the app refuses one; a hand-edited file could hold it) drops the timeline */ }
