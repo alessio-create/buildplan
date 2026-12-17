@@ -68,22 +68,40 @@ function AddCard({ onAdd }: { onAdd: (title: string) => void }) {
     setOpen(false);
     if (refocus) requestAnimationFrame(() => button.current?.focus());
   };
+  // The new card as it will look: a card's surface and title type, the box growing with the title.
   return (
-    <textarea className="kb-add-field" autoFocus rows={2} maxLength={500} value={text} placeholder="Card title, Enter to add" aria-label="New card title"
-      onChange={(e) => setText(e.target.value)}
+    <div className="kb-add-form">
+    <textarea className="kb-add-field" autoFocus rows={1} maxLength={500} value={text} placeholder="Card title" aria-label="New card title"
+      onChange={(e) => setText(e.target.value)} onInput={(e) => grow(e.currentTarget)}
       onBlur={() => { if (cancelled.current) { cancelled.current = false; return; } if (text.trim()) onAdd(text.trim()); close(false); }}
       onKeyDown={(e) => {
         if (e.key === 'Enter') { e.preventDefault(); if (text.trim()) onAdd(text.trim()); setText(''); }
         if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); cancelled.current = true; close(true); }
       }} />
+    <small className="kb-field-hint">Enter to add · Esc to close</small>
+    </div>
   );
 }
+
+/** A box that grows with its text where the browser has no `field-sizing: content` (Firefox, older Safari). */
+const grow = (t: HTMLTextAreaElement) => {
+  if (CSS.supports('field-sizing', 'content')) return;
+  t.style.height = 'auto';
+  t.style.height = `${t.scrollHeight + 2}px`;
+};
 
 /** "+ Add column" at the end of the board, then a field: Enter adds it, Escape closes. */
 function AddColumn({ onAdd }: { onAdd: (name: string) => void }) {
   const [open, setOpen] = useState(false);
   if (!open) return <button type="button" className="kb-new-col" onClick={() => setOpen(true)}><Plus size={14} /> Add column</button>;
-  return <NameField value="" label="New column name" placeholder="Column name" className="kb-new-col-field" autoFocus onSave={onAdd} onDone={() => setOpen(false)} />;
+  // The new column as it will look: a column's head, its name in the head's type, the box growing with the name.
+  return (
+    <div className="kb-new-col-form">
+      <span className="kb-dot" aria-hidden="true" />
+      <NameField value="" label="New column name" placeholder="Column name" className="kb-new-col-field" autoFocus onSave={onAdd} onDone={() => setOpen(false)} />
+      <small className="kb-field-hint">Enter to add · Esc to close</small>
+    </div>
+  );
 }
 
 export default function Kanban({ ws, board, view, title, open, onOp, onAskDelete, onOpenCard }: {
@@ -122,6 +140,35 @@ export default function Kanban({ ws, board, view, title, open, onOp, onAskDelete
   useEffect(() => {
     if (firstHit) document.querySelector(`[data-column="${firstHit}"]`)?.scrollIntoView({ inline: 'nearest', block: 'nearest' });
   }, [JSON.stringify(find)]); // eslint-disable-line react-hooks/exhaustive-deps
+  // An edge where more columns lie past the view fades out (kanban.css), so a cut column reads as "scroll for more".
+  const cols = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = cols.current;
+    if (!el) return;
+    const edges = () => { // a column cut by an edge, not the scroll position: a phone snaps the first column a little in
+      const box = el.getBoundingClientRect(), first = el.firstElementChild?.getBoundingClientRect(), last = el.lastElementChild?.getBoundingClientRect();
+      el.toggleAttribute('data-more-left', !!first && first.left < box.left - 1);
+      el.toggleAttribute('data-more-right', !!last && last.right > box.right + 1);
+    };
+    // A plain mouse wheel over the board moves it sideways, unless the column under the pointer still has cards to scroll
+    // that way. A trackpad's sideways swipe and Shift + wheel are the browser's own (kanban.css lets them pass the columns).
+    const wheel = (e: WheelEvent) => {
+      if (e.ctrlKey || e.shiftKey || !e.deltaY || Math.abs(e.deltaX) >= Math.abs(e.deltaY) || el.scrollWidth <= el.clientWidth) return;
+      const at = e.target as Element;
+      if (at.closest('textarea, input, [popover]')) return;
+      const list = at.closest('.kb-cards');
+      if (list && (e.deltaY > 0 ? list.scrollTop + list.clientHeight < list.scrollHeight - 1 : list.scrollTop > 0)) return;
+      e.preventDefault();
+      el.scrollLeft += e.deltaY * (e.deltaMode === 1 ? 16 : 1);
+    };
+    edges();
+    el.addEventListener('scroll', edges, { passive: true });
+    el.addEventListener('wheel', wheel, { passive: false });
+    const seen = new ResizeObserver(edges);
+    seen.observe(el);
+    for (const c of el.children) seen.observe(c);
+    return () => { el.removeEventListener('scroll', edges); el.removeEventListener('wheel', wheel); seen.disconnect(); };
+  }, [board.columns.length, matched]);
   /** A place among a column's shown cards as a place among all its cards (some hidden by the find bar): before the same card, or right after the last shown one. */
   const realIndex = (columnId: string, at: number, moving: string) => {
     const all = cardsIn(board, columnId).filter((c) => c.id !== moving);
@@ -277,7 +324,7 @@ export default function Kanban({ ws, board, view, title, open, onOp, onAskDelete
           <button type="button" className="ghost small kb-clear" hidden={!finding} onClick={() => { added.current.clear(); setFind({}); }}><X size={13} /> Clear</button>
         </div>
       </div>
-      <div className="kb-cols">
+      <div className="kb-cols" ref={cols}>
         {columns.map(({ col, cards }) => {
           const others = cards.filter((c) => c.id !== dragging);
           const here = drop?.columnId === col.id ? drop.index : -1;
