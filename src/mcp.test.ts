@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Board } from './model.ts';
@@ -183,6 +183,42 @@ test('a title is never enough for a change: the cards it matches are listed with
   assert.ok(readFileSync(fileOf(WS)).equals(before));
 });
 
+test('attach_file: a file on this computer onto a card, listed by get_card; remove_attachment only an agent\'s', () => {
+  const [id] = ids(ok('create_card', { board: BOARD, column: 'In corso', title: 'Proof card' }));
+  const dir = mkdtempSync(join(tmpdir(), 'bp-proof-'));
+  const png = join(dir, 'proof.png');
+  writeFileSync(png, Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex'));
+  writeFileSync(join(dir, 'notes.md'), '# Done');
+  const t = ok('attach_file', { card: id, path: png });
+  const [att] = ids(t);
+  assert.match(t, new RegExp(`^Attached «proof\\.png» \\[${att}\\] \\(an image, 16 B\\) to «Proof card» \\[${id}\\]`));
+  ok('attach_file', { card: id, path: join(dir, 'notes.md'), name: 'Test report.md', by: 'Agent 7' });
+  const c = cardOn(id);
+  assert.deepEqual(c.attachments!.map((a) => [a.name, a.type, a.by]), [['proof.png', 'image/png', 'Claude'], ['Test report.md', 'text/markdown', 'Agent 7 · agent']]);
+  assert.deepEqual(c.activity!.slice(-2).map((a) => [a.by, a.text]), [['Claude', 'attached proof.png'], ['Agent 7 · agent', 'attached Test report.md']]);
+  assert.ok(existsSync(join(home, 'files', WS, att)));
+  assert.match(ok('get_card', { card: id }), new RegExp(`Attachments:\\n  proof\\.png \\[${att}\\], image/png, 16 B, by Claude, .+\\n  Test report\\.md \\[\\w+\\], text/markdown`));
+
+  // Refused, the card untouched: no file, a folder, too big; a person's file is never an agent's to remove.
+  const before = readFileSync(fileOf(WS));
+  assert.match(no('attach_file', { card: id, path: join(dir, 'nothere.png') }), /^No file at /);
+  mkdirSync(join(dir, 'folder'));
+  assert.match(no('attach_file', { card: id, path: join(dir, 'folder') }), /^No file at /);
+  writeFileSync(join(dir, 'big.bin'), Buffer.alloc(10 * 1024 * 1024 + 1));
+  assert.equal(no('attach_file', { card: id, path: join(dir, 'big.bin') }), 'big.bin is 10.0 MB: a card takes files up to 10 MB.');
+  const mine = store.attachFile(WS, BOARD, id, Buffer.from('x'), 'mine.txt', 'text/plain', 'Alessio').attachment;
+  const withMine = readFileSync(fileOf(WS));
+  assert.ok(!before.equals(withMine));
+  assert.equal(no('remove_attachment', { card: id, attachment: 'MINE.TXT' }), '«mine.txt» was attached by Alessio: only a person removes it, in the app.');
+  assert.match(no('remove_attachment', { card: id, attachment: 'nope' }), /^No attachment is called «nope» on this card\. Attachments: proof\.png \[/);
+  assert.ok(readFileSync(fileOf(WS)).equals(withMine), 'refusals leave the file byte-identical');
+  assert.ok(existsSync(join(home, 'files', WS, mine.id)));
+
+  assert.match(ok('remove_attachment', { card: id, attachment: 'proof.png' }), /^Removed «proof\.png» from «Proof card»/);
+  assert.ok(!existsSync(join(home, 'files', WS, att)), 'its file is gone from disk');
+  assert.equal(cardOn(id).activity!.at(-1)!.text, 'removed attachment proof.png');
+});
+
 test('the stdio server: a client lists the tools and makes a change through it', async () => {
   const child = spawn(process.execPath, [new URL('../server/mcp.ts', import.meta.url).pathname.replace(/^\/(\w:)/, '$1')],
     { env: { ...process.env, BUILDPLAN_HOME: home }, stdio: ['pipe', 'pipe', 'inherit'] });
@@ -203,8 +239,8 @@ test('the stdio server: a client lists the tools and makes a change through it',
     child.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n');
     const list = await rpc('tools/list', {});
     assert.deepEqual(list.result.tools.map((t: { name: string }) => t.name).sort(), [
-      'add_checklist', 'add_checklist_item', 'add_comment', 'create_board', 'create_card', 'create_cards', 'find_board', 'find_card',
-      'get_board', 'get_card', 'item_to_card', 'list_workspaces', 'move_checklist_item', 'set_item_done', 'update_card',
+      'add_checklist', 'add_checklist_item', 'add_comment', 'attach_file', 'create_board', 'create_card', 'create_cards', 'find_board', 'find_card',
+      'get_board', 'get_card', 'item_to_card', 'list_workspaces', 'move_checklist_item', 'remove_attachment', 'set_item_done', 'update_card',
     ]);
     const made = await rpc('tools/call', { name: 'create_card', arguments: { board: 'App prenotazioni', column: 'In coda', title: 'Over stdio' } });
     assert.ok(!made.result.isError, made.result.content[0].text);
@@ -233,5 +269,6 @@ test('the chat: with a board on screen Claude gets its ids and the Buildplan too
   const allowed = f[f.indexOf('--allowedTools') + 1].split(',');
   assert.equal(allowed.length, 15);
   assert.ok(allowed.every((t) => t.startsWith('mcp__buildplan__')));
+  assert.ok(!allowed.some((t) => /attach_file|remove_attachment/.test(t)), 'the chat reads no file and deletes nothing');
   assert.equal(f[f.indexOf('--permission-mode') + 1], 'dontAsk');
 });

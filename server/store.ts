@@ -1,16 +1,22 @@
 // Where Buildplan keeps its files on this computer: ~/.buildplan (BUILDPLAN_HOME to use another folder).
 // One JSON file per workspace in workspaces/<id>.json, written whole (temp file + rename) under one lock, so the app's
 // server and Claude's MCP server (two processes) never lose each other's change.
+// A card's attached files are kept beside it, in files/<workspace id>/<attachment id>, never inside the JSON (the app reads
+// that every second and every change rewrites it whole); a file goes when no card of its workspace lists it any more.
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { ID, NotFound, applyLogged, byOk, checkWorkspace, cleanName, infoOf, newBoard, newWorkspace, type Board, type Op, type Workspace, type WorkspaceInfo } from '../src/model.ts';
+import {
+  FILE_MAX, ID, IMAGE_TYPES, NotFound, applyLogged, byOk, checkWorkspace, cleanName, fileName, infoOf, mimeOk, newBoard, newId, newWorkspace,
+  type Attachment, type Board, type Op, type Workspace, type WorkspaceInfo,
+} from '../src/model.ts';
 
 export { NotFound };
 
 export const DIR = process.env.BUILDPLAN_HOME ?? join(homedir(), '.buildplan');
 const WS = join(DIR, 'workspaces');
 const LOCK = join(DIR, 'workspaces.lock');
+const FILES = join(DIR, 'files');
 
 /** The file of a workspace. The id is checked here, where it becomes a path, so no caller can skip the check. */
 const fileOf = (id: string) => {
@@ -69,7 +75,7 @@ export function withLock<T>(fn: () => T): T {
 }
 
 /** Write one file whole: nobody ever reads half of it. The temp file is this process's own; a rename Windows refuses while another process reads is retried. */
-function writeWhole(file: string, text: string) {
+function writeWhole(file: string, text: string | Uint8Array) {
   const tmp = `${file}.${process.pid}.tmp`;
   writeFileSync(tmp, text);
   for (let i = 0; ; i++) {
@@ -91,15 +97,74 @@ export function writeWorkspace(w: Workspace): Workspace {
   });
 }
 
-/** Read, change and save one workspace under the lock. Throws when there is no such workspace. */
+const attachmentIds = (w: Workspace) => new Set(w.boards.flatMap((b) => b.cards.flatMap((c) => (c.attachments ?? []).map((a) => a.id))));
+
+/**
+ * Read, change and save one workspace under the lock. Throws when there is no such workspace. The files of attachments the
+ * change took away (the attachment, its card, its board) are deleted once the workspace is saved without them.
+ */
 function change<T>(id: string, fn: (w: Workspace) => T): T {
   return withLock(() => {
     const w = readWorkspace(id);
     if (!w) throw new NotFound('No workspace with that id.');
+    const had = attachmentIds(w);
     const out = fn(w);
     writeWorkspace(w);
+    const kept = attachmentIds(w);
+    for (const a of had) if (!kept.has(a)) rmSync(fileIn(id, a), { force: true });
     return out;
   });
+}
+
+// ---------- Attached files ----------
+
+/** Where an attachment's bytes are. Both ids are checked here, where they become a path: nothing typed reaches it. */
+export const fileIn = (workspaceId: string, attachmentId: string) => {
+  if (!ID.test(workspaceId) || !ID.test(attachmentId)) throw new Error('Not an id.');
+  return join(FILES, workspaceId, attachmentId);
+};
+
+/**
+ * The type a file is kept with: an image type only when its first bytes are that image's (a page called photo.png is no
+ * image), else the type it came with when it is a well-formed one, else application/octet-stream.
+ */
+export function typeOf(bytes: Uint8Array, said: unknown): string {
+  const b = Buffer.from(bytes.buffer, bytes.byteOffset, Math.min(bytes.length, 16));
+  const found = b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) ? 'image/png'
+    : b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff ? 'image/jpeg'
+      : /^GIF8[79]a/.test(b.toString('latin1', 0, 6)) ? 'image/gif'
+        : b.toString('latin1', 0, 4) === 'RIFF' && b.toString('latin1', 8, 12) === 'WEBP' ? 'image/webp' : null;
+  const t = mimeOk(said);
+  return found ?? (IMAGE_TYPES.includes(t) ? 'application/octet-stream' : t);
+}
+
+/**
+ * Attach a file to a card: its bytes saved whole under a new id, then the card's record through applyLogged, by `by`.
+ * Nothing is kept when either step fails. The board as saved, and the new attachment.
+ */
+export function attachFile(workspaceId: string, boardId: string, cardId: string, bytes: Uint8Array, name: unknown, type: unknown, by?: unknown) {
+  if (bytes.length > FILE_MAX) throw new Error('A file is up to 10 MB.');
+  const who = byOk(by);
+  if (!readWorkspace(workspaceId)) throw new NotFound('No workspace with that id.');
+  let id = newId();
+  while (existsSync(fileIn(workspaceId, id))) id = newId();
+  const file = fileIn(workspaceId, id);
+  mkdirSync(join(FILES, workspaceId), { recursive: true });
+  writeWhole(file, bytes);
+  try {
+    const board = changeBoard(workspaceId, boardId, { kind: 'addAttachment', cardId, id, name: fileName(name) || 'file', type: typeOf(bytes, type), size: bytes.length, by: who }, who);
+    const attachment = board.cards.find((c) => c.id === cardId)!.attachments!.find((a) => a.id === id)!;
+    return { board, attachment };
+  } catch (e) { rmSync(file, { force: true }); throw e; }
+}
+
+/** An attachment of a card on a board, with its bytes: what a download answers. Throws NotFound when any is missing. */
+export function readAttachment(workspaceId: string, boardId: string, cardId: string, attachmentId: string): { attachment: Attachment; bytes: Buffer } {
+  const file = fileIn(workspaceId, attachmentId);
+  const card = readWorkspace(workspaceId)?.boards.find((b) => b.id === boardId)?.cards.find((c) => c.id === cardId);
+  const attachment = card?.attachments?.find((a) => a.id === attachmentId);
+  if (!attachment || !existsSync(file)) throw new NotFound('No attachment with that id on this card.');
+  return { attachment, bytes: readFileSync(file) };
 }
 
 const name = (v: unknown) => {
@@ -119,7 +184,10 @@ export function createWorkspace(raw: unknown): Workspace {
 }
 export const renameWorkspace = (id: string, raw: unknown) => { const n = name(raw); change(id, (w) => { w.name = n; }); };
 export function deleteWorkspace(id: string) {
-  withLock(() => rmSync(fileOf(id), { force: true }));
+  withLock(() => {
+    rmSync(fileOf(id), { force: true });
+    rmSync(join(FILES, id), { recursive: true, force: true }); // fileOf checked the id
+  });
 }
 
 export function createBoard(workspaceId: string, raw: unknown): Board {

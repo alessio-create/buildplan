@@ -217,6 +217,36 @@
 .cw .cw-log time { font-size: 12px; color: var(--faint); white-space: nowrap; }
 .cw .cw-none { margin: 0; font-size: 12.5px; color: var(--muted); }
 
+/* Attachments: a row per file, a 64x48 thumbnail (an image, or the file's extension), its name, size, when and who, its actions. */
+.cw .cw-att-list { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.cw .cw-att { display: flex; gap: 12px; align-items: flex-start; min-width: 0; }
+.cw .cw-att .cw-att-thumb {
+  flex: none; display: grid; place-items: center; width: 64px; height: 48px; padding: 0; overflow: hidden;
+  border-radius: 8px; border: 1px solid var(--line); background: var(--raise);
+}
+.cw .cw-att .cw-att-img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.cw .cw-att .cw-att-ext { font: 600 11px 'JetBrains Mono Variable', ui-monospace, monospace; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
+.cw .cw-att .cw-att-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.cw .cw-att .cw-att-name {
+  align-self: flex-start; max-width: 100%; padding: 0; border: 0; background: none; text-align: left;
+  font-size: 13px; font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.cw .cw-att .cw-att-name:hover { text-decoration: underline; text-underline-offset: 2px; }
+.cw .cw-att .cw-att-field { height: 26px; padding: 0 7px; border-radius: 7px; border: 1px solid var(--line-strong); background: var(--raise); font-size: 13px; }
+.cw .cw-att .cw-att-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; font-size: 12px; color: var(--muted); }
+.cw .cw-att .cw-att-cover {
+  margin-left: 4px; padding: 0 7px; border-radius: 999px; background: var(--hover);
+  font: 600 10.5px/18px 'JetBrains Mono Variable', ui-monospace, monospace; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text);
+}
+.cw .cw-att .cw-att-actions { display: flex; flex-wrap: wrap; margin-left: -8px; }
+.cw .cw-uploading { margin: 0; font-size: 12.5px; color: var(--muted); }
+/* A file dragged over the window: a dashed frame and a word over it, under the pointer. */
+.cw-back .cw { position: relative; }
+.cw-back .cw.dropping::after {
+  content: 'Drop to attach'; position: absolute; inset: 8px; display: grid; place-items: center; border-radius: 12px; pointer-events: none;
+  border: 1.5px dashed var(--muted); background: var(--mask); font-size: 15px; font-weight: 600; color: var(--text);
+}
+
 /* A narrow window: one column, the properties under the title's column. */
 @media (max-width: 760px) {
   .cw-back .cw { width: calc(100% - 16px); max-height: calc(100dvh - 16px); }

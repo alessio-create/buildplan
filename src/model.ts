@@ -42,12 +42,16 @@ export interface Card {
   comments: Comment[];
   createdAt: string;
   activity?: Activity[];      // what was changed on it, oldest first, the last ACTIVITY_MAX (files from before 0.0.2 have none)
+  attachments?: Attachment[]; // files on it, oldest first; their bytes live beside the workspace file, never in it (server/store.ts)
+  cover?: Id;                 // an image attachment of the card, shown on top of it on the board
 }
 
 /** `hideDone`: its ticked items are folded away on the card (files from before 0.0.3 have none: shown). */
 export interface Checklist { id: Id; title: string; items: ChecklistItem[]; hideDone?: boolean }
 export interface ChecklistItem { id: Id; text: string; done: boolean; due?: string; who?: string }
 export interface Comment { id: Id; author: string; text: string; at: string; edited?: string }
+/** A file on a card: its name, its type (mime; an image type only when the bytes are one), its size in bytes, when and by whom. */
+export interface Attachment { id: Id; name: string; type: string; size: number; at: string; by: string }
 /** One change to a card in a sentence ("moved from In coda to In corso"), by whom, when (ISO). Written by the server (applyLogged). */
 export interface Activity { id: Id; at: string; by: string; text: string }
 
@@ -122,7 +126,9 @@ const checklistOk = (c: unknown) => isObj(c) && isId(c.id) && str(c.title) && op
 const cardOk = (c: unknown) => isObj(c) && isId(c.id) && isId(c.columnId) && num(c.order) && str(c.title) && str(c.description)
   && arr(c.labelIds, isId) && opt(c.due, day) && opt(c.hours, num) && opt(c.days, num) && arr(c.dependsOn, isId) && opt(c.who, str)
   && arr(c.checklists, checklistOk) && arr(c.comments, (m) => isObj(m) && isId(m.id) && str(m.author) && str(m.text) && str(m.at) && opt(m.edited, str))
-  && str(c.createdAt) && opt(c.activity, (a) => arr(a, (x) => isObj(x) && isId(x.id) && str(x.at) && str(x.by) && str(x.text)));
+  && str(c.createdAt) && opt(c.activity, (a) => arr(a, (x) => isObj(x) && isId(x.id) && str(x.at) && str(x.by) && str(x.text)))
+  && opt(c.attachments, (a) => arr(a, (x) => isObj(x) && isId(x.id) && str(x.name) && str(x.type) && num(x.size) && str(x.at) && str(x.by)))
+  && opt(c.cover, isId);
 const widgetOk = (w: unknown) => isObj(w) && isId(w.id) && oneOf(w.kind, ['pie', 'bar', 'total', 'progress'])
   && oneOf(w.by, ['column', 'label-priority', 'label-type', 'who', 'due-week']) && oneOf(w.measure, ['cards', 'hours', 'euro']) && opt(w.title, str);
 const viewOk = (v: unknown) => isObj(v) && named(v) && oneOf(v.type, ['kanban', 'list', 'dashboard', 'gantt']) && isObj(v.filter)
@@ -161,6 +167,8 @@ export type Op =
   | {
     kind: 'card'; cardId: Id; title?: string; labelIds?: Id[]; columnId?: Id; index?: number;
     description?: string; due?: string | null; hours?: number | null; days?: number | null; who?: string | null; dependsOn?: Id[];
+    /** An image attachment of the card to show on top of it on the board; null removes the cover. */
+    cover?: Id | null;
   }
   | { kind: 'deleteCard'; cardId: Id }
   /** A new checklist; with `from`, a copy of that checklist of a card of this board: its title (unless `title` is given) and its items, unticked. */
@@ -184,6 +192,11 @@ export type Op =
   /** A comment's new text: only its author edits it. */
   | { kind: 'comment'; cardId: Id; commentId: Id; author: string; text: string }
   | { kind: 'deleteComment'; cardId: Id; commentId: Id }
+  /** A file the server has just saved under `id` (server/store.ts attachFile); the app sends the bytes, never this as JSON. */
+  | { kind: 'addAttachment'; cardId: Id; id: Id; name: string; type: string; size: number; by: string }
+  | { kind: 'attachment'; cardId: Id; attachmentId: Id; name: string }
+  /** The cover goes with it; the server deletes its file once no card lists it. */
+  | { kind: 'deleteAttachment'; cardId: Id; attachmentId: Id }
   | { kind: 'addColumn'; name: string; id?: Id }
   /** Rename, or move to `index` among the columns. */
   | { kind: 'column'; columnId: Id; name?: string; index?: number }
@@ -206,14 +219,32 @@ export const ROUTES: Record<Op['kind'], [method: 'POST' | 'PATCH' | 'DELETE', pa
   addItem: ['POST', 'cards/:/checklists/:/items'], item: ['PATCH', 'cards/:/checklists/:/items/:'], deleteItem: ['DELETE', 'cards/:/checklists/:/items/:'],
   itemToCard: ['POST', 'cards/:/checklists/:/items/:/card'],
   addComment: ['POST', 'cards/:/comments'], comment: ['PATCH', 'cards/:/comments/:'], deleteComment: ['DELETE', 'cards/:/comments/:'],
+  // The POST's body is the file's bytes, not JSON (server/bridge.ts); a GET on an attachment's address answers its file.
+  addAttachment: ['POST', 'cards/:/attachments'], attachment: ['PATCH', 'cards/:/attachments/:'], deleteAttachment: ['DELETE', 'cards/:/attachments/:'],
   addColumn: ['POST', 'columns'], column: ['PATCH', 'columns/:'], deleteColumn: ['DELETE', 'columns/:'],
   addView: ['POST', 'views'], view: ['PATCH', 'views/:'], deleteView: ['DELETE', 'views/:'],
 };
-export const ID_OF: Record<string, string> = { cards: 'cardId', columns: 'columnId', checklists: 'checklistId', items: 'itemId', comments: 'commentId', views: 'viewId' };
+export const ID_OF: Record<string, string> = { cards: 'cardId', columns: 'columnId', checklists: 'checklistId', items: 'itemId', comments: 'commentId', views: 'viewId', attachments: 'attachmentId' };
 
 export const TITLE_MAX = 500;
 export const DESC_MAX = 20_000;
 export const COMMENT_MAX = 5_000;
+/** The biggest file a card takes: 10 MB. */
+export const FILE_MAX = 10 * 1024 * 1024;
+/** The only types shown as images (thumbnail, cover, opened in a tab). Anything else, SVG and HTML included, is only downloaded. */
+export const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
+export const isImage = (a: { type: string }) => IMAGE_TYPES.includes(a.type);
+/**
+ * A file name as shown and as sent with a download: no folder part, no control characters nor any Windows refuses, no
+ * leading dots, at most NAME_MAX characters; '' when nothing is left. It never becomes a path: the file is kept under its id.
+ */
+export const fileName = (v: unknown) => (typeof v === 'string' ? v : '').split(/[\\/]/).pop()!
+  .replace(/[\u0000-\u001f\u007f<>:"|?*]/g, '_').trim().replace(/^\.+/, '').slice(0, NAME_MAX).trim(); // eslint-disable-line no-control-regex
+/** A mime type as a browser or a file sends it, lowercase, without parameters; anything else is application/octet-stream. */
+export const mimeOk = (v: unknown) => {
+  const t = typeof v === 'string' ? v.split(';')[0].trim().toLowerCase() : '';
+  return /^[a-z0-9][a-z0-9!#$&^_.+-]{0,63}\/[a-z0-9][a-z0-9!#$&^_.+-]{0,63}$/.test(t) ? t : 'application/octet-stream';
+};
 const COLUMN_COLORS = ['#6b7280', '#3b82f6', '#f59e0b', '#0ea5e9', '#14b8a6', '#22c55e', '#ef4444'];
 
 /** A column's cards, top to bottom. */
@@ -240,7 +271,7 @@ const find = <T extends { id: Id }>(list: T[], id: unknown, what: string): T => 
 const freshId = (b: Board, id: unknown): Id => {
   if (id === undefined) return newId();
   if (typeof id !== 'string' || !ID.test(id)) throw new Error('Not an id.');
-  const all = [...b.cards, ...b.columns, ...b.labels, ...b.views, ...b.cards.flatMap((c) => [...c.checklists, ...c.comments, ...c.checklists.flatMap((l) => l.items)])];
+  const all = [...b.cards, ...b.columns, ...b.labels, ...b.views, ...b.cards.flatMap((c) => [...c.checklists, ...c.comments, ...(c.attachments ?? []), ...c.checklists.flatMap((l) => l.items)])];
   if (all.some((x) => x.id === id)) throw new Error('That id is taken.');
   return id;
 };
@@ -361,6 +392,18 @@ const tilesOk = (v: unknown): Widget[] => {
 };
 
 const checklistOf = (b: Board, op: { cardId: Id; checklistId: Id }) => find(find(b.cards, op.cardId, 'card').checklists, op.checklistId, 'checklist');
+const nameOfFile = (v: unknown) => {
+  const n = fileName(v);
+  if (!n) throw new Error(`A file name is 1 to ${NAME_MAX} characters.`);
+  return n;
+};
+/** The cover asked for: null, or an image attachment of the card. */
+const coverOk = (card: Card, v: unknown) => {
+  if (v === undefined || v === null) return v;
+  const a = find(card.attachments ?? [], v, 'attachment');
+  if (!isImage(a)) throw new Error('Only a PNG, JPEG, GIF or WebP image can be the cover.');
+  return a.id;
+};
 
 /** Change the board as `op` says, in place; throws (NotFound, or Error in plain words) and changes nothing when it cannot. */
 export function applyOp(b: Board, op: Op): void {
@@ -384,6 +427,7 @@ export function applyOp(b: Board, op: Op): void {
       }
       const due = dayOk(op.due), hours = amount(op.hours, 'Hours'), days = amount(op.days, 'Days'), who = whoOk(op.who);
       const deps = op.dependsOn === undefined ? undefined : depsOk(b, card, op.dependsOn);
+      const cover = coverOk(card, op.cover);
       const moving = op.columnId !== undefined || op.index !== undefined;
       const to = op.columnId === undefined ? card.columnId : find(b.columns, op.columnId, 'column').id;
       const rest = cardsIn(b, to).filter((c) => c !== card);
@@ -396,6 +440,7 @@ export function applyOp(b: Board, op: Op): void {
       setOpt(card, 'days', days);
       setOpt(card, 'who', who);
       if (deps) card.dependsOn = deps;
+      setOpt(card, 'cover', cover);
       if (moving) {
         rest.splice(at, 0, card);
         card.columnId = to;
@@ -500,6 +545,27 @@ export function applyOp(b: Board, op: Op): void {
       card.comments = card.comments.filter((m) => m !== comment);
       break;
     }
+    case 'addAttachment': {
+      const card = find(b.cards, op.cardId, 'card');
+      if (op.id === undefined) throw new Error('Not an id.'); // made by the server with the file, never picked by freshId
+      if (!Number.isInteger(op.size) || op.size < 0 || op.size > FILE_MAX) throw new Error('A file is up to 10 MB.');
+      const a: Attachment = { id: freshId(b, op.id), name: nameOfFile(op.name), type: mimeOk(op.type), size: op.size, at: new Date().toISOString(), by: byOk(op.by) };
+      card.attachments = [...(card.attachments ?? []), a];
+      break;
+    }
+    case 'attachment': {
+      const a = find(find(b.cards, op.cardId, 'card').attachments ?? [], op.attachmentId, 'attachment');
+      a.name = nameOfFile(op.name);
+      break;
+    }
+    case 'deleteAttachment': {
+      const card = find(b.cards, op.cardId, 'card');
+      const a = find(card.attachments ?? [], op.attachmentId, 'attachment');
+      card.attachments = card.attachments!.filter((x) => x !== a);
+      if (!card.attachments.length) delete card.attachments;
+      if (card.cover === a.id) delete card.cover;
+      break;
+    }
     case 'addColumn':
       b.columns.push({ id: freshId(b, op.id), name: colName(op.name), color: COLUMN_COLORS[b.columns.length % COLUMN_COLORS.length] });
       break;
@@ -599,6 +665,9 @@ export function describe(op: Op, before: Board): string | null {
         const who = op.who?.trim() || null;
         if (who !== (card.who ?? null)) said.push(who ? `gave it to ${who}` : `took it off ${card.who}`);
       }
+      if (op.cover !== undefined && op.cover !== (card.cover ?? null)) {
+        said.push(op.cover === null ? 'removed the cover' : `made ${short(card.attachments?.find((a) => a.id === op.cover)?.name ?? 'an image')} the cover`);
+      }
       if (op.dependsOn) {
         const title = (id: Id) => short(before.cards.find((c) => c.id === id)?.title ?? 'a card');
         for (const id of new Set(op.dependsOn)) if (!card.dependsOn.includes(id)) said.push(`now waits for ${title(id)}`);
@@ -645,6 +714,12 @@ export function describe(op: Op, before: Board): string | null {
     }
     case 'itemToCard': return `turned «${short(list(op.checklistId)?.items.find((i) => i.id === op.itemId)?.text ?? 'an item')}» into a card`;
     case 'deleteComment': return 'deleted a comment';
+    case 'addAttachment': return `attached ${short(fileName(op.name))}`;
+    case 'attachment': {
+      const was = card?.attachments?.find((a) => a.id === op.attachmentId)?.name;
+      return was === undefined || was === fileName(op.name) ? null : `renamed attachment ${short(was)} to ${short(fileName(op.name))}`;
+    }
+    case 'deleteAttachment': return `removed attachment ${short(card?.attachments?.find((a) => a.id === op.attachmentId)?.name ?? '')}`.trim();
     default: return null;
   }
   return said.length ? said.join(', ') : null;

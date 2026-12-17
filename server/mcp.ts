@@ -1,5 +1,6 @@
 // Buildplan for Claude: an MCP server over stdio. Its tools (server/tools.ts) read the boards and add and change cards,
-// comments and checklists, each change logged in the card's activity as Claude's. Nothing is deleted through it.
+// comments, checklists and attached files, each change logged in the card's activity as Claude's. Nothing is deleted
+// through it but a file an agent attached.
 // Add it to Claude Code:  claude mcp add buildplan -- node <path to this repo>/server/mcp.ts
 import { McpServer } from '@modelcontextprotocol/server';
 import { StdioServerTransport } from '@modelcontextprotocol/server/stdio';

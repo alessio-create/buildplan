@@ -1,5 +1,5 @@
 // The app's side of /api/workspaces (server/bridge.ts): the workspaces and boards kept on this computer.
-import { BY_MAX, ID_OF, ROUTES, type Board, type Op, type Workspace, type WorkspaceInfo } from './model.ts';
+import { BY_MAX, ID_OF, ROUTES, isImage, type Attachment, type Board, type Op, type Workspace, type WorkspaceInfo } from './model.ts';
 
 async function call<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
   let r: Response;
@@ -43,7 +43,42 @@ export const api = {
     }).join('/');
     return call<Board>(`/${ws}/boards/${board}/${path}`, method, body);
   },
+  /** Attach a file to a card: its bytes as the body (server/bridge.ts). The board as saved. */
+  upload: async (ws: string, board: string, card: string, file: File, by = readMe()) => {
+    let r: Response;
+    try {
+      r = await fetch(`/api/workspaces/${ws}/boards/${board}/cards/${card}/attachments`, {
+        method: 'POST', body: file,
+        headers: { 'x-buildplan': '1', 'content-type': file.type || 'application/octet-stream', 'x-file-name': encodeURIComponent(file.name), 'x-by': encodeURIComponent(by) },
+      });
+    } catch { throw new Error('Buildplan on this computer did not answer. Is it still running?'); }
+    const out = await r.json().catch(() => null);
+    if (!r.ok) throw new Error(out?.error ?? `The server answered ${r.status}.`);
+    return out as Board;
+  },
 };
+
+// An <img> cannot send the x-buildplan header, so a file is fetched with it and shown from an object URL. Kept for the
+// page's life: an attachment's bytes never change under its id.
+// ponytail: object URLs are never revoked; revoke on removal if a board ever holds hundreds of images.
+const urls = new Map<string, Promise<string>>();
+/**
+ * An attachment as an object URL of this page. Only PNG, JPEG, GIF and WebP keep their type; anything else becomes
+ * application/octet-stream, so an SVG or a page opened from it downloads and never runs here.
+ */
+export function fileUrl(ws: string, board: string, card: string, a: Attachment): Promise<string> {
+  let u = urls.get(a.id);
+  if (!u) {
+    u = fetch(`/api/workspaces/${ws}/boards/${board}/cards/${card}/attachments/${a.id}`, { headers: { 'x-buildplan': '1' } })
+      .then(async (r) => {
+        if (!r.ok) throw new Error(`The file ${a.name} could not be read (${r.status}).`);
+        return URL.createObjectURL(new Blob([await r.arrayBuffer()], { type: isImage(a) ? a.type : 'application/octet-stream' }));
+      });
+    u.catch(() => urls.delete(a.id));
+    urls.set(a.id, u);
+  }
+  return u;
+}
 
 /** Your name on comments and in a card's activity, kept in this browser: 1 to 60 characters (BY_MAX), Alessio until changed. */
 const ME_KEY = 'buildplan:author';

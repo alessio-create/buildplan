@@ -5,8 +5,9 @@
 // deleted; columns are added, renamed, moved and deleted when empty.
 // Every change is an Op (src/model.ts): App applies it at once and sends it to the server, whose answer wins.
 import { useLayoutEffect, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent } from 'react';
-import { ArrowLeft, ArrowRight, Check, Ellipsis, ListChecks, MessageSquare, Pencil, Plus, Trash2 } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, Ellipsis, ListChecks, MessageSquare, Paperclip, Pencil, Plus, Trash2 } from 'lucide-react';
 import { NameField, type Doomed } from './BoardMenu.tsx';
+import { FileImg } from './CardWindow.tsx';
 import { cardsIn, isLate, newId, today, toggledLabels, type Board, type Card, type Column, type Label, type Op } from './model.ts';
 import './kanban.css';
 
@@ -77,8 +78,8 @@ function AddColumn({ onAdd }: { onAdd: (name: string) => void }) {
   return <NameField value="" label="New column name" placeholder="Column name" className="kb-new-col-field" autoFocus onSave={onAdd} onDone={() => setOpen(false)} />;
 }
 
-export default function Kanban({ board, title, open, onOp, onAskDelete, onOpenCard }: {
-  board: Board; title: string; open: string | null; onOp: (op: Op) => void; onAskDelete: (what: Doomed) => void; onOpenCard: (id: string, comment?: boolean) => void;
+export default function Kanban({ ws, board, title, open, onOp, onAskDelete, onOpenCard }: {
+  ws: string; board: Board; title: string; open: string | null; onOp: (op: Op) => void; onAskDelete: (what: Doomed) => void; onOpenCard: (id: string, comment?: boolean) => void;
 }) {
   const [editing, setEditing] = useState<string | null>(null); // the card whose title is being edited
   const [renaming, setRenaming] = useState<string | null>(null); // the column whose name is being edited
@@ -175,11 +176,13 @@ export default function Kanban({ board, title, open, onOp, onAskDelete, onOpenCa
     const items = card.checklists.flatMap((c) => c.items);
     const done = items.filter((i) => i.done).length;
     const late = items.some((i) => isLate(i, day));
+    const files = card.attachments?.length ?? 0;
+    const cover = card.cover ? card.attachments?.find((a) => a.id === card.cover) : undefined;
     return (
       <article key={card.id} data-card={card.id} tabIndex={0} draggable={editing !== card.id} aria-label={card.title}
         aria-keyshortcuts="Enter Delete Alt+ArrowUp Alt+ArrowDown Alt+ArrowLeft Alt+ArrowRight"
         aria-current={open === card.id || undefined}
-        className={`kb-card${dragging === card.id ? ' dragging' : ''}${open === card.id ? ' open' : ''}${mark}`}
+        className={`kb-card${cover ? ' has-cover' : ''}${dragging === card.id ? ' dragging' : ''}${open === card.id ? ' open' : ''}${mark}`}
         onClick={() => { if (editing !== card.id) onOpenCard(card.id); }} onKeyDown={(e) => cardKey(e, card)}
         onDragStart={(e) => {
           e.dataTransfer.effectAllowed = 'move';
@@ -188,6 +191,7 @@ export default function Kanban({ board, title, open, onOp, onAskDelete, onOpenCa
           requestAnimationFrame(() => setDragging(dragId.current));
         }}
         onDragEnd={endDrag}>
+        {cover && <FileImg ws={ws} board={board.id} card={card.id} a={cover} className="kb-cover" />}
         {editing === card.id
           ? <TitleField value={card.title} onSave={(t) => onOp({ kind: 'card', cardId: card.id, title: t })} onDone={() => { setEditing(null); focusCard(card.id); }} />
           : <h3 className="kb-title">{card.title}</h3>}
@@ -197,9 +201,10 @@ export default function Kanban({ board, title, open, onOp, onAskDelete, onOpenCa
           <div className="kb-labels">{labels.map((l) => <span key={l.id} className="kb-label" style={{ '--a': l.color } as CSSProperties}>{l.name}</span>)}</div>
         )}
         {card.due && <div className="kb-due">{dueText(card.due)}</div>}
-        {(card.comments.length > 0 || items.length > 0) && (
+        {(card.comments.length > 0 || items.length > 0 || files > 0) && (
           <div className="kb-counts">
             {card.comments.length > 0 && <span title="Comments"><MessageSquare size={13} aria-label="Comments" /> {card.comments.length}</span>}
+            {files > 0 && <span title="Attachments"><Paperclip size={13} aria-label="Attachments" /> {files}</span>}
             {items.length > 0 && <span title={late ? 'Checklist done: an item is late' : 'Checklist done'} className={late ? 'late' : done === items.length ? 'all' : ''}><ListChecks size={13} aria-label="Checklist" /> {done}/{items.length}</span>}
           </div>
         )}

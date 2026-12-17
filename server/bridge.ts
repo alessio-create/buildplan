@@ -4,9 +4,9 @@ import type { Plugin, Connect } from 'vite';
 import type { ServerResponse } from 'node:http';
 import { claudeVersion, runClaude } from './claude.ts';
 import {
-  NotFound, changeBoard, createBoard, createWorkspace, deleteBoard, deleteWorkspace, listWorkspaces, readWorkspace, renameBoard, renameWorkspace, revision,
+  NotFound, attachFile, changeBoard, createBoard, createWorkspace, deleteBoard, deleteWorkspace, listWorkspaces, readAttachment, readWorkspace, renameBoard, renameWorkspace, revision,
 } from './store.ts';
-import { ID, ID_OF, ROUTES, type Op } from '../src/model.ts';
+import { FILE_MAX, ID, ID_OF, ROUTES, isImage, type Op } from '../src/model.ts';
 
 const MAX_BODY = 1_000_000;
 
@@ -18,6 +18,19 @@ function readBody(req: Connect.IncomingMessage, res: ServerResponse, done: (body
     if (body.length > MAX_BODY) { res.statusCode = 413; res.end('Too large'); req.destroy(); }
   });
   req.on('end', () => { if (!res.writableEnded) done(body); });
+}
+
+/** A file's bytes as sent, up to FILE_MAX: past it the answer is 413 and the rest is not read. */
+function readBytes(req: Connect.IncomingMessage, res: ServerResponse, done: (bytes: Buffer) => void) {
+  const tooBig = () => { res.statusCode = 413; res.end(JSON.stringify({ error: 'A file is up to 10 MB.' })); };
+  if (Number(req.headers['content-length']) > FILE_MAX) { tooBig(); req.resume(); return; } // read to its end unkept, so the sender gets the 413
+  const parts: Buffer[] = [];
+  let size = 0;
+  req.on('data', (d: Buffer) => {
+    size += d.length;
+    if (size > FILE_MAX) { if (!res.writableEnded) tooBig(); req.destroy(); } else parts.push(d);
+  });
+  req.on('end', () => { if (!res.writableEnded) done(Buffer.concat(parts)); });
 }
 
 // Only the app itself may use your subscription: same origin plus a header a web page
@@ -58,6 +71,11 @@ function trusted(req: Connect.IncomingMessage) {
  *   POST   .../boards/<boardId>/views { name, type: kanban | dashboard, id? }   a view; a Dashboard gets the default tiles
  *   PATCH  .../views/<viewId> { name?, filter?, widgets? }   rename, its filter, its tiles (a Dashboard's), never logged on a card
  *   DELETE .../views/<viewId>                                never the board's last Kanban view
+ *   POST   .../cards/<cardId>/attachments   the file's bytes as the body (10 MB at most, else 413), its name in the
+ *          x-file-name header and who in x-by (both URI-encoded), its type in content-type. The id is made here. 201 and the board.
+ *   GET    .../attachments/<attachmentId>   the file, with the type it was kept with, never sniffed; only a PNG, JPEG, GIF
+ *          or WebP is shown inline, anything else (SVG, HTML) only downloads, and none runs any script on this origin.
+ *   PATCH  .../attachments/<attachmentId> { name }   DELETE .../attachments/<attachmentId>   its file goes with it
  * Errors answer { error } in plain words: 400 for a bad name or id, 404 for none, 500 for a file that cannot be read.
  */
 function workspaces(req: Connect.IncomingMessage, res: ServerResponse) {
@@ -90,6 +108,30 @@ function workspaces(req: Connect.IncomingMessage, res: ServerResponse) {
     return end(405);
   }
   if (!board) return m === 'POST' ? run((b) => createBoard(ws, b.name), 201) : end(405);
+  if (part.length && part[2] === 'attachments' && (m === 'GET' || m === 'POST')) {
+    if (m === 'POST' && part.length === 3) {
+      return readBytes(req, res, (bytes) => {
+        // Headers carry Latin-1 only: the name and who come URI-encoded.
+        const header = (h: string) => { try { return req.headers[h] === undefined ? undefined : decodeURIComponent(String(req.headers[h])); } catch { return ''; } };
+        try { end(201, attachFile(ws, board, part[1], bytes, header('x-file-name'), req.headers['content-type'], header('x-by')).board); } catch (e) {
+          end(e instanceof NotFound ? 404 : 400, { error: (e as Error).message });
+        }
+      });
+    }
+    if (m === 'GET' && part.length === 4) {
+      let got;
+      try { got = readAttachment(ws, board, part[1], part[3]); } catch (e) { return end(e instanceof NotFound ? 404 : 400, { error: (e as Error).message }); }
+      const { attachment: a, bytes } = got;
+      const ascii = a.name.replace(/[^\x20-\x7e]|["\\]/g, '_');
+      res.writeHead(200, {
+        'content-type': a.type, 'content-length': bytes.length, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff',
+        'content-security-policy': "default-src 'none'; sandbox", 'cross-origin-resource-policy': 'same-origin',
+        'content-disposition': `${isImage(a) ? 'inline' : 'attachment'}; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(a.name)}`,
+      });
+      return res.end(bytes);
+    }
+    return end(405);
+  }
   if (part.length) {
     const kind = (Object.keys(ROUTES) as Op['kind'][]).find((k) => ROUTES[k][0] === m && ROUTES[k][1] === shape);
     if (!kind) return end(405);

@@ -60,12 +60,15 @@ interface Card {
   comments: Comment[];
   createdAt: string;
   activity?: Activity[];      // each change in a sentence, written by the server; the last 200
+  attachments?: Attachment[]; // files on it; their bytes in ~/.buildplan/files/<workspace id>/<attachment id>, never in the JSON
+  cover?: Id;                 // an image attachment of the card, shown on top of it on the board
 }
 
 interface Checklist { id: Id; title: string; items: ChecklistItem[]; hideDone?: boolean }   // hideDone: ticked items folded away
 interface ChecklistItem { id: Id; text: string; done: boolean; due?: string; who?: string }
 interface Comment { id: Id; author: string; text: string; at: string; edited?: string }
 interface Activity { id: Id; at: string; by: string; text: string }   // "moved from In coda to In corso", by whom, when
+interface Attachment { id: Id; name: string; type: string; size: number; at: string; by: string }  // type: an image type only when the bytes are one
 
 interface View {
   id: Id;
