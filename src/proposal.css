@@ -109,7 +109,9 @@
     max-width: none; padding: 0; font-size: 11pt;
   }
   .pp-sec { padding-top: 0; }
-  .pp-sec + .pp-sec { break-before: page; }
+  .pp-sec + .pp-sec { margin-top: 36px; }
+  .pp-sec-price { break-inside: avoid; }
+  .pp-sec-board { break-before: page; margin-top: 0; }
   .pp-head + .pp-sec { padding-top: 28px; }
   .pp h2, .pp h3 { break-after: avoid; }
 }

@@ -13,7 +13,7 @@ export interface Proposal {
   board: string;
   date: string;                // YYYY-MM-DD, the day it was made
   rate: number;                // € per hour
-  /** The billable cards (hours > 0), in board order: what is paid. */
+  /** The billable cards (hours > 0), in the order the work happens (the timeline's; cards without days after them, in board order): what is paid. */
   phases: { title: string; text: string; hours: number; euro: number }[];
   /** The cards without hours: the client's own tasks, no price. */
   yours: { title: string; text: string }[];
@@ -119,20 +119,28 @@ export function proposal(ws: Workspace, board: Board, options: ProposalOptions):
   const payments = shares.length && Math.abs(shares.reduce((a, b) => a + b, 0) - 100) < 1e-9
     ? split(total, shares).map((e, i) => ({ share: shares[i], when: shares.length === 3 ? MOMENTS[i] : `rata ${i + 1}`, euro: e }))
     : [];
-  // The Gantt: the cards with days; a dependency on a card without days (no length) is left out.
+  // The Gantt: the cards with days. A card without days has no length: a dependency on it passes through to what it waits for.
   const timed = cards.filter((c) => (c.days ?? 0) > 0);
   const ids = new Set(timed.map((c) => c.id));
+  const byId = new Map(board.cards.map((c) => [c.id, c]));
+  const via = (id: string, seen = new Set<string>()): string[] => {
+    if (ids.has(id)) return [id];
+    if (seen.has(id)) return [];
+    seen.add(id);
+    return (byId.get(id)?.dependsOn ?? []).flatMap((d) => via(d, seen));
+  };
   let timeline: Proposal['timeline'] = [];
+  const startOf = new Map<string, string>();
   try {
-    timeline = schedule(timed.map((c) => ({ id: c.id, days: c.days!, deps: c.dependsOn.filter((d) => ids.has(d)), c })), options.start, board.holidays)
-      .map((t) => ({ title: noDash(t.c.title), start: t.start, last: t.last, yours: !((t.c.hours ?? 0) > 0) }))
+    timeline = schedule(timed.map((c) => ({ id: c.id, days: c.days!, deps: [...new Set(c.dependsOn.flatMap((d) => via(d)))], c })), options.start, board.holidays)
+      .map((t) => { startOf.set(t.c.id, t.start); return { title: noDash(t.c.title), start: t.start, last: t.last, yours: !((t.c.hours ?? 0) > 0) }; })
       .sort((x, y) => x.start.localeCompare(y.start)); // in time order, so the bars step down (board order on a tie)
   } catch { /* ponytail: a dependency cycle (the app refuses one; a hand-edited file could hold it) drops the timeline */ }
   const end = timeline.reduce<string | undefined>((a, t) => (!a || t.last > a ? t.last : a), undefined);
   const labels = new Map(board.labels.map((l) => [l.id, l]));
   return {
     v: 1, client: noDash(ws.name), board: noDash(board.name), date: options.today, rate: ws.rate,
-    phases: billed.map((c) => ({ title: noDash(c.title), text: short(c.description), hours: c.hours!, euro: cents(c.hours! * ws.rate) })),
+    phases: [...billed].sort((x, y) => (startOf.get(x.id) ?? '~').localeCompare(startOf.get(y.id) ?? '~')).map((c) => ({ title: noDash(c.title), text: short(c.description), hours: c.hours!, euro: cents(c.hours! * ws.rate) })),
     yours: cards.filter((c) => !((c.hours ?? 0) > 0)).map((c) => ({ title: noDash(c.title), text: short(c.description) })),
     hours, total, payments, start: options.start, end, timeline,
     columns: options.withBoard
@@ -186,8 +194,17 @@ export async function encodeProposal(p: Proposal): Promise<string> {
   return toBase64Url(await pipe(new TextEncoder().encode(JSON.stringify(bare)), new CompressionStream('deflate-raw')));
 }
 /** The proposal in a link, checked: anyone can write a link, so only the fields above, of the right kind, come through. */
-export async function decodeProposal(code: string): Promise<Proposal> {
-  return checkProposal(JSON.parse(new TextDecoder().decode(await pipe(fromBase64Url(code), new DecompressionStream('deflate-raw')))));
+export async function decodeProposal(code: string, cap = 1 << 20): Promise<Proposal> {
+  const reader = new Blob([fromBase64Url(code) as BlobPart]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader();
+  const parts: Uint8Array[] = [];
+  for (let n = 0; ;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    n += value.length;
+    if (n > cap) { await reader.cancel(); throw new Error('The link is too long.'); }
+    parts.push(value);
+  }
+  return checkProposal(JSON.parse(await new Blob(parts as BlobPart[]).text()));
 }
 
 const O = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : {});

@@ -101,7 +101,7 @@ export function ProposalView({ p, ref }: { p: Proposal; ref?: Ref<HTMLElement> }
         </section>
       )}
 
-      <section className="pp-sec">
+      <section className="pp-sec pp-sec-price">
         <h2>Prezzo e pagamenti</h2>
         <p className="pp-price"><b>{euro(p.total)}</b><span>{num(p.hours)} ore di lavoro stimate a {euro(p.rate)} l'ora</span></p>
         {p.payments.length > 0 && (
@@ -118,7 +118,7 @@ export function ProposalView({ p, ref }: { p: Proposal; ref?: Ref<HTMLElement> }
       </section>
 
       {p.columns && p.columns.length > 0 && (
-        <section className="pp-sec">
+        <section className="pp-sec pp-sec-board">
           <h2>La board</h2>
           <p className="pp-lead">Il lavoro com'è organizzato oggi, colonna per colonna.</p>
           <div className="pp-board">
@@ -155,10 +155,12 @@ export const pageHtml = (p: Proposal, body: string) => `<!doctype html>
 
 /** Print a page from a hidden frame: the print dialog shows the proposal alone, whatever is on screen. */
 function printPage(html: string) {
+  document.querySelectorAll('iframe.pp-print').forEach((old) => old.remove()); // one whose afterprint never came
   const f = document.createElement('iframe');
+  f.className = 'pp-print';
   f.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0';
   f.srcdoc = html;
-  f.onload = () => { f.contentWindow?.print(); setTimeout(() => f.remove(), 1000); };
+  f.onload = () => { const w = f.contentWindow!; w.onafterprint = () => f.remove(); w.print(); };
   document.body.append(f);
 }
 

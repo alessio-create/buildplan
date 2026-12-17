@@ -68,18 +68,18 @@ function testBoard(): { ws: ReturnType<typeof newWorkspace>; b: Board } {
 }
 const opts = { start: '2027-01-07', withBoard: true, today: '2026-12-17' };
 
-test('proposal: phases in board order, hours × rate, the unbilled card apart and out of the price', () => {
+test('proposal: phases in the order the work happens, hours × rate, the unbilled card apart and out of the price', () => {
   const { ws, b } = testBoard();
   const p = proposal(ws, b, opts);
-  // board order: Ricevuto (PRD, Login, Prova del cliente) before In corso (Interviste)
-  assert.deepEqual(p.phases.map((x) => [x.title, x.hours, x.euro]), [['PRD', 6.5, 357.5], ['Login', 5, 275], ['Interviste', 4, 220]]);
+  // the timeline's order (Interviste first), not the board's (Interviste sits in In corso, after Ricevuto)
+  assert.deepEqual(p.phases.map((x) => [x.title, x.hours, x.euro]), [['Interviste', 4, 220], ['PRD', 6.5, 357.5], ['Login', 5, 275]]);
   assert.deepEqual(p.yours.map((x) => x.title), ['Prova del cliente']);
   assert.equal(p.hours, 15.5);
   assert.equal(p.total, 852.5); // gantt.mjs: | **Totale** | ... | 15.5 | 852,50 € |
   assert.deepEqual(p.payments, [
     { share: 30, when: MOMENTS[0], euro: 255.75 }, { share: 40, when: MOMENTS[1], euro: 341 }, { share: 30, when: MOMENTS[2], euro: 255.75 },
   ]);
-  assert.equal(p.phases[0].text, 'About PRD.'); // the first paragraph only
+  assert.equal(p.phases[1].text, 'About PRD.'); // the first paragraph only
   // the timeline: gantt.mjs's dates, in time order, the client's card marked, the end its last working day
   assert.deepEqual(p.timeline.map((t) => [t.title, t.start, t.last, t.yours]), [
     ['Interviste', '2027-01-07', '2027-01-08', false], ['PRD', '2027-01-11', '2027-01-13', false],
@@ -142,3 +142,29 @@ test('link: the proposal round-trips through #proposal=, covers left out; a forg
   assert.throws(() => checkProposal({ v: 2 }), /Not a Buildplan proposal/);
   await assert.rejects(decodeProposal('not-a-proposal'));
 });
+
+test('timeline: a dependency on a card without days passes through to what that card waits for', () => {
+  const ws = newWorkspace('Studio Prova');
+  const b = newBoard('Catena');
+  ws.boards.push(b);
+  const col = b.columns[0].id;
+  const add = (title: string, days: number | null, deps: string[] = []) => {
+    applyOp(b, { kind: 'addCard', columnId: col, title });
+    const c = b.cards[b.cards.length - 1];
+    applyOp(b, { kind: 'card', cardId: c.id, hours: 1, days, dependsOn: deps });
+    return c.id;
+  };
+  const a = add('A', 2);
+  const mid = add('Senza giorni', null, [a]);
+  add('C', 1, [mid]);
+  const t = proposal(ws, b, { start: '2027-01-04', withBoard: false, today: '2026-12-17' }).timeline;
+  assert.deepEqual(t.map((x) => [x.title, x.start, x.last]), [['A', '2027-01-04', '2027-01-05'], ['C', '2027-01-06', '2027-01-06']]);
+});
+
+test('link: one that inflates past the cap is refused before it is read', async () => {
+  const big = { v: 1, client: 'x'.repeat(5000) };
+  const code = toB64(await deflate(JSON.stringify(big)));
+  await assert.rejects(decodeProposal(code, 1000), /too long/);
+});
+const deflate = async (t: string) => new Uint8Array(await new Response(new Blob([t]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer());
+const toB64 = (u: Uint8Array) => btoa(String.fromCharCode(...u)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
