@@ -13,12 +13,11 @@ import { Rich } from './Chat.tsx';
 import Labels from './Labels.tsx';
 import { fileUrl, readMe, saveMe, showFile } from './boards.ts';
 import {
-  cardsIn, isImage, isLate, newId, today, waitsFor,
-  type Activity as ActivityLine, type Attachment, type Board, type Card, type Checklist, type Comment, type Label, type Op,
+  cardsIn, isImage, isLate, labelsOf, newId, today, waitsFor,
+  type Activity as ActivityLine, type Attachment, type Board, type Card, type Checklist, type Comment, type Op,
 } from './model.ts';
 import './card.css';
 
-const GROUPS: [Label['group'], string][] = [['priority', 'Priority'], ['type', 'Type'], ['phase', 'Phase'], ['other', 'Other']];
 const dayText = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 const rtf = new Intl.RelativeTimeFormat('en', { numeric: 'auto' });
 /** "just now", "5 minutes ago", "yesterday", then the date. */
@@ -434,7 +433,7 @@ function Tags({ board, card, onOp, onAskDelete }: { board: Board; card: Card; on
   const pop = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
-  const on = GROUPS.flatMap(([g]) => board.labels.filter((l) => l.group === g && card.labelIds.includes(l.id)));
+  const on = labelsOf(board, card.labelIds);
   // Placed under its button, or above it when there is no room below; inside the window either way.
   useLayoutEffect(() => {
     const el = pop.current, b = button.current;
@@ -448,7 +447,7 @@ function Tags({ board, card, onOp, onAskDelete }: { board: Board; card: Card; on
   }, [open]);
   return (
     <div className="cw-tags" role="group" aria-label="Labels">
-      {on.map((l) => <span key={l.id} className="cw-tag" style={{ '--a': l.color } as CSSProperties}>{l.name}</span>)}
+      {on.map((l) => <span key={l.id} className="cw-tag chip" style={{ '--a': l.color } as CSSProperties}>{l.name}</span>)}
       <button ref={button} type="button" className={`cw-tag-add${on.length ? '' : ' empty'}`} aria-haspopup="true" aria-expanded={open}
         aria-label={on.length ? 'Change the labels' : undefined} onClick={() => pop.current?.togglePopover()}>
         <Plus size={13} />{!on.length && 'Add a label'}

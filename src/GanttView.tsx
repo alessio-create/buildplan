@@ -5,7 +5,7 @@
 // days are counted and listed above, never drawn. On a phone, a list with the dates in words.
 import { useRef, useState, type CSSProperties, type PointerEvent } from 'react';
 import { CalendarX2 } from 'lucide-react';
-import { Popover, StartDate } from './Bar.tsx';
+import { Popover, StartDate, ViewTip, deliveryMeta, words } from './Bar.tsx';
 import { cardsIn, today, type Board, type Op } from './model.ts';
 import { phasesOf } from './plan.ts';
 import { boardSchedule, holidaysOf, startOf, workingDays } from './proposal.ts';
@@ -14,7 +14,6 @@ import './gantt.css';
 const DAY = 86400000;
 const dayN = (iso: string) => Date.parse(`${iso}T00:00:00Z`) / DAY;
 const isoOf = (n: number) => new Date(n * DAY).toISOString().slice(0, 10);
-const words = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
 const daysText = (n: number) => (n === 1 ? '1 day' : `${n} days`);
 
 export default function GanttView({ board, title, onOp, onOpenCard }: { board: Board; title: string; onOp: (op: Op) => void; onOpenCard: (id: string) => void }) {
@@ -66,25 +65,26 @@ export default function GanttView({ board, title, onOp, onOpenCard }: { board: B
 
   return (
     <section className="gantt" aria-label={`${title}, Gantt`}>
-      <div className="gt-head">
-        <h1 className="gt-title">{title}</h1>
-        <StartDate label="Start" className="gt-start" start={start} isSet={!!board.start} onOp={onOp} />
-        <span className="gt-meta">{board.start ? '' : 'next Monday · '}{end ? `delivery ${words(end)}` : 'no card has days yet'}</span>
-        <span className="spacer" />
-        <span className="gt-hint">Drag a bar's right end to change its days</span>
-        <Popover className={`gt-nodays${noDays.length ? ' some' : ''}`} align="right" label={<><CalendarX2 size={14} /> {noDays.length} without days</>}>
-          {() => (
-            <div className="pop-section">
-              <div className="pop-label">No days: not on the Gantt</div>
-              {noDays.length ? (
-                <>
-                  <p className="map-none">Open one and set its Days to put it on the plan.</p>
-                  {noDays.map((c) => <button key={c.id} type="button" className="pop-item compact" onClick={() => onOpenCard(c.id)}><span className="gt-ell">{c.title}</span></button>)}
-                </>
-              ) : <p className="map-none">Every card has days.</p>}
-            </div>
-          )}
-        </Popover>
+      <div className="gt-head view-bar">
+        <h1 className="gt-title view-title">{title}</h1>
+        <span className="gt-meta view-meta">{deliveryMeta(!!board.start, end)}</span>
+        <div className="view-tools">
+          <StartDate label="Start" className="gt-start view-date" start={start} isSet={!!board.start} onOp={onOp} />
+          <Popover className={`gt-nodays${noDays.length ? ' some' : ''}`} align="right" label={<><CalendarX2 size={14} /> <span>{noDays.length}<span className="gt-nodays-words"> without days</span></span></>}>
+            {() => (
+              <div className="pop-section">
+                <div className="pop-label">No days: not on the Gantt</div>
+                {noDays.length ? (
+                  <>
+                    <p className="map-none">Open one and set its Days to put it on the plan.</p>
+                    {noDays.map((c) => <button key={c.id} type="button" className="pop-item compact" onClick={() => onOpenCard(c.id)}><span className="gt-ell">{c.title}</span></button>)}
+                  </>
+                ) : <p className="map-none">Every card has days.</p>}
+              </div>
+            )}
+          </Popover>
+          <ViewTip>Drag a bar's right end to change its days. A click on a bar or a title opens its card. The dates are working days from the start, each card after the cards it waits for.</ViewTip>
+        </div>
       </div>
       {rows.length ? (
         <div className="gt-chart">

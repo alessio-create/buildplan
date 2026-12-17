@@ -1,17 +1,20 @@
-// Share as a proposal (docs/plan.md, phase 8). ProposalView draws a proposal (src/proposal.ts) read-only, in Italian:
-// the same view is the dialog's preview, the PDF (printed from a page of its own, so nothing of the app comes along),
-// the downloaded page (its HTML and CSS, no script, no request) and the page a #proposal= link opens (ProposalPage).
-// The same dialog shares the plan (src/plan.ts, Plan.tsx PlanView) from the Document view: the same PDF, page and link.
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type Ref } from 'react';
-import { Download, ExternalLink, FileText, Link2, X } from 'lucide-react';
+// Share any view (docs/plan.md, phases 8 and 12). The Share dialog picks what goes (src/share.ts Share: the plan, the
+// proposal, the Gantt, the board, a Dashboard), builds it once, draws it on the client's sheet (proposal.css) and sends it
+// by one of the outputs: the PDF (printed from a page of its own, so nothing of the app comes along), the downloaded page
+// (its HTML and CSS, no script, no request) or the link (#share=, opened by SharePage; the older #proposal= and #plan= too).
+// ProposalView draws a proposal, in Italian; the plan's PlanView is in Plan.tsx; the other kinds are drawn here.
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type Ref } from 'react';
+import { ChartGantt, ChartPie, Columns3, Download, ExternalLink, FileText, Globe, Link2, Receipt, X } from 'lucide-react';
 import { StartDate, asModal } from './Bar.tsx';
 import { api, fileUrl } from './boards.ts';
-import { isImage, type Attachment, type Board, type Op, type Workspace } from './model.ts';
-import {
-  PROPOSAL_BASE, WARRANTY, article, decodeProposal, encodeProposal, euro, fileSlug, longDate, num, proposal, startOf, type Proposal,
-} from './proposal.ts';
+import { isImage, type Attachment, type Board, type Op, type View, type Workspace } from './model.ts';
+import { SHARE_BASE, WARRANTY, article, euro, longDate, num, startOf, type Proposal } from './proposal.ts';
 import { PlanView } from './Plan.tsx';
-import { PLAN_TEXT, encodePlan, plan, planSlug, type Lang } from './plan.ts';
+import { PLAN_TEXT, dayText, type Lang } from './plan.ts';
+import { shares } from './dashboard.ts';
+import {
+  buildShare, decodeShare, encodeShare, shareLang, shareSlug, shareTitle, type BoardShare, type DashboardShare, type GanttShare, type Share, type ShareKind,
+} from './share.ts';
 import './proposal.css';
 import css from './proposal.css?inline';
 import interUrl from '@fontsource-variable/inter/files/inter-latin-wght-normal.woff2?url';
@@ -21,8 +24,14 @@ const DAY = 86400000;
 const dayN = (iso: string) => Date.parse(`${iso}T00:00:00Z`) / DAY;
 const short = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+/** "20 Jan 2027" */
+const dueDay = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-function Gantt({ rows }: { rows: Proposal['timeline'] }) {
+type Bar = { title: string; start: string; last: string; yours: boolean };
+/** A timeline: a label and a bar per card on one scale, in groups (a phase's name over its bars; none for the proposal's one). */
+function Gantt({ groups, lang }: { groups: { name?: string; color?: string; bars: Bar[] }[]; lang: Lang }) {
+  const rows = groups.flatMap((g) => g.bars);
   const from = Math.min(...rows.map((t) => dayN(t.start)));
   const span = Math.max(...rows.map((t) => dayN(t.last))) + 1 - from;
   const at = (n: number) => `${((n - from) / span) * 100}%`;
@@ -32,22 +41,54 @@ function Gantt({ rows }: { rows: Proposal['timeline'] }) {
   const step = Math.ceil(mondays.length / 7);
   const ticks = mondays.filter((_, i) => i % step === 0).filter((n) => (n - from) / span < 0.92);
   const any = (yours: boolean) => rows.some((t) => t.yours === yours);
+  const T = lang === 'it' ? { ours: 'Lavoro nostro', yours: 'A cura vostra' } : { ours: 'Our work', yours: 'Your activities' };
   return (
     <div className="pp-gantt">
       <div className="pp-g-row pp-g-axisrow"><span /><div className="pp-g-axis">
         {ticks.map((n) => <span key={n} style={{ left: at(n) }}>{short(new Date(n * DAY).toISOString())}</span>)}
       </div></div>
-      {rows.map((t, i) => (
-        <div key={i} className="pp-g-row">
-          <span title={t.title}>{t.title}</span>
-          <div className="pp-g-track" title={`${longDate(t.start)} - ${longDate(t.last)}`}>
-            <i className={`pp-g-bar${t.yours ? ' yours' : ''}`} style={{ left: at(dayN(t.start)), width: `${((dayN(t.last) + 1 - dayN(t.start)) / span) * 100}%` }} />
-          </div>
+      {groups.map((g, i) => (
+        <div key={i} className="pp-g-group" style={g.color ? { '--a': g.color } as CSSProperties : undefined}>
+          {g.name && <p className="pp-g-phase">{g.color && <i aria-hidden="true" />}{g.name}</p>}
+          {g.bars.map((t, j) => (
+            <div key={j} className="pp-g-row">
+              <span title={t.title}>{t.title}</span>
+              <div className="pp-g-track" title={`${dayText(t.start, lang)} - ${dayText(t.last, lang)}`}>
+                <i className={`pp-g-bar${t.yours ? ' yours' : ''}`} style={{ left: at(dayN(t.start)), width: `${((dayN(t.last) + 1 - dayN(t.start)) / span) * 100}%` }} />
+              </div>
+            </div>
+          ))}
         </div>
       ))}
       {any(true) && (
-        <p className="pp-g-legend">{any(false) && <span><i />Lavoro nostro</span>}<span><i className="yours" />A cura vostra</span></p>
+        <p className="pp-g-legend">{any(false) && <span><i />{T.ours}</span>}<span><i className="yours" />{T.yours}</span></p>
       )}
+    </div>
+  );
+}
+
+type Column = { name: string; color: string; cards: { title: string; labels: { name: string; color: string }[]; cover?: string; due?: string; done?: number; items?: number }[] };
+/** A board read-only: its columns side by side, each card with its labels (and in a board share its due date and checklist count). */
+function Columns({ cols }: { cols: Column[] }) {
+  return (
+    <div className="pp-board">
+      {cols.map((c, i) => (
+        <div key={i} className="pp-col" style={{ '--a': c.color } as CSSProperties}>
+          <h3><i />{c.name}<small>{c.cards.length}</small></h3>
+          {c.cards.map((k, j) => (
+            <div key={j} className="pp-card">
+              {k.cover && <img src={k.cover} alt="" />}
+              <span>{k.title}</span>
+              {k.labels.length > 0 && (
+                <div className="pp-tags">{k.labels.map((l, n) => <span key={n} className="pp-tag" style={{ '--a': l.color } as CSSProperties}>{l.name}</span>)}</div>
+              )}
+              {(k.due || k.items) && (
+                <p className="pp-card-meta">{k.due && <span>Due {dueDay(k.due)}</span>}{k.items ? <span>{k.done} of {k.items} steps done</span> : null}</p>
+              )}
+            </div>
+          ))}
+        </div>
+      ))}
     </div>
   );
 }
@@ -102,7 +143,7 @@ export function ProposalView({ p, ref }: { p: Proposal; ref?: Ref<HTMLElement> }
             {article(first, 'Dal')}<b>{longDate(first)}</b>{p.end && <>, con la consegna prevista {article(p.end, 'il')}<b>{longDate(p.end)}</b></>}.
             I giorni sono lavorativi, dal lunedì al venerdì, festivi esclusi.
           </p>
-          <Gantt rows={p.timeline} />
+          <Gantt groups={[{ bars: p.timeline }]} lang="it" />
         </section>
       )}
 
@@ -126,27 +167,138 @@ export function ProposalView({ p, ref }: { p: Proposal; ref?: Ref<HTMLElement> }
         <section className="pp-sec pp-sec-board">
           <h2>La board</h2>
           <p className="pp-lead">Il lavoro com'è organizzato oggi, colonna per colonna.</p>
-          <div className="pp-board">
-            {p.columns.map((c, i) => (
-              <div key={i} className="pp-col" style={{ '--a': c.color } as CSSProperties}>
-                <h3><i />{c.name}<small>{c.cards.length}</small></h3>
-                {c.cards.map((k, j) => (
-                  <div key={j} className="pp-card">
-                    {k.cover && <img src={k.cover} alt="" />}
-                    <span>{k.title}</span>
-                    {k.labels.length > 0 && (
-                      <div className="pp-tags">{k.labels.map((l, n) => <span key={n} className="pp-tag" style={{ '--a': l.color } as CSSProperties}>{l.name}</span>)}</div>
-                    )}
-                  </div>
-                ))}
-              </div>
-            ))}
-          </div>
+          <Columns cols={p.columns} />
         </section>
       )}
       <footer className="pp-foot">Proposta preparata con Buildplan.</footer>
     </article>
   );
+}
+
+/** The head every English share starts with: what it is, the board, for whom and when, and its figures. */
+function Head({ eyebrow, s, figures, children }: { eyebrow: string; s: Share; figures: [string, ReactNode][]; children?: ReactNode }) {
+  return (
+    <header className="pp-head">
+      <p className="pp-eyebrow">{eyebrow}</p>
+      <h1>{s.board}</h1>
+      <p className="pp-meta">For {s.client}{s.date && <> · {dayText(s.date, 'en')}</>}</p>
+      <dl className="pp-figures" style={{ '--n': figures.length } as CSSProperties}>
+        {figures.map(([dt, dd]) => <div key={dt}><dt>{dt}</dt><dd>{dd}</dd></div>)}
+      </dl>
+      {children}
+    </header>
+  );
+}
+
+/** The Gantt, read-only: the bars by phase over the working days. */
+function TimelineView({ s, ref }: { s: GanttShare; ref?: Ref<HTMLElement> }) {
+  const T = PLAN_TEXT.en;
+  const bars = s.phases.reduce((n, p) => n + p.bars.length, 0);
+  return (
+    <article className="pp" lang="en" ref={ref}>
+      <Head eyebrow="Timeline" s={s} figures={[['Start', dayText(s.start, 'en')], ['Delivery', s.end ? dayText(s.end, 'en') : T.toSet], ['Activities', bars + s.undated]]}>
+        <p className="pp-lead">{T.intro(s.board, dayText(s.start, 'en'), s.end && dayText(s.end, 'en'))} {T.workdays}</p>
+      </Head>
+      <section className="pp-sec">
+        <h2>The work over time</h2>
+        {bars ? <Gantt groups={s.phases} lang="en" /> : <p className="pp-lead">No activity has its length yet.</p>}
+        {s.undated > 0 && <p className="pp-note">{count(s.undated, 'activity has', 'activities have')} no dates yet: {s.undated === 1 ? 'it is' : 'they are'} not on the timeline.</p>}
+      </section>
+      <footer className="pp-foot">Timeline prepared with Buildplan.</footer>
+    </article>
+  );
+}
+
+/** The Kanban, read-only. */
+function BoardShareView({ s, ref }: { s: BoardShare; ref?: Ref<HTMLElement> }) {
+  const cards = s.columns.flatMap((c) => c.cards);
+  const items = cards.reduce((n, k) => n + (k.items ?? 0), 0), done = cards.reduce((n, k) => n + (k.done ?? 0), 0);
+  return (
+    <article className="pp" lang="en" ref={ref}>
+      <Head eyebrow="Board" s={s} figures={[['Cards', cards.length], ['Columns', s.columns.length], ['Steps done', items ? `${done} of ${items}` : 'None yet']]}>
+        <p className="pp-lead">The work as it is organised today, column by column.</p>
+      </Head>
+      <section className="pp-sec pp-sec-cols"><Columns cols={s.columns} /></section>
+      <footer className="pp-foot">Board shared from Buildplan.</footer>
+    </article>
+  );
+}
+
+/** A tile's donut, drawn once: a ring with a slice per part, the total in the middle. */
+function Donut({ slices, total }: { slices: DashboardShare['tiles'][number]['slices']; total: number }) {
+  const R = 52, W = 20, C = 2 * Math.PI * R, gap = slices.length > 1 ? 2 : 0;
+  const sum = slices.reduce((n, x) => n + x.value, 0);
+  let at = 0;
+  return (
+    <svg viewBox="0 0 136 136" width="120" height="120" role="img" aria-label={slices.map((x) => `${x.name} ${x.value}`).join(', ')}>
+      <g transform="rotate(-90 68 68)">
+        {slices.map((x, i) => {
+          const len = (x.value / sum) * C, dash = Math.max(len - gap, 0.5);
+          const el = <circle key={i} cx="68" cy="68" r={R} fill="none" stroke={x.color} strokeWidth={W} strokeDasharray={`${dash} ${C - dash}`} strokeDashoffset={-at} />;
+          at += len;
+          return el;
+        })}
+      </g>
+      <text x="68" y="68" textAnchor="middle" dominantBaseline="central" className="ps-donut-n">{total}</text>
+    </svg>
+  );
+}
+
+/** A Dashboard's tiles as they were when shared: counts of cards and checklist items. */
+function DashboardShareView({ s, ref }: { s: DashboardShare; ref?: Ref<HTMLElement> }) {
+  const steps = s.tiles.find((t) => t.kind === 'progress');
+  return (
+    <article className="pp" lang="en" ref={ref}>
+      <Head eyebrow="Dashboard" s={s} figures={[['Cards', s.cards], ['Steps done', steps?.items ? `${steps.done} of ${steps.items}` : 'None yet'], ['View', s.view]]} />
+      <section className="pp-sec">
+        {s.tiles.length ? (
+          <div className="ps-tiles">
+            {s.tiles.map((t, i) => {
+              const pct = shares(t.slices.map((x) => x.value));
+              return (
+                <article key={i} className={`ps-tile is-${t.kind}`}>
+                  <h3>{t.title}</h3>
+                  {t.kind === 'progress' ? (t.items ? (
+                    <div className="ps-figure">
+                      <b>{Math.round((t.done / t.items) * 100)}%</b>
+                      <span className="ps-meter"><i style={{ width: `${(t.done / t.items) * 100}%` }} /></span>
+                      <small>{t.done} of {count(t.items, 'step')} done</small>
+                    </div>
+                  ) : <p className="pp-note">No checklist items yet.</p>)
+                    : t.kind === 'total' ? <div className="ps-figure"><b>{t.total}</b><small>{t.total === 1 ? 'card' : 'cards'}</small></div>
+                    : !t.slices.length ? <p className="pp-note">No cards here yet.</p>
+                    : (
+                      <div className={t.kind === 'pie' ? 'ps-pie' : ''}>
+                        {t.kind === 'pie' && <Donut slices={t.slices} total={t.total} />}
+                        <ul className={t.kind === 'pie' ? 'ps-legend' : 'ps-bars'}>
+                          {t.slices.map((x, j) => (
+                            <li key={j} style={{ '--a': x.color, '--w': `${(x.value / Math.max(...t.slices.map((y) => y.value))) * 100}%` } as CSSProperties}>
+                              <i aria-hidden="true" /><span>{x.name}</span><b>{x.value}</b>{t.kind === 'pie' && <small>{pct[j]}%</small>}
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                </article>
+              );
+            })}
+          </div>
+        ) : <p className="pp-lead">This view has no tile of cards or checklist items to share.</p>}
+      </section>
+      <footer className="pp-foot">Dashboard shared from Buildplan.</footer>
+    </article>
+  );
+}
+
+/** Any share, read-only, on the client's sheet. */
+export function ShareView({ s, ref }: { s: Share; ref?: Ref<HTMLElement> }) {
+  switch (s.kind) {
+    case 'plan': return <PlanView p={s} ref={ref} />;
+    case 'proposal': return <ProposalView p={s} ref={ref} />;
+    case 'gantt': return <TimelineView s={s} ref={ref} />;
+    case 'board': return <BoardShareView s={s} ref={ref} />;
+    case 'dashboard': return <DashboardShareView s={s} ref={ref} />;
+  }
 }
 
 /**
@@ -171,7 +323,7 @@ const pageHtml = (title: string, lang: string, body: string, fonts: string) => `
 <style>${fonts}html,body{margin:0;background:#0f0f0f}@media print{html,body{background:#fff}}${css}</style>
 </head><body>${body}</body></html>`;
 
-/** Print a page from a hidden frame: the print dialog shows the proposal alone, whatever is on screen. */
+/** Print a page from a hidden frame: the print dialog shows the share alone, whatever is on screen. */
 function printPage(html: string) {
   document.querySelectorAll('iframe.pp-print').forEach((old) => old.remove()); // one whose afterprint never came
   const f = document.createElement('iframe');
@@ -197,20 +349,37 @@ async function shrink(url: string): Promise<string> {
 
 const localDay = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 
+/** What Share can send, in the dialog's order. */
+const KINDS: [ShareKind, string, string, ReactNode][] = [
+  ['plan', 'Plan', 'Activities and dates, no prices', <FileText size={15} />],
+  ['proposal', 'Proposal', 'With prices and payments, in Italian', <Receipt size={15} />],
+  ['gantt', 'Gantt', 'The timeline, bars and dates', <ChartGantt size={15} />],
+  ['board', 'Board', 'Columns and cards', <Columns3 size={15} />],
+  ['dashboard', 'Dashboard', 'Its tiles as they are now', <ChartPie size={15} />],
+];
+/** Each view's own share: what Share picks first there. */
+export const naturalShare = (type?: View['type']): ShareKind => (type === 'document' ? 'plan' : type === 'gantt' ? 'gantt' : type === 'dashboard' ? 'dashboard' : 'board');
+
 /**
- * The Share button's dialog: the start date (the board's own, set here, in the Gantt or in the Document), the board in or
- * out, a preview, and the three ways to send it. With `plan` (from the Document view), the plan in its language instead of
- * the proposal: no price, no board.
+ * The Share dialog, the top bar's: what to send (preselected on the view on screen), its options, who can open it, and
+ * the outputs. The share is built once (buildShare); the PDF, the page and the link all read it.
  */
-export function ShareDialog({ ws, board, plan: planLang, onLang, onOp, onClose }: {
-  ws: string; board: Board; plan?: Lang; onLang?: (l: Lang) => void; onOp: (op: Op) => void; onClose: () => void;
-}) {
+export function ShareDialog({ ws, board, view, onOp, onClose }: { ws: string; board: Board; view?: View; onOp: (op: Op) => void; onClose: () => void }) {
   const [w, setW] = useState<Workspace | null>(null);
   // What the dialog says back (the app's toast sits under a modal dialog).
   const [said, setSaid] = useState('');
   useEffect(() => { api.get(ws).then(setW, (e) => setSaid((e as Error).message)); }, [ws]);
   const today = useMemo(localDay, []);
   const start = startOf(board, today);
+  const [kind, setKind] = useState<ShareKind>(() => naturalShare(view?.type));
+  // The Dashboard whose tiles go: the one on screen, else the board's first. The plan's language: the Document's on screen
+  // (changed here, changed there), else the board's first Document's, else English.
+  const dashboards = board.views.filter((v) => v.type === 'dashboard');
+  const [dashId, setDashId] = useState(view?.type === 'dashboard' ? view.id : dashboards[0]?.id);
+  const dashboard = dashboards.find((v) => v.id === dashId) ?? dashboards[0];
+  const [ownLang, setOwnLang] = useState<Lang>(board.views.find((v) => v.type === 'document')?.lang ?? 'en');
+  const lang = view?.type === 'document' ? view.lang ?? 'en' : ownLang;
+  const setLang = (l: Lang) => (view?.type === 'document' ? onOp({ kind: 'view', viewId: view.id, lang: l }) : setOwnLang(l));
   const [withBoard, setWithBoard] = useState(true);
   const [withCovers, setWithCovers] = useState(true);
   const withCover = board.cards.flatMap((c) => { const a = c.attachments?.find((x) => x.id === c.cover); return a && isImage(a) ? [{ c, a }] : []; });
@@ -221,108 +390,139 @@ export function ShareDialog({ ws, board, plan: planLang, onLang, onOp, onClose }
     Promise.all(withCover.map(async ({ c, a }) => [c.id, await small(c, a).catch(() => '')] as const))
       .then((all) => setCovers(Object.fromEntries(all.filter(([, u]) => u))), () => setCovers({}));
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  const p = useMemo(() => (w ? proposal(w, board, { start, withBoard, today, covers: withCovers && covers ? covers : undefined }) : null), [w, board, start, withBoard, withCovers, covers, today]);
-  const pl = useMemo(() => (w && planLang ? plan(w, board, { today, lang: planLang }) : null), [w, board, planLang, today]);
-  const view = useRef<HTMLElement>(null);
-  const [link, setLink] = useState('');
-  useEffect(() => { setLink(''); setSaid(''); }, [p, pl]);
+
+  // The share, built once from the board as it is: every output below reads this one. A host for links (a page online
+  // that checks who opens it) would be one more output reading the same share.
+  const s = useMemo(() => (w && (kind !== 'dashboard' || dashboard)
+    ? buildShare(kind, w, board, { today, start, lang, withBoard, covers: withCovers && covers ? covers : undefined, dashboard })
+    : null), [w, kind, board, today, start, lang, withBoard, withCovers, covers, dashboard]);
+  const preview = useRef<HTMLElement>(null);
+  const [opened, setOpened] = useState(''); // the last link, to open it here
+  useEffect(() => { setOpened(''); setSaid(''); }, [s]);
   const [fonts, setFonts] = useState<string | null>(null);
   useEffect(() => { fontFaces().then(setFonts); }, []);
-  const ready = !!p && (!planLang || !!pl) && covers !== null && fonts !== null;
-  const hash = planLang ? 'plan' : 'proposal';
+  const ready = !!s && fonts !== null && (kind !== 'proposal' || covers !== null);
 
-  const html = () => (pl
-    ? pageHtml(`${PLAN_TEXT[pl.lang].eyebrow} · ${pl.board} · ${pl.client}`, pl.lang, view.current!.outerHTML, fonts!)
-    : pageHtml(`Proposta · ${p!.board} · ${p!.client}`, 'it', view.current!.outerHTML, fonts!));
+  // ---------- The outputs ----------
+  const page = () => pageHtml(shareTitle(s!), shareLang(s!), preview.current!.outerHTML, fonts!);
   const download = () => {
     const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([html()], { type: 'text/html' }));
-    a.download = `${pl ? planSlug(pl) : fileSlug(p!)}.html`;
+    a.href = URL.createObjectURL(new Blob([page()], { type: 'text/html' }));
+    a.download = `${shareSlug(s!)}.html`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   };
   const copyLink = async () => {
-    const code = pl ? await encodePlan(pl) : await encodeProposal(p!);
-    setLink(code);
-    const url = `${PROPOSAL_BASE}#${hash}=${code}`;
+    const code = await encodeShare(s!);
+    setOpened(`${location.origin}${location.pathname}#share=${code}`);
+    const url = `${SHARE_BASE}#share=${code}`;
     try { await navigator.clipboard.writeText(url); setSaid('Link copied. It opens for others only once the public page is on: until then, send the page or the PDF.'); } catch { prompt('Copy this link', url); }
   };
+
   const noDays = board.cards.filter((c) => !((c.days ?? 0) > 0)).length;
   const sum = w?.payments.reduce((a, b) => a + b, 0) ?? 100;
+  const notes: ReactNode[] = !w || !s ? [] : s.kind === 'plan' ? [
+    'The phases in time order, each activity with what it is, its steps, how long and when; the client\'s own activities apart; the open questions. Never prices, hours, comments, activity or files.',
+    s.yours.length > 0 && `${count(s.yours.length, 'card has', 'cards have')} no hours: listed as the client's own activities.`,
+    noDays > 0 && `${count(noDays, 'card has', 'cards have')} no days: no dates, and listed under the open questions.`,
+    'Only the first paragraph of a description goes in: keep internal notes after it.',
+  ] : s.kind === 'proposal' ? [
+    'The phases with hours and price, the timeline, the payments and the board, in Italian. Never comments, activity, checklists or files.',
+    !s.phases.length && 'No card has hours yet: the price is 0 €.',
+    s.yours.length > 0 && `${count(s.yours.length, 'card has', 'cards have')} no hours: listed as «A cura vostra», the client's own tasks, with no price.`,
+    noDays > 0 && `${count(noDays, 'card has', 'cards have')} no days: not on the timeline.`,
+    w.payments.length > 0 && Math.abs(sum - 100) > 1e-9 && `This workspace's payments add up to ${sum}, not 100: no payment rows.`,
+    `Price at ${euro(w.rate)} an hour, paid ${w.payments.join(' / ') || 'in one go'}: set in the board menu, the workspace's Rate and payments.`,
+  ] : s.kind === 'gantt' ? [
+    'The cards with days as bars, by phase, over the working days. No hours, prices, people, comments or files.',
+    s.undated > 0 && `${count(s.undated, 'card has', 'cards have')} no days: not on the timeline.`,
+  ] : s.kind === 'board' ? [
+    'Every column with its cards\' titles, labels, due dates and checklist counts. No descriptions, hours, people, comments or files.',
+  ] : [
+    `The tiles of ${s.view} as they are now, its filters on.`,
+    s.left > 0 && `${count(s.left, 'tile')} of hours or euro ${s.left === 1 ? 'stays' : 'stay'} out: hours and prices go only in the Proposal.`,
+  ];
 
   return (
-    <dialog ref={asModal} className="modal-back share-back" aria-label={planLang ? 'Share the plan' : 'Share as a proposal'} onClose={onClose} onClick={onClose}>
+    <dialog ref={asModal} className="modal-back share-back" aria-label="Share" onClose={onClose} onClick={onClose}>
       <div className="share" onClick={(e) => e.stopPropagation()}>
         <div className="share-side">
-          <div className="share-head">
-            <h2>{planLang ? 'Share the plan' : 'Share as a proposal'}</h2>
-            <button className="ghost icon" aria-label="Close" onClick={onClose}><X size={16} /></button>
-          </div>
-          <p className="share-hint">{planLang
-            ? 'What the client reads: the phases in time order, each activity with what it is, its steps, how long and when; their own activities apart; the open questions. Never prices, hours, comments, activity or files.'
-            : 'What the client reads, in Italian: the phases with hours and price, the timeline, the payments and the board. Never comments, activity, checklists or files.'}</p>
-          <StartDate label="Start date" className="share-field" start={start} isSet={!!board.start} onOp={onOp} />
-          {planLang && onLang && (
-            <div className="seg share-lang" role="group" aria-label="Language of the plan">
-              {(['en', 'it'] as const).map((l) => <button key={l} type="button" className={planLang === l ? 'on' : ''} aria-pressed={planLang === l} onClick={() => onLang(l)}>{l === 'en' ? 'English' : 'Italiano'}</button>)}
+          <div className="share-scroll">
+            <div className="share-head">
+              <h2>Share</h2>
+              <button className="ghost icon" aria-label="Close" onClick={onClose}><X size={16} /></button>
             </div>
-          )}
-          {!planLang && <label className="share-check"><input type="checkbox" checked={withBoard} onChange={(e) => setWithBoard(e.target.checked)} /> Include the board</label>}
-          {!planLang && withCover.length > 0 && (
-            <label className="share-check"><input type="checkbox" checked={withCovers} disabled={!withBoard} onChange={(e) => setWithCovers(e.target.checked)} /> Card covers</label>
-          )}
-          {w && planLang && pl && (
-            <ul className="share-notes">
-              {pl.yours.length > 0 && <li>{pl.yours.length === 1 ? '1 card has' : `${pl.yours.length} cards have`} no hours: listed as the client's own activities.</li>}
-              {noDays > 0 && <li>{noDays === 1 ? '1 card has' : `${noDays} cards have`} no days: no dates, and listed under the open questions.</li>}
-              <li>Only the first paragraph of a description goes in: keep internal notes after it.</li>
-            </ul>
-          )}
-          {w && !planLang && (
-            <ul className="share-notes">
-              {!p?.phases.length && <li>No card has hours yet: the price is 0 €.</li>}
-              {p && p.yours.length > 0 && <li>{p.yours.length === 1 ? '1 card has' : `${p.yours.length} cards have`} no hours: listed as «A cura vostra», the client's own tasks, with no price.</li>}
-              {noDays > 0 && <li>{noDays === 1 ? '1 card has' : `${noDays} cards have`} no days: not on the timeline.</li>}
-              {w.payments.length > 0 && Math.abs(sum - 100) > 1e-9 && <li>This workspace's payments add up to {sum}, not 100: no payment rows.</li>}
-              <li>Price at {euro(w.rate)} an hour, paid {w.payments.join(' / ') || 'in one go'}: set in the board menu, the workspace's Rate and payments.</li>
-            </ul>
-          )}
-          <div className="share-actions">
-            <button className="primary" disabled={!ready} onClick={() => printPage(html())}><FileText size={15} /> Download PDF</button>
-            <button className="ghost" disabled={!ready} onClick={download}><Download size={15} /> Download page</button>
-            <button className="ghost" disabled={!ready} onClick={copyLink}><Link2 size={15} /> Copy link</button>
+            <fieldset className="share-kinds">
+              <legend className="share-label">What to send</legend>
+              {KINDS.map(([k, name, sub, icon]) => {
+                const off = k === 'dashboard' && !dashboards.length;
+                return (
+                  <label key={k} className={`share-kind${kind === k ? ' on' : ''}${off ? ' off' : ''}`} title={off ? 'This board has no Dashboard view: add one with + View' : undefined}>
+                    <input type="radio" name="share-kind" value={k} checked={kind === k} disabled={off} onChange={() => setKind(k)} />
+                    {icon}<span><b>{name}</b><small>{off ? 'No Dashboard view on this board' : sub}</small></span>
+                  </label>
+                );
+              })}
+            </fieldset>
+            {(kind === 'plan' || kind === 'proposal' || kind === 'gantt') && <StartDate label="Start date" className="share-field" start={start} isSet={!!board.start} onOp={onOp} />}
+            {kind === 'plan' && (
+              <div className="seg share-lang" role="group" aria-label="Language of the plan">
+                {(['en', 'it'] as const).map((l) => <button key={l} type="button" className={lang === l ? 'on' : ''} aria-pressed={lang === l} onClick={() => setLang(l)}>{l === 'en' ? 'English' : 'Italiano'}</button>)}
+              </div>
+            )}
+            {kind === 'proposal' && <label className="share-check"><input type="checkbox" checked={withBoard} onChange={(e) => setWithBoard(e.target.checked)} /> Include the board</label>}
+            {kind === 'proposal' && withCover.length > 0 && (
+              <label className="share-check"><input type="checkbox" checked={withCovers} disabled={!withBoard} onChange={(e) => setWithCovers(e.target.checked)} /> Card covers</label>
+            )}
+            {kind === 'dashboard' && dashboards.length > 1 && (
+              <label className="share-field">Dashboard view
+                <select value={dashboard?.id} onChange={(e) => setDashId(e.target.value)}>{dashboards.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}</select>
+              </label>
+            )}
+            <section className="share-who" aria-labelledby="share-who">
+              <h3 className="share-label" id="share-who">Who can open it</h3>
+              <p className="share-access"><Globe size={15} aria-hidden="true" /><span><b>Anyone with the link</b><small>Choosing people needs the online sharing, not set up yet.</small></span></p>
+              <p className="share-hint">
+                Not online yet: a link opens for others once shared pages are on (a copy of Buildplan on GitHub Pages). Until then, send the page or the PDF.
+                {opened && <> <a href={opened} target="_blank" rel="noopener">Open it here <ExternalLink size={12} /></a></>}
+              </p>
+            </section>
+            {notes.some(Boolean) && <ul className="share-notes">{notes.filter(Boolean).map((n, i) => <li key={i}>{n}</li>)}</ul>}
+            <p className="share-hint">The PDF: pick "Save as PDF" in the print window. The page: one .html file to attach to an email, it opens offline, on a phone too.</p>
+            {said && <p className="share-said" role="status">{said}</p>}
           </div>
-          <p className="share-warn">
-            The link opens for others only once the public page is on (a copy of Buildplan on GitHub Pages, not turned on yet). Until then, send the page or the PDF.
-            {link && <> <a href={`${location.origin}${location.pathname}#${hash}=${link}`} target="_blank" rel="noopener">Open it here <ExternalLink size={12} /></a></>}
-          </p>
-          {said && <p className="share-said" role="status">{said}</p>}
-          <p className="share-hint">
-            PDF: pick "Save as PDF" in the print window. The page is one .html file to attach to an email: it opens offline, on a phone too.
-          </p>
+          <div className="share-actions">
+            <button className="primary" disabled={!ready} onClick={() => printPage(page())}><FileText size={15} /> Download PDF</button>
+            <button className="ghost" disabled={!ready} onClick={download}><Download size={15} /> Download page</button>
+            <button className="ghost" disabled={!ready} onClick={copyLink} title="The link is not online yet: send the page or the PDF"><Link2 size={15} /> Copy link</button>
+            <p className="share-offline">The link is not online yet: send the page or the PDF.</p>
+          </div>
         </div>
         <div className="share-preview" aria-label="Preview">
-          {pl ? <PlanView p={pl} ref={view} /> : p && !planLang ? <ProposalView p={p} ref={view} /> : <p className="share-hint">Reading the workspace…</p>}
+          {s ? <ShareView s={s} ref={preview} /> : <p className="share-hint">Reading the workspace…</p>}
         </div>
       </div>
     </dialog>
   );
 }
 
-/** The page a #proposal= link opens: the proposal alone, with a button to print it. Nothing is read from this computer. */
-export function ProposalPage({ code }: { code: string }) {
-  const [p, setP] = useState<Proposal | 'bad' | null>(null);
-  useEffect(() => { decodeProposal(code).then(setP, () => setP('bad')); }, [code]);
+/** The page a share link opens: the share alone, with a button to print it. Nothing is read from this computer. */
+export function SharePage({ hash }: { hash: string }) {
+  const [s, setS] = useState<Share | 'bad' | null>(null);
+  useEffect(() => { decodeShare(hash).then(setS, () => setS('bad')); }, [hash]);
   useEffect(() => {
-    document.documentElement.lang = 'it';
-    if (p && p !== 'bad') document.title = `Proposta · ${p.board} · ${p.client}`;
-  }, [p]);
-  if (p === 'bad') return <div className="pp-page"><p className="pp-broken">Questo link non è valido o è incompleto: chiedete a chi ve l'ha mandato di inviarlo di nuovo.</p></div>;
-  if (!p) return null;
+    if (!s || s === 'bad') return;
+    document.documentElement.lang = shareLang(s);
+    document.title = shareTitle(s);
+  }, [s]);
+  const it = hash.startsWith('#proposal=') || navigator.language.startsWith('it');
+  if (s === 'bad') return <div className="pp-page"><p className="pp-broken">{PLAN_TEXT[it ? 'it' : 'en'].bad}</p></div>;
+  if (!s) return null;
+  const lang = shareLang(s);
   return (
     <div className="pp-page">
-      <div className="pp-bar pp-noprint"><button onClick={() => window.print()}><FileText size={15} /> Scarica PDF</button></div>
-      <ProposalView p={p} />
+      <div className="pp-bar pp-noprint"><button onClick={() => window.print()}><FileText size={15} /> {PLAN_TEXT[lang].print}</button></div>
+      <ShareView s={s} />
     </div>
   );
 }

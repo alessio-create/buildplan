@@ -12,7 +12,7 @@ import { NameField, type Doomed } from './BoardMenu.tsx';
 import { FileImg } from './CardWindow.tsx';
 import { FilterPick } from './Dashboard.tsx';
 import { DUES, matches, people, searching, type Due, type Search } from './dashboard.ts';
-import { cardsIn, isLate, newId, today, toggledLabels, type Board, type Card, type Column, type Label, type Op } from './model.ts';
+import { cardsIn, isLate, labelsOf, newId, today, toggledLabels, type Board, type Card, type Column, type Label, type Op } from './model.ts';
 import './kanban.css';
 
 /** "Due 20 Dec 2026": day, month, year, in English words. */
@@ -211,7 +211,7 @@ export default function Kanban({ ws, board, view, title, open, onOp, onAskDelete
   };
 
   const cardView = (card: Card, mark: '' | ' drop-before' | ' drop-after') => {
-    const labels = board.labels.filter((l) => card.labelIds.includes(l.id));
+    const labels = labelsOf(board, card.labelIds);
     const items = card.checklists.flatMap((c) => c.items);
     const done = items.filter((i) => i.done).length;
     const late = items.some((i) => isLate(i, day));
@@ -237,7 +237,7 @@ export default function Kanban({ ws, board, view, title, open, onOp, onAskDelete
         <button type="button" className="kb-more" aria-label="Card menu" aria-haspopup="menu" aria-expanded={menu?.id === card.id}
           onClick={(e) => { e.stopPropagation(); openMenu('card', card.id, e.currentTarget); }}><Ellipsis size={15} /></button>
         {labels.length > 0 && (
-          <div className="kb-labels">{labels.map((l) => <span key={l.id} className="kb-label" style={{ '--a': l.color } as CSSProperties}>{l.name}</span>)}</div>
+          <div className="kb-labels">{labels.map((l) => <span key={l.id} className="kb-label chip" style={{ '--a': l.color } as CSSProperties}>{l.name}</span>)}</div>
         )}
         {card.due && <div className="kb-due">{dueText(card.due)}</div>}
         {(card.comments.length > 0 || items.length > 0 || files > 0) && (
@@ -253,11 +253,11 @@ export default function Kanban({ ws, board, view, title, open, onOp, onAskDelete
 
   return (
     <section className="kanban" aria-label={title}>
-      <div className="kb-head">
-        <h1 className="kb-board-title">{title}</h1>
-        <span className="kb-total" role="status">{finding ? `${matched} of ${total} cards` : total === 1 ? '1 card' : `${total} cards`}</span>
+      <div className="kb-head view-bar">
+        <h1 className="kb-board-title view-title">{title}</h1>
+        <span className="kb-total view-meta" role="status">{finding ? `${matched} of ${total} cards` : total === 1 ? '1 card' : `${total} cards`}</span>
         <span className="sr-only" role="status">{moved}</span>
-        <div className="kb-find db-filters" role="search" aria-label="Find cards">
+        <div className="kb-find db-filters view-tools" role="search" aria-label="Find cards">
           <label className="kb-search">
             <SearchIcon size={14} aria-hidden="true" />
             <input type="search" value={find.text ?? ''} placeholder="Find cards" aria-label="Find cards: words in a title or description" aria-keyshortcuts="F"

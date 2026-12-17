@@ -6,7 +6,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { applyLogged, applyOp, newBoard, newWorkspace, type Board } from './model.ts';
 import { boardSchedule, proposal, startOf, workingDays } from './proposal.ts';
-import { activityOps, checkPlan, decodePlan, encodePlan, phasesOf, plan, withFirst } from './plan.ts';
+import { activityOps, checkPlan, phasesOf, plan, withFirst, type Plan } from './plan.ts';
+import { decodeShare, encodeShare } from './share.ts';
+
+const linked = async (p: Plan) => (await decodeShare(`#share=${await encodeShare(p)}`)) as Plan;
 
 /**
  * A board for a small site, starting Monday 11 January 2027: two phase labels (Analisi, Sviluppo), a research card, a
@@ -105,7 +108,7 @@ test('the plan in Italian: its own words, and the elision before 8 and 11', asyn
 
 test('the plan through its link: no card ids; a forged link is cleaned', async () => {
   const p = plan({ name: 'Studio Rossi' }, site(), { today: '2026-12-17', lang: 'en' });
-  const back = await decodePlan(await encodePlan(p));
+  const back = await linked(p);
   assert.ok(!JSON.stringify(back).includes('home1111'), 'no ids');
   assert.deepEqual(back.phases.map((f) => f.activities.map((a) => a.title)), p.phases.map((f) => f.activities.map((a) => a.title)));
   assert.equal(back.end, '2027-01-15');
@@ -132,7 +135,7 @@ test('each phase carries its label id in the app, so a phase is found by id and 
   applyOp(b, { kind: 'label', labelId: 'phasesv1', name: 'Other activities' });
   const p = plan({ name: 'Studio Rossi' }, b, { today: '2026-12-17', lang: 'en' });
   assert.deepEqual(p.phases.map((f) => [f.name, f.labelId]), [['Fase 1, Analisi', 'phasean1'], ['Other activities', 'phasesv1']]);
-  const back = await decodePlan(await encodePlan(p));
+  const back = await linked(p);
   assert.ok(!/phasean1|phasesv1|labelId/.test(JSON.stringify(back)), 'no label ids in the link');
 });
 

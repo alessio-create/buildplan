@@ -73,7 +73,7 @@ function trusted(req: Connect.IncomingMessage) {
  *   DELETE .../columns/<columnId>                            only when it holds no card
  *   POST   .../boards/<boardId>/views { name, type: kanban | dashboard | gantt | document, id? }   a view; a Dashboard gets the default tiles
  *   PATCH  .../boards/<boardId>/start { start }              when the work starts (YYYY-MM-DD; null: next Monday)
- *   PATCH  .../views/<viewId> { name?, filter?, widgets?, lang? }   rename, its filter, its tiles (a Dashboard's), its language (a Document's: en, it), never logged on a card
+ *   PATCH  .../views/<viewId> { name?, filter?, widgets?, lang?, index? }   rename, its filter, its tiles (a Dashboard's), its language (a Document's: en, it), its place among the tabs, never logged on a card
  *   DELETE .../views/<viewId>                                never the board's last Kanban view
  *   POST   .../boards/<boardId>/labels { name, color, group, id? }   a label: a new name, a colour of LABEL_COLORS
  *   PATCH  .../labels/<labelId> { name?, color?, group? }    said on every card that holds it

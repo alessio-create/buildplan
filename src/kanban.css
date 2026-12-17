@@ -3,12 +3,8 @@
  * Loaded before styles.css, so every rule here carries two classes or more.
  */
 .canvas.board .kanban { position: absolute; inset: 0; display: flex; flex-direction: column; }
-.kanban .kb-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; min-width: 0; padding: 18px 24px 2px; }
-.kanban .kb-board-title { margin: 0; min-width: 0; font-size: 18px; font-weight: 650; letter-spacing: -0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.kanban .kb-total { flex: none; font: 500 11.5px 'JetBrains Mono Variable', ui-monospace, monospace; color: var(--muted); }
 
 /* The find bar: at the right of the title's row, the Dashboard's filter buttons beside a search field; its menus open leftwards. */
-.kanban .kb-find { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-left: auto; }
 .kb-find .kb-search {
   display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px; border-radius: 8px; border: 1px solid #1c1c1c; background: #131313; color: var(--muted); cursor: text;
 }
@@ -71,10 +67,8 @@
 @media (hover: none) { .kanban .kb-card .kb-more { opacity: 1; } }
 
 .kanban .kb-labels { display: flex; flex-wrap: wrap; gap: 5px; min-width: 0; }
-.kanban .kb-label {
-  max-width: 100%; height: 21px; display: inline-flex; align-items: center; padding: 0 8px; border-radius: 999px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
-  font-size: 11.5px; font-weight: 550; background: color-mix(in oklab, var(--a) 20%, var(--surface)); color: color-mix(in oklab, var(--a) 55%, white);
-}
+/* A label: the app's chip (styles.css .chip). */
+.kanban .kb-label { max-width: 100%; }
 .kanban .kb-due { font-size: 12px; color: var(--muted); }
 .kanban .kb-counts { display: flex; gap: 12px; font: 500 11.5px 'JetBrains Mono Variable', ui-monospace, monospace; color: var(--muted); }
 .kanban .kb-counts span { display: inline-flex; align-items: center; gap: 5px; }
@@ -136,7 +130,7 @@
 /* On a phone a swipe stops at a column, never between two. */
 @media (max-width: 720px) {
   /* The find bar takes its own row: the field across, the filters under it, their menus opening rightwards. */
-  .kanban .kb-find { flex: 1 1 100%; margin-left: 0; }
+  .kanban .kb-find { flex: 1 1 100%; }
   .kb-find .kb-search { flex: 1 1 100%; }
   .kb-find .kb-search input { width: 100%; }
   .kb-find .db-filter .pop-panel { left: 0; right: auto; width: 200px; }
