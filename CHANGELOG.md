@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+Phase 11 of [docs/plan.md](docs/plan.md), the plan and the labels:
+
+- **Labels you manage**: from a card's label picker or the board menu (Labels), make, rename, recolour (12 colours, no purple) and move a label between groups; delete it off every card with Undo for 8 seconds. A new **Phase** group (one per card, like Priority). Each change is said in the activity of the cards that have the label. MCP: `create_label`.
+- **Gantt view**: the cards with days over the working days, by phase, from the board's start date (a new board-level value the proposal reads too); drag a bar's end to change its days; the cards without days counted; a list on a phone.
+- **Document view**: the board as a plan for the client, in English or Italian, live, edited in place (title, first paragraph, hours, days, Add activity), shared as the proposal is (PDF, one-page `.html`, `#plan=` link). No prices, hours, comments, activity or files.
+- **Duplicate board**: a new board from another, with or without its cards (checklists unticked; no comments, files or activity).
+- "Make it a card" no longer writes an English line into the new card's description: its activity says where it came from.
+- The proposal's phases put the cards without days after the others, as it always said (a sort put them first).
+- A file with a view or a label group of a kind a newer Buildplan made still loads, and keeps it.
+
 Phase 10 of [docs/plan.md](docs/plan.md), daily use:
 
 - **Find cards on the Kanban**: a bar at the right of the board's name (F): words in a title or description, Labels, People (Unassigned too) and Due (late, this week, no date); the count and each column's count are of the matches; Clear. Kept for the view in this tab, never in the workspace file. Moves by drag or keys land where they look with cards hidden.

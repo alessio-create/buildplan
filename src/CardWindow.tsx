@@ -6,18 +6,19 @@
 // Every change is an Op (src/model.ts): App applies it at once and sends it to the server, whose answer wins and carries
 // the activity line the server wrote for it.
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
-import { ArrowDown, ArrowUp, CalendarDays, Check, Ellipsis, GripVertical, ListChecks, Paperclip, Plus, SquareArrowOutUpRight, Trash2, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, CalendarDays, Ellipsis, GripVertical, ListChecks, Paperclip, Plus, SquareArrowOutUpRight, Trash2, X } from 'lucide-react';
 import { asModal } from './Bar.tsx';
 import { NameField, type Doomed } from './BoardMenu.tsx';
 import { Rich } from './Chat.tsx';
+import Labels from './Labels.tsx';
 import { fileUrl, readMe, saveMe, showFile } from './boards.ts';
 import {
-  cardsIn, isImage, isLate, newId, today, toggledLabels, waitsFor,
+  cardsIn, isImage, isLate, newId, today, waitsFor,
   type Activity as ActivityLine, type Attachment, type Board, type Card, type Checklist, type Comment, type Label, type Op,
 } from './model.ts';
 import './card.css';
 
-const GROUPS: [Label['group'], string][] = [['priority', 'Priority'], ['type', 'Type'], ['other', 'Other']];
+const GROUPS: [Label['group'], string][] = [['priority', 'Priority'], ['type', 'Type'], ['phase', 'Phase'], ['other', 'Other']];
 const dayText = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 const rtf = new Intl.RelativeTimeFormat('en', { numeric: 'auto' });
 /** "just now", "5 minutes ago", "yesterday", then the date. */
@@ -425,8 +426,11 @@ function Attachments({ ws, board, card, pending, onPick, onOp, onAskDelete, onFl
   );
 }
 
-/** The card's labels as coloured tags, priority first, and "+" for the picker: Priority (one of), Type, Other. */
-function Tags({ board, card, onOp }: { board: Board; card: Card; onOp: (op: Op) => void }) {
+/**
+ * The card's labels as coloured tags, priority first, and "+" for the picker: Priority (one of), Type, Other, each label
+ * with its pencil (rename, colour, group, delete), and New label (Labels.tsx).
+ */
+function Tags({ board, card, onOp, onAskDelete }: { board: Board; card: Card; onOp: (op: Op) => void; onAskDelete: (what: Doomed) => void }) {
   const pop = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
@@ -438,7 +442,9 @@ function Tags({ board, card, onOp }: { board: Board; card: Card; onOp: (op: Op) 
     const r = b.getBoundingClientRect();
     const w = el.offsetWidth, h = el.offsetHeight;
     el.style.left = `${Math.max(8, Math.min(r.left, innerWidth - w - 8))}px`;
-    el.style.top = `${r.bottom + 6 + h <= innerHeight - 8 ? r.bottom + 6 : Math.max(8, r.top - 6 - h)}px`;
+    const top = r.bottom + 6 + h <= innerHeight - 8 ? r.bottom + 6 : Math.max(8, r.top - 6 - h);
+    el.style.top = `${top}px`;
+    el.style.maxHeight = `${innerHeight - 8 - top}px`; // a label's form opening in it scrolls inside, never past the window's foot
   }, [open]);
   return (
     <div className="cw-tags" role="group" aria-label="Labels">
@@ -454,24 +460,7 @@ function Tags({ board, card, onOp }: { board: Board; card: Card; onOp: (op: Op) 
           if (shown) requestAnimationFrame(() => pop.current?.querySelector<HTMLElement>('button')?.focus());
           else if (pop.current?.contains(document.activeElement) || document.activeElement === document.body) button.current?.focus();
         }}>
-        {GROUPS.map(([group, name]) => {
-          const ls = board.labels.filter((l) => l.group === group);
-          if (!ls.length) return null;
-          return (
-            <div key={group} role="group" aria-label={name}>
-              <div className="cw-pick-label">{name}{group === 'priority' && <span> · one of</span>}</div>
-              {ls.map((l) => {
-                const checked = card.labelIds.includes(l.id);
-                return (
-                  <button key={l.id} type="button" role={group === 'priority' ? 'radio' : 'checkbox'} aria-checked={checked} className="cw-pick-item"
-                    onClick={() => onOp({ kind: 'card', cardId: card.id, labelIds: toggledLabels(board, card, l.id) })}>
-                    <i style={{ background: l.color }} aria-hidden="true" />{l.name}{checked && <Check size={14} className="cw-on" aria-hidden="true" />}
-                  </button>
-                );
-              })}
-            </div>
-          );
-        })}
+        {open && <Labels board={board} card={card} onOp={onOp} onAskDelete={onAskDelete} />}
       </div>
     </div>
   );
@@ -650,7 +639,7 @@ export default function CardWindow({ ws, board, card, commentAt, onOp, onUpload,
         <div className="cw-body">
           <div className="cw-main">
             <Field className="cw-title" value={card.title} label="Card title" rows={1} maxLength={500} onSave={(t) => { if (t.trim()) set({ title: t }); }} />
-            <Tags board={board} card={card} onOp={onOp} />
+            <Tags board={board} card={card} onOp={onOp} onAskDelete={onAskDelete} />
 
             <section aria-label="Description">
               <h3>Description{card.description && !editDesc && <button type="button" className="ghost small" onClick={() => setEditDesc(true)}>Edit</button>}</h3>

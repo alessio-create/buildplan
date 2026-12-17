@@ -1,0 +1,50 @@
+/*
+ * The Document view (Plan.tsx DocumentView): a bar (start, language, Share), then the plan's sheet scrolling under it, its
+ * texts editable where they stand. Only in the app: the shared plan is the sheet alone (proposal.css).
+ */
+.canvas.board .doc-view { position: absolute; inset: 0; display: flex; flex-direction: column; }
+.doc-view .doc-bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 12px 24px; border-bottom: 1px solid var(--line); }
+.doc-view .doc-field { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--muted); }
+.doc-view .doc-field input { height: 28px; padding: 0 8px; border-radius: 8px; border: 1px solid var(--line-strong); background: var(--raise); color: var(--text); font-size: 12.5px; }
+.doc-view .doc-hint { font-size: 12px; color: var(--muted); }
+.doc-view .spacer { flex: 1; }
+.doc-view .doc-lang button { height: 24px; padding: 0 10px; font-size: 12px; }
+.doc-view .doc-share { border: 1px solid var(--line-strong); }
+.doc-view .doc-sheet { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: 96px; scrollbar-color: var(--line-strong) transparent; }
+
+/* The plan being edited: its texts as quiet fields that show a box on hover and focus. */
+.pd.editing .pd-act-head { display: flex; align-items: center; gap: 8px; }
+.pd.editing .pd-edit {
+  width: 100%; min-width: 0; margin: 0 -7px; padding: 3px 6px; border: 1px solid transparent; border-radius: 7px; background: none;
+  font: inherit; color: inherit; resize: none; field-sizing: content;
+}
+.pd.editing .pd-edit:hover { border-color: var(--pp-line); }
+.pd.editing .pd-edit:focus { border-color: var(--pp-line-strong); background: var(--pp-surface); outline: 2px solid #e6e6e6; outline-offset: 2px; }
+.pd.editing .pd-edit::placeholder { color: var(--pp-muted); }
+.pd.editing .pd-title.pd-edit { font-weight: 600; }
+.pd.editing textarea.pd-text { font-size: 14px; color: var(--pp-muted); }
+.pd.editing .pd-open { flex: none; opacity: 0; }
+.pd.editing .pd-act:hover .pd-open, .pd.editing .pd-act:focus-within .pd-open { opacity: 1; }
+@media (hover: none) { .pd.editing .pd-open { opacity: 1; } }
+.pd.editing .pd-nums { display: flex; gap: 16px; }
+.pd.editing .pd-nums label { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--pp-muted); }
+.pd.editing .pd-nums .pd-edit { width: 76px; margin: 0; border-color: var(--pp-line); font-size: 13px; color: var(--pp-text); }
+.pd.editing .pd-add {
+  display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; height: 30px; margin-top: 8px; padding: 0 10px; border: 1px dashed var(--pp-line-strong);
+  border-radius: 8px; background: none; font-size: 13px; color: var(--pp-muted);
+}
+.pd.editing .pd-add:hover { color: var(--pp-text); border-style: solid; }
+.pd.editing .pd-new { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; padding: 10px; border-radius: 10px; border: 1px solid var(--pp-line-strong); background: var(--pp-surface); }
+.pd.editing .pd-new input { height: 32px; padding: 0 9px; border-radius: 8px; border: 1px solid var(--pp-line-strong); background: var(--pp-bg); color: var(--pp-text); font-size: 13px; }
+.pd.editing .pd-new > input:first-child { flex: 1 1 220px; min-width: 0; }
+.pd.editing .pd-new label { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--pp-muted); }
+.pd.editing .pd-new input[type='number'] { width: 76px; }
+.pd.editing .pd-new small { flex-basis: 100%; font-size: 12px; color: var(--pp-muted); }
+
+@media (max-width: 640px) {
+  .doc-view .doc-bar { padding: 10px 16px; }
+  .doc-view .doc-bar .doc-hint:not(:first-of-type) { display: none; }
+  .pd.editing .pd-act-head { flex-wrap: wrap; }
+  .pd.editing .pd-new label { flex: 1 1 120px; }
+  .pd.editing .pd-new input[type='number'] { flex: 1; min-width: 0; }
+}

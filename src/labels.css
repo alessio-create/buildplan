@@ -1,0 +1,48 @@
+/*
+ * The labels list and form (Labels.tsx), in the open card's picker and in the board menu. Loaded before styles.css, so every
+ * rule here carries two classes or more.
+ */
+.lb .lb-label {
+  padding: 8px 9px 4px; font: 500 10.5px 'JetBrains Mono Variable', ui-monospace, monospace; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted);
+}
+.lb .lb-label span { text-transform: none; letter-spacing: 0; }
+.lb .lb-groupbox + .lb-groupbox { margin-top: 4px; border-top: 1px solid var(--line); }
+.lb .lb-item { display: flex; align-items: center; gap: 2px; border-radius: 8px; }
+.lb .lb-item:hover { background: var(--hover); }
+.lb .lb-pick {
+  flex: 1; min-width: 0; display: flex; align-items: center; gap: 9px; height: 32px; padding: 0 9px; border: 0; border-radius: 8px; background: none;
+  text-align: left; font-size: 13px; color: var(--text);
+}
+.lb .lb-pick span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lb .lb-pick i { flex: none; width: 8px; height: 8px; border-radius: 50%; margin: 0 3px; }
+.lb .lb-pick small { margin-left: auto; flex: none; font-size: 11.5px; color: var(--muted); }
+.lb .lb-pick .lb-on { margin-left: auto; flex: none; }
+.lb .lb-item .lb-edit { flex: none; margin-right: 4px; opacity: 0; }
+.lb .lb-item:hover .lb-edit, .lb .lb-item:focus-within .lb-edit { opacity: 1; }
+@media (hover: none) { .lb .lb-item .lb-edit { opacity: 1; } }
+.lb .lb-none { margin: 6px 9px; font-size: 12.5px; color: var(--muted); }
+.lb .lb-new {
+  display: flex; align-items: center; gap: 8px; width: 100%; height: 32px; margin-top: 4px; padding: 0 9px; border: 0; border-top: 1px solid var(--line);
+  border-radius: 0 0 8px 8px; background: none; font-size: 13px; color: var(--muted);
+}
+.lb .lb-new:hover { color: var(--text); background: var(--hover); }
+
+/* The form: name and group on a row, the twelve colours, a preview pill as the card shows it, then the actions. */
+.lb .lb-form { display: flex; flex-direction: column; gap: 10px; margin: 4px 0; padding: 10px; border-radius: 10px; border: 1px solid var(--line-strong); background: var(--raise); }
+.lb .lb-top { display: flex; gap: 6px; }
+.lb .lb-form :is(.lb-name, .lb-group) { height: 32px; border-radius: 8px; border: 1px solid var(--line-strong); background: var(--surface); color: var(--text); font-size: 13px; }
+.lb .lb-form .lb-name { flex: 1; min-width: 0; padding: 0 9px; }
+.lb .lb-form .lb-name::placeholder { color: var(--muted); }
+.lb .lb-form .lb-group { flex: none; padding: 0 6px; }
+.lb .lb-swatches { display: flex; flex-wrap: wrap; gap: 6px; }
+.lb .lb-swatch { flex: none; width: 26px; height: 26px; padding: 0; border-radius: 50%; border: 2px solid transparent; background: var(--a); background-clip: content-box; }
+.lb .lb-swatch[aria-pressed='true'] { border-color: var(--text); padding: 2px; }
+.lb .lb-preview { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.lb .lb-preview small { margin-left: auto; flex: none; font-size: 12px; color: var(--muted); }
+.lb .lb-pill {
+  max-width: 100%; height: 22px; display: inline-flex; align-items: center; padding: 0 9px; border-radius: 999px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  font-size: 12px; font-weight: 550; background: color-mix(in oklab, var(--a) 20%, var(--surface)); color: color-mix(in oklab, var(--a) 55%, white);
+}
+.lb .lb-error { margin: 0; font-size: 12px; line-height: 1.4; color: var(--danger); }
+.lb .lb-row { display: flex; align-items: center; gap: 6px; }
+.lb .lb-row .spacer { flex: 1; }

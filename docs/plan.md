@@ -37,12 +37,12 @@ interface Board {
   labels: Label[];
   cards: Card[];
   views: View[];              // at least one Kanban view
-  start?: string;             // YYYY-MM-DD, for the Gantt and due dates
+  start?: string;             // YYYY-MM-DD: when the work starts, for the Gantt, the plan and the proposal (none: next Monday)
   holidays?: string[];
 }
 
 interface Column { id: Id; name: string; color: string }
-interface Label { id: Id; name: string; color: string; group: "priority" | "type" | "other" }
+interface Label { id: Id; name: string; color: string; group: "priority" | "type" | "phase" | "other" }  // priority and phase: one per card; colour from LABEL_COLORS
 
 interface Card {
   id: Id;
@@ -73,9 +73,10 @@ interface Attachment { id: Id; name: string; type: string; size: number; at: str
 interface View {
   id: Id;
   name: string;
-  type: "kanban" | "list" | "dashboard" | "gantt";
+  type: "kanban" | "list" | "dashboard" | "gantt" | "document";   // any lowercase kind loads: a newer one is kept, shown as a Kanban
   filter: { labelIds?: Id[]; who?: string[]; columnIds?: Id[] };
   widgets?: Widget[];         // dashboard only
+  lang?: "en" | "it";         // document only; none = English
 }
 
 interface Widget {
@@ -93,7 +94,7 @@ Default columns of a new software board (the ticket flow Alessio chose on 16/12)
 
 ## Phases
 
-Each phase is one pull request into `main`, with typecheck, tests and a look in a real browser. Alessio merges. Phases 1 to 9 are 0.1.0 (17/12/2026, [CHANGELOG.md](../CHANGELOG.md)); phase 10 is for daily use, after it.
+Each phase is one pull request into `main`, with typecheck, tests and a look in a real browser. Alessio merges. Phases 1 to 9 are 0.1.0 (17/12/2026, [CHANGELOG.md](../CHANGELOG.md)); phase 10 is for daily use, after it; phase 11 adds the plan (Gantt and Document views) and labels you manage.
 
 | # | Phase | Done when | Status |
 |---|---|---|---|
@@ -106,7 +107,8 @@ Each phase is one pull request into `main`, with typecheck, tests and a look in 
 | 7 | **Card features like Trello**, the main ones only: checklist upgrades first, then media and attachments with a card cover | a full card with checklists and an image cover made and reopened in a browser | done, #8 and #9 |
 | 8 | **Share as a proposal**: read-only link + PDF with project, phases, timeline, price, payments, board | opens on a phone, PDF prints clean, design review passes | done, #10 |
 | 9 | **Quality pass**: impeccable critique, simplicity review, docs, release 0.1.0 | same bar as Funnelplan 0.4.0 | done, #11; 0.1.0 released |
-| 10 | **Daily use**: find and filter on the Kanban (words, labels, people, due; kept in the tab, not the file), Undo after deleting a card or a checklist (hidden until the toast goes, then sent: files kept until then), hours per person never a blank tile (Unassigned), donut shares adding to 100, checklist "on N cards" right | a filter, an Undo after a reload and with Claude writing meanwhile, the tiles, all in a browser at 1366x650 and 390; `src/undo.test.ts` fails on main | in review |
+| 10 | **Daily use**: find and filter on the Kanban (words, labels, people, due; kept in the tab, not the file), Undo after deleting a card or a checklist (hidden until the toast goes, then sent: files kept until then), hours per person never a blank tile (Unassigned), donut shares adding to 100, checklist "on N cards" right | a filter, an Undo after a reload and with Claude writing meanwhile, the tiles, all in a browser at 1366x650 and 390; `src/undo.test.ts` fails on main | done, #12 |
+| 11 | **The plan and the labels**: labels you manage (add, rename, recolour from 12 colours, move between Priority / Type / Phase / Other, delete with Undo; MCP `create_label`), a Gantt view (by phase, from the board's `start`, drag a bar's end for its days), a Document view (the board as a plan for the client, English or Italian, edited in place, shared as the proposal is: PDF, page, `#plan=` link), Duplicate board (cards optional), "Make it a card" with no English line | the ops and the old-file load in `npm run check` (labels, copy, plan tests); 70 browser checks at 1366x650 and 390 plus phase 10's 47; design review | in review |
 
 Direction from Alessio on 16/12/2026: simple like kan.bn, only the kanban and task management; agents work on the boards and leave comments as they do today through the script.
 

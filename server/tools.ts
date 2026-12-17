@@ -7,7 +7,7 @@ import { readFileSync, statSync } from 'node:fs';
 import { basename, extname, resolve } from 'node:path';
 import * as z from 'zod/v4';
 import { DIR, attachFile, createBoard, createWorkspace, editBoard, listWorkspaces, readWorkspace } from './store.ts';
-import { FILE_MAX, ID, applyLogged, byOk, cardsIn, isImage, newId, type Attachment, type Board, type Card, type Op, type WorkspaceInfo } from '../src/model.ts';
+import { FILE_MAX, ID, LABEL_COLORS, LABEL_MAX, applyLogged, byOk, cardsIn, isImage, newId, type Attachment, type Board, type Card, type Op, type WorkspaceInfo } from '../src/model.ts';
 
 const NO_DELETE = 'Nothing is deleted through these tools (but a file an agent attached, remove_attachment): a person deletes cards, boards and workspaces in the app.';
 /** An attachment an agent made: only those may an agent remove. */
@@ -374,6 +374,26 @@ export const TOOLS: Record<string, Tool> = {
       const w = ws[0] ?? createWorkspace(a.workspace);
       const b = createBoard(w.id, a.board);
       return `${ws[0] ? '' : `Made workspace ${w.name} [${w.id}]. `}Made board ${b.name} [${b.id}] in ${w.name}. Columns: ${names(b.columns)}. Labels: ${names(b.labels)}.`;
+    },
+  },
+  create_label: {
+    description: `Make a label on a board, for its cards to carry: a name no other label of the board has, its group (priority and phase: a card has one of each at most, and the Gantt and the plan group the work by phase; type; other) and a colour by name (${LABEL_COLORS.map(([, n]) => n).join(', ')}; default one the board does not use yet). Then create_card or update_card puts it on cards by name. ${NO_DELETE}`,
+    input: {
+      ...where, name: z.string().describe(`The label, up to ${LABEL_MAX} characters`),
+      group: z.enum(['priority', 'type', 'phase', 'other']).optional().describe('Default type'), color: z.string().optional().describe('A colour name, e.g. Teal'), by,
+    },
+    write: true,
+    run: (a) => {
+      const h = boardOf(a.workspace, a.board);
+      return editBoard(h.ws.id, h.board.id, (b) => {
+        const hit = a.color === undefined ? undefined : LABEL_COLORS.find(([hex, n]) => ci(n) === ci(a.color) || hex === ci(a.color));
+        if (a.color !== undefined && !hit) throw new Error(`No colour «${a.color}». Colours: ${LABEL_COLORS.map(([, n]) => n).join(', ')}.`);
+        const [hex, colour] = hit ?? LABEL_COLORS.find(([x]) => !b.labels.some((l) => l.color === x)) ?? LABEL_COLORS[0];
+        const id = newId();
+        applyLogged(b, { kind: 'addLabel', name: a.name, color: hex, group: a.group ?? 'type', id }, byOf(a.by));
+        const l = b.labels.find((x) => x.id === id)!;
+        return `Made label ${l.name} [${l.id}] (${l.group}, ${colour}) on ${b.name}. Labels: ${b.labels.map((x) => `${x.name} (${x.group})`).join(', ')}.`;
+      });
     },
   },
   create_cards: {

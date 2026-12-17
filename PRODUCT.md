@@ -28,7 +28,7 @@ A free, open-source, local kanban for client builds, where Claude works on the b
 ## Capabilities and Constraints
 
 - Workspaces (one per client: its name, colour, hourly rate and payment split) holding boards (one per deliverable).
-- A board has columns (the ticket flow Ricevuto, In coda, In corso, Serve feedback, Staging, Da rilasciare, In produzione, In attesa by default), priority and type labels, cards, and views: Kanban and Dashboard today, List and Gantt in the data model only.
+- A board has columns (the ticket flow Ricevuto, In coda, In corso, Serve feedback, Staging, Da rilasciare, In produzione, In attesa by default), priority and type labels, cards, and views: Kanban, Dashboard, Gantt and Document (the board as a plan for the client) today, List in the data model only. Labels are the person's own: priority, type, phase (the Gantt and the plan group the work by it) and other.
 - A card: title, description, labels, due date, billable hours (none = not billed, the client's task), working days, who, the cards it waits for, checklists (items with done, due date and person), comments, attachments with an image cover, and its activity (every change in a sentence, by whom, the last 200).
 - The Dashboard: tiles chosen per view (donut, bars, total, progress) of cards, hours or euro, by column, label, person or due week, with filters.
 - Share as a proposal, in Italian: phases with hours and price, the client's own tasks apart, a timeline over working days (weekends and Italian national holidays skipped), price, payments, warranty, and optionally the board. Never comments, activity, checklists, people or other files.

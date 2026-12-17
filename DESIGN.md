@@ -122,6 +122,7 @@ Colour here is data the person picks, shown as an 8px dot or a tinted pill, neve
 - **Default columns** (`DEFAULT_COLUMNS`): Ricevuto #6b7280, In coda #94a3b8, In corso #3b82f6, Serve feedback #f59e0b, Staging #0ea5e9, Da rilasciare #14b8a6, In produzione #22c55e, In attesa #78716c. New columns cycle `COLUMN_COLORS`.
 - **Default labels** (`DEFAULT_LABELS`): priority Bassa #3b82f6, Media #f59e0b, Alta #ef4444; type Feature #0ea5e9, Modifica #d97706, Incidente #dc2626, Ricerca #6b7280.
 - **Workspaces** cycle `WORKSPACE_COLORS` (the same blues, greens, ambers, teals and reds).
+- **Label colours** (`LABEL_COLORS`), the only ones a label takes: Grey #6b7280, Slate #94a3b8, Stone #78716c, Blue #3b82f6, Sky #0ea5e9, Teal #14b8a6, Green #22c55e, Amber #f59e0b, Orange #d97706, Red #ef4444, Crimson #dc2626, Pink #e24d8b. As a pill each reads at 6.4:1 or more on every surface. A colour from an older file is kept until changed.
 - A label pill is the colour mixed 20% into Card Charcoal with text at 55% colour toward white (`color-mix(in oklab, …)`), so any picked hue stays readable.
 
 ### Charts (src/dashboard.ts)
@@ -228,6 +229,15 @@ A browser dialog over the dimmed board. Head: the column crumb (dot and name in 
 - **Activity:** the comment box first (a 28px round initial, a Raised Graphite field, the author name underlined, the key hint, Comment), then comments (author, time, the text in a Raised Graphite box) and changes (a 7px dot and one Ink Muted line) in one timeline, filtered by a segmented control.
 
 Properties column (272px, Panel Black): labelled 34px fields stacked 14px apart (Column, Due date, Who, Hours and Days side by side, Waits for as chips that open the card), then at the foot the created line and Delete in Danger Rose.
+
+### Labels (Labels.tsx)
+The label picker (256px) and the board menu's Labels list: groups in Menu Label caps (Priority and Phase say "one of"), 32px rows with the 8px dot, the name, a check (picker) or the card count (menu), and a 24px pencil shown on hover or focus (always on touch). The pencil opens a form in place on Raised Graphite: name and group on one row (32px), the twelve colours as 26px round swatches (the picked one ringed in Chalk), a preview pill as the card shows it with "On N cards", then Delete (Danger Rose ghost), Cancel and Save. The form scrolls itself into view when it opens. "New label" is a quiet row at the foot.
+
+### Gantt (GanttView.tsx)
+A head (board title, Start date field, the delivery in mono Ink Muted, the drag hint, the "N without days" chip), then a sticky mono date axis (Mondays) and rows: a 260px title column and the track. Phase headers in Column Label caps with their dot and dates. Bars are 18px, 5px radius, the phase colour mixed 15% toward white (Chalk with no phase); the client's cards (no hours) are a dashed Ink Muted outline. Weekends are a 2.5% white wash; Today is a dashed Ink Muted line with a Chalk "Today" pill in the axis. Dragging a bar's right end (12px grip, ew-resize) shows a Chalk readout pill "7 days". Under 640px: no chart, a list of titles with their dates in mono.
+
+### Document (Plan.tsx)
+The plan is drawn on the proposal's sheet (`.pp`, proposal.css) as `.pd`: head with three figures (Start, Delivery, Activities) and an intro line; phases as numbered 17px headings with their dot and dates; activities as rows (title 600, the description's first paragraph in muted, "N working days, from … to …", steps under a mono STEPS label); the client's activities and the open questions after. In the app a bar above it holds Start, English / Italiano (segmented) and Share with the client; titles, texts, hours and days are quiet fields that show a box on hover and the focus ring on focus; "Add activity" is a dashed 30px button opening a row of fields. Printed and downloaded, it is the proposal's black on white, with no field.
 
 ### Dashboard
 - **Filter chips:** 28px popover triggers on Panel Black with a Column Edge border, Ink Muted; set, Chalk with a Hairline Strong border and a mono count badge. Their 240px panel lists checkboxes with colour dots.

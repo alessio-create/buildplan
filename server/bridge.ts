@@ -4,7 +4,7 @@ import type { Plugin, Connect } from 'vite';
 import type { ServerResponse } from 'node:http';
 import { claudeVersion, runClaude } from './claude.ts';
 import {
-  NotFound, attachFile, changeBoard, createBoard, createWorkspace, deleteBoard, deleteWorkspace, listWorkspaces, priceWorkspace, readAttachment, readWorkspace, renameBoard, renameWorkspace, revision,
+  NotFound, attachFile, changeBoard, createBoard, createWorkspace, deleteBoard, duplicateBoard, deleteWorkspace, listWorkspaces, priceWorkspace, readAttachment, readWorkspace, renameBoard, renameWorkspace, revision,
 } from './store.ts';
 import { FILE_MAX, ID, ID_OF, ROUTES, isImage, type Op } from '../src/model.ts';
 
@@ -52,6 +52,8 @@ function trusted(req: Connect.IncomingMessage) {
  *   PATCH /api/workspaces/<id> { name }   rename                    DELETE /api/workspaces/<id>
  *   PATCH /api/workspaces/<id> { rate, payments }   its price: € an hour and the payment shares (adding up to 100)
  *   POST /api/workspaces/<id>/boards { name }   a new board, with the default columns, labels and a Kanban view
+ *   POST /api/workspaces/<id>/boards { name, from: <boardId>, cards?: true, by? }   a new board made from that one: its
+ *          columns, labels and views, and with cards its cards (checklists unticked; no comments, files or activity)
  *   PATCH, DELETE /api/workspaces/<id>/boards/<boardId>
  * A board's changes (src/model.ts applyOp, addresses in ROUTES there), each answering the board as saved. Any of their
  * bodies may carry { by }: who made the change (1 to 60 characters, default Alessio), logged with it in the card's activity.
@@ -69,9 +71,13 @@ function trusted(req: Connect.IncomingMessage) {
  *   POST   .../boards/<boardId>/columns { name, id? }                   a column at the end
  *   PATCH  .../columns/<columnId> { name?, index? }          rename or move it
  *   DELETE .../columns/<columnId>                            only when it holds no card
- *   POST   .../boards/<boardId>/views { name, type: kanban | dashboard, id? }   a view; a Dashboard gets the default tiles
- *   PATCH  .../views/<viewId> { name?, filter?, widgets? }   rename, its filter, its tiles (a Dashboard's), never logged on a card
+ *   POST   .../boards/<boardId>/views { name, type: kanban | dashboard | gantt | document, id? }   a view; a Dashboard gets the default tiles
+ *   PATCH  .../boards/<boardId>/start { start }              when the work starts (YYYY-MM-DD; null: next Monday)
+ *   PATCH  .../views/<viewId> { name?, filter?, widgets?, lang? }   rename, its filter, its tiles (a Dashboard's), its language (a Document's: en, it), never logged on a card
  *   DELETE .../views/<viewId>                                never the board's last Kanban view
+ *   POST   .../boards/<boardId>/labels { name, color, group, id? }   a label: a new name, a colour of LABEL_COLORS
+ *   PATCH  .../labels/<labelId> { name?, color?, group? }    said on every card that holds it
+ *   DELETE .../labels/<labelId>                              it leaves every card and filter, said on each card
  *   POST   .../cards/<cardId>/attachments   the file's bytes as the body (10 MB at most, else 413), its name in the
  *          x-file-name header and who in x-by (both URI-encoded), its type in content-type. The id is made here. 201 and the board.
  *   GET    .../attachments/<attachmentId>   the file, with the type it was kept with, never sniffed; only a PNG, JPEG, GIF
@@ -108,7 +114,7 @@ function workspaces(req: Connect.IncomingMessage, res: ServerResponse) {
     if (m === 'DELETE') return run(() => deleteWorkspace(ws));
     return end(405);
   }
-  if (!board) return m === 'POST' ? run((b) => createBoard(ws, b.name), 201) : end(405);
+  if (!board) return m === 'POST' ? run((b) => (b.from === undefined ? createBoard(ws, b.name) : duplicateBoard(ws, String(b.from), b.name, b.cards, b.by)), 201) : end(405);
   if (part.length && part[2] === 'attachments' && (m === 'GET' || m === 'POST')) {
     if (m === 'POST' && part.length === 3) {
       return readBytes(req, res, (bytes) => {

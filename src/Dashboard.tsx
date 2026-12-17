@@ -1,11 +1,11 @@
 // The board's views and the Dashboard view.
-// ViewTabs, in the middle of the top bar: the board's saved views as tabs, "+ View" adds a Dashboard; the open view's
+// ViewTabs, in the middle of the top bar: the board's saved views as tabs, "+ View" adds a Dashboard, a Gantt or a Document; the open view's
 // menu renames or deletes it (never the board's last Kanban view, src/model.ts).
 // Dashboard: tiles over the dot grid, like an Airtable interface. Each tile's numbers come from tileData (src/dashboard.ts);
 // here they are only drawn, in plain SVG and CSS. The filter row above the tiles scopes every tile; it is saved in the view.
 // Every change is an Op ({ kind: 'view' }), applied at once by App and saved by the server.
 import { useState, type ReactNode } from 'react';
-import { ChartBar, ChartPie, Check, Ellipsis, ListChecks, Pencil, Plus, Sigma, Trash2, X } from 'lucide-react';
+import { ChartBar, ChartGantt, FileText, ChartPie, Check, Ellipsis, ListChecks, Pencil, Plus, Sigma, Trash2, X } from 'lucide-react';
 import { Popover } from './Bar.tsx';
 import { NameField, type Doomed } from './BoardMenu.tsx';
 import { BYS, KINDS, MEASURES, autoTitle, euro, measured, people, shares, tileData, type TileData } from './dashboard.ts';
@@ -27,10 +27,11 @@ export function ViewTabs({ board, current, onPick, onOp, onAskDelete }: {
 }) {
   const [renaming, setRenaming] = useState(false);
   const lastKanban = current.type === 'kanban' && board.views.filter((v) => v.type === 'kanban').length === 1;
-  const add = () => {
+  const add = (type: 'dashboard' | 'gantt' | 'document') => {
     const id = newId();
-    const n = board.views.filter((v) => v.type === 'dashboard').length;
-    onOp({ kind: 'addView', name: n ? `Dashboard ${n + 1}` : 'Dashboard', type: 'dashboard', id });
+    const name = type === 'dashboard' ? 'Dashboard' : type === 'gantt' ? 'Gantt' : 'Plan';
+    const n = board.views.filter((v) => v.type === type).length;
+    onOp({ kind: 'addView', name: n ? `${name} ${n + 1}` : name, type, id });
     onPick(id);
   };
   return (
@@ -42,7 +43,7 @@ export function ViewTabs({ board, current, onPick, onOp, onAskDelete }: {
           : (
             <button key={v.id} type="button" role="tab" aria-selected={v.id === current.id} className={v.id === current.id ? 'on' : ''}
               title={v.name} onClick={() => onPick(v.id)} onDoubleClick={() => { onPick(v.id); setRenaming(true); }}>
-              {v.type === 'dashboard' ? <ChartPie size={14} /> : <ColumnsIcon />}<span>{v.name}</span>
+              {v.type === 'dashboard' ? <ChartPie size={14} /> : v.type === 'gantt' ? <ChartGantt size={14} /> : v.type === 'document' ? <FileText size={14} /> : <ColumnsIcon />}<span>{v.name}</span>
             </button>
           )))}
       </div>
@@ -55,7 +56,16 @@ export function ViewTabs({ board, current, onPick, onOp, onAskDelete }: {
           </div>
         )}
       </Popover>
-      <button type="button" className="ghost small view-add" onClick={add}><Plus size={14} /> View</button>
+      <Popover className="view-add" align="right" label={<><Plus size={14} /> View</>}>
+        {(close) => (
+          <div className="pop-section">
+            <div className="pop-label">Add a view of this board</div>
+            <button type="button" className="pop-item compact" onClick={() => { close(); add('dashboard'); }}><ChartPie size={14} /> Dashboard<small>tiles of numbers</small></button>
+            <button type="button" className="pop-item compact" onClick={() => { close(); add('gantt'); }}><ChartGantt size={14} /> Gantt<small>cards over working days</small></button>
+            <button type="button" className="pop-item compact" onClick={() => { close(); add('document'); }}><FileText size={14} /> Document<small>the plan, for the client</small></button>
+          </div>
+        )}
+      </Popover>
     </nav>
   );
 }

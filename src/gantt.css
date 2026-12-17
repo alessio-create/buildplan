@@ -1,0 +1,69 @@
+/*
+ * The Gantt view (GanttView.tsx): a head with the start date, then a row per card, its title at the left and its bar on
+ * a track of calendar days (weekends shaded, a Today line), grouped by phase. On a phone, a list with dates in words.
+ * Loaded before styles.css, so every rule here carries two classes or more.
+ */
+.canvas.board .gantt { position: absolute; inset: 0; display: flex; flex-direction: column; }
+.gantt .gt-head { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 18px 24px 10px; }
+.gantt .gt-title { margin: 0; min-width: 0; font-size: 18px; font-weight: 650; letter-spacing: -0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gantt .gt-start { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--muted); }
+.gantt .gt-start input { height: 28px; padding: 0 8px; border-radius: 8px; border: 1px solid var(--line-strong); background: var(--raise); color: var(--text); font-size: 12.5px; }
+.gantt .gt-meta, .gantt .gt-hint { font: 500 11.5px 'JetBrains Mono Variable', ui-monospace, monospace; color: var(--muted); }
+.gantt .gt-head .spacer { flex: 1; }
+.gt-nodays .pop-trigger { height: 28px; padding: 0 10px; border: 1px solid #1c1c1c; background: #131313; font-size: 12.5px; color: var(--muted); }
+.gt-nodays.some .pop-trigger { color: var(--text); border-color: var(--line-strong); }
+.gt-nodays .pop-panel { width: 300px; max-height: min(420px, calc(100dvh - 160px)); overflow-y: auto; }
+.gt-nodays .gt-ell { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.gantt .gt-chart { flex: 1; min-height: 0; overflow-y: auto; padding: 0 24px 96px; scrollbar-color: var(--line-strong) transparent; }
+.gantt .gt-row { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 0 16px; align-items: center; min-height: 32px; }
+.gantt .gt-axisrow { position: sticky; top: 0; z-index: 2; background: var(--bg); min-height: 26px; }
+.gantt .gt-axis { position: relative; height: 26px; font: 500 11px/26px 'JetBrains Mono Variable', ui-monospace, monospace; color: var(--muted); }
+.gantt .gt-axis span { position: absolute; top: 0; padding-left: 5px; border-left: 1px solid var(--line-strong); white-space: nowrap; }
+.gantt .gt-body { position: relative; }
+/* The shading and the Today line sit under the tracks' column only. */
+.gantt .gt-bg { position: absolute; top: 0; bottom: 0; left: 276px; right: 0; pointer-events: none; }
+.gantt .gt-weekend { position: absolute; top: 0; bottom: 0; background: rgba(255, 255, 255, 0.025); }
+.gantt .gt-today { position: absolute; top: 0; bottom: 0; width: 0; border-left: 1px dashed var(--muted); }
+.gantt .gt-axis .gt-now { position: absolute; top: 0; padding: 0 5px; transform: translateX(-50%); border-radius: 999px; background: var(--text); color: var(--bg); font: 600 10.5px/18px 'JetBrains Mono Variable', ui-monospace, monospace; margin-top: 4px; }
+.gantt .gt-phase { min-height: 36px; margin-top: 10px; border-top: 1px solid var(--line); }
+.gantt .gt-phase span { display: flex; align-items: center; gap: 8px; font: 600 11.5px 'JetBrains Mono Variable', ui-monospace, monospace; text-transform: uppercase; letter-spacing: 0.07em; }
+.gantt .gt-phase span i { flex: none; width: 8px; height: 8px; border-radius: 50%; }
+.gantt .gt-phase small { position: relative; z-index: 1; justify-self: start; padding-right: 8px; background: var(--bg); font: 500 11.5px 'JetBrains Mono Variable', ui-monospace, monospace; color: var(--muted); }
+.gantt .gt-name {
+  min-width: 0; height: 28px; padding: 0 6px 0 16px; border: 0; border-radius: 7px; background: none; text-align: left; font-size: 13px; color: var(--text);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.gantt .gt-name:hover { background: var(--hover); }
+.gantt .gt-dates { display: none; }
+.gantt .gt-track { position: relative; height: 28px; }
+.gantt .gt-bar {
+  position: absolute; top: 5px; bottom: 5px; min-width: 8px; padding: 0; border: 0; border-radius: 5px; cursor: pointer;
+  background: color-mix(in oklab, var(--a) 85%, white);
+}
+.gantt .gt-bar:hover { filter: brightness(1.08); }
+.gantt .gt-bar.yours { background: transparent; border: 1.5px dashed var(--muted); }
+.gantt .gt-bar.dragging { outline: 1px solid var(--text); outline-offset: 2px; }
+/* The right end: a 10px grip, wider to the touch, the column cursor that says "drag sideways". */
+.gantt .gt-handle { position: absolute; top: -4px; bottom: -4px; right: -5px; width: 12px; cursor: ew-resize; touch-action: none; }
+.gantt .gt-handle::after { content: ''; position: absolute; top: 6px; bottom: 6px; left: 5px; width: 2px; border-radius: 2px; background: var(--bg); opacity: 0; }
+.gantt .gt-bar:hover .gt-handle::after, .gantt .gt-bar.dragging .gt-handle::after { opacity: 0.7; }
+.gantt .gt-readout {
+  position: absolute; left: calc(100% + 10px); top: 50%; transform: translateY(-50%); padding: 1px 7px; border-radius: 999px; white-space: nowrap;
+  background: var(--text); color: var(--bg); font: 600 11px/18px 'JetBrains Mono Variable', ui-monospace, monospace;
+}
+.gantt .gt-legend { display: flex; gap: 16px; margin: 14px 0 0 276px; font-size: 12.5px; color: var(--muted); }
+.gantt .gt-legend i { display: inline-block; width: 18px; height: 10px; margin-right: 6px; border-radius: 3px; background: var(--muted); }
+.gantt .gt-legend i.yours { background: transparent; border: 1.5px dashed var(--muted); }
+
+/* A phone: no chart squeezed to 300px, but each card with its dates in words. */
+@media (max-width: 640px) {
+  .gantt .gt-hint { display: none; }
+  .gantt .gt-chart { padding: 0 16px 96px; }
+  .gantt .gt-axisrow, .gantt .gt-bg, .gantt .gt-track { display: none; }
+  .gantt .gt-row { grid-template-columns: minmax(0, 1fr); padding: 6px 0; }
+  .gantt .gt-phase { gap: 2px; padding-top: 10px; }
+  .gantt .gt-name { height: auto; padding: 0; font-size: 14px; font-weight: 600; white-space: normal; }
+  .gantt .gt-dates { display: block; font: 500 11.5px 'JetBrains Mono Variable', ui-monospace, monospace; color: var(--muted); }
+  .gantt .gt-legend { display: none; }
+}

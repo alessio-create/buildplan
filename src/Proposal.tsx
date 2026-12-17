@@ -1,14 +1,17 @@
 // Share as a proposal (docs/plan.md, phase 8). ProposalView draws a proposal (src/proposal.ts) read-only, in Italian:
 // the same view is the dialog's preview, the PDF (printed from a page of its own, so nothing of the app comes along),
 // the downloaded page (its HTML and CSS, no script, no request) and the page a #proposal= link opens (ProposalPage).
+// The same dialog shares the plan (src/plan.ts, Plan.tsx PlanView) from the Document view: the same PDF, page and link.
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type Ref } from 'react';
 import { Download, ExternalLink, FileText, Link2, X } from 'lucide-react';
 import { asModal } from './Bar.tsx';
 import { api, fileUrl } from './boards.ts';
-import { isImage, type Attachment, type Board, type Workspace } from './model.ts';
+import { isImage, type Attachment, type Board, type Op, type Workspace } from './model.ts';
 import {
-  PROPOSAL_BASE, WARRANTY, article, decodeProposal, encodeProposal, euro, fileSlug, longDate, nextMonday, num, proposal, type Proposal,
+  PROPOSAL_BASE, WARRANTY, article, decodeProposal, encodeProposal, euro, fileSlug, longDate, num, proposal, startOf, type Proposal,
 } from './proposal.ts';
+import { PlanView } from './Plan.tsx';
+import { PLAN_TEXT, encodePlan, plan, planSlug, type Lang } from './plan.ts';
 import './proposal.css';
 import css from './proposal.css?inline';
 import interUrl from '@fontsource-variable/inter/files/inter-latin-wght-normal.woff2?url';
@@ -161,10 +164,10 @@ const fontFaces = () => Promise.all([asData(interUrl), asData(monoUrl)]).then(([
 
 const escapeHtml = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 /** A page of its own: the view's HTML and its CSS, no script; its policy lets nothing load from the network. */
-const pageHtml = (p: Proposal, body: string, fonts: string) => `<!doctype html>
-<html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+const pageHtml = (title: string, lang: string, body: string, fonts: string) => `<!doctype html>
+<html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'">
-<title>${escapeHtml(`Proposta · ${p.board} · ${p.client}`)}</title>
+<title>${escapeHtml(title)}</title>
 <style>${fonts}html,body{margin:0;background:#0f0f0f}@media print{html,body{background:#fff}}${css}</style>
 </head><body>${body}</body></html>`;
 
@@ -194,14 +197,21 @@ async function shrink(url: string): Promise<string> {
 
 const localDay = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 
-/** The Share button's dialog: the start date, the board in or out, a preview, and the three ways to send it. */
-export function ShareDialog({ ws, board, onClose }: { ws: string; board: Board; onClose: () => void }) {
+/**
+ * The Share button's dialog: the start date (the board's own, set here, in the Gantt or in the Document), the board in or
+ * out, a preview, and the three ways to send it. With `plan` (from the Document view), the plan in its language instead of
+ * the proposal: no price, no board.
+ */
+export function ShareDialog({ ws, board, plan: planLang, onLang, onOp, onClose }: {
+  ws: string; board: Board; plan?: Lang; onLang?: (l: Lang) => void; onOp: (op: Op) => void; onClose: () => void;
+}) {
   const [w, setW] = useState<Workspace | null>(null);
   // What the dialog says back (the app's toast sits under a modal dialog).
   const [said, setSaid] = useState('');
   useEffect(() => { api.get(ws).then(setW, (e) => setSaid((e as Error).message)); }, [ws]);
   const today = useMemo(localDay, []);
-  const [start, setStart] = useState(() => nextMonday(today));
+  const start = startOf(board, today);
+  const setStart = (iso: string) => onOp({ kind: 'start', start: iso });
   const [withBoard, setWithBoard] = useState(true);
   const [withCovers, setWithCovers] = useState(true);
   const withCover = board.cards.flatMap((c) => { const a = c.attachments?.find((x) => x.id === c.cover); return a && isImage(a) ? [{ c, a }] : []; });
@@ -213,45 +223,63 @@ export function ShareDialog({ ws, board, onClose }: { ws: string; board: Board; 
       .then((all) => setCovers(Object.fromEntries(all.filter(([, u]) => u))), () => setCovers({}));
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const p = useMemo(() => (w ? proposal(w, board, { start, withBoard, today, covers: withCovers && covers ? covers : undefined }) : null), [w, board, start, withBoard, withCovers, covers, today]);
+  const pl = useMemo(() => (w && planLang ? plan(w, board, { today, lang: planLang }) : null), [w, board, planLang, today]);
   const view = useRef<HTMLElement>(null);
   const [link, setLink] = useState('');
-  useEffect(() => { setLink(''); setSaid(''); }, [p]);
+  useEffect(() => { setLink(''); setSaid(''); }, [p, pl]);
   const [fonts, setFonts] = useState<string | null>(null);
   useEffect(() => { fontFaces().then(setFonts); }, []);
-  const ready = !!p && covers !== null && fonts !== null;
+  const ready = !!p && (!planLang || !!pl) && covers !== null && fonts !== null;
+  const hash = planLang ? 'plan' : 'proposal';
 
-  const html = () => pageHtml(p!, view.current!.outerHTML, fonts!);
+  const html = () => (pl
+    ? pageHtml(`${PLAN_TEXT[pl.lang].eyebrow} · ${pl.board} · ${pl.client}`, pl.lang, view.current!.outerHTML, fonts!)
+    : pageHtml(`Proposta · ${p!.board} · ${p!.client}`, 'it', view.current!.outerHTML, fonts!));
   const download = () => {
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([html()], { type: 'text/html' }));
-    a.download = `${fileSlug(p!)}.html`;
+    a.download = `${pl ? planSlug(pl) : fileSlug(p!)}.html`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   };
   const copyLink = async () => {
-    const code = await encodeProposal(p!);
+    const code = pl ? await encodePlan(pl) : await encodeProposal(p!);
     setLink(code);
-    const url = `${PROPOSAL_BASE}#proposal=${code}`;
+    const url = `${PROPOSAL_BASE}#${hash}=${code}`;
     try { await navigator.clipboard.writeText(url); setSaid('Link copied. It opens for others only once the public page is on: until then, send the page or the PDF.'); } catch { prompt('Copy this link', url); }
   };
   const noDays = board.cards.filter((c) => !((c.days ?? 0) > 0)).length;
   const sum = w?.payments.reduce((a, b) => a + b, 0) ?? 100;
 
   return (
-    <dialog ref={asModal} className="modal-back share-back" aria-label="Share as a proposal" onClose={onClose} onClick={onClose}>
+    <dialog ref={asModal} className="modal-back share-back" aria-label={planLang ? 'Share the plan' : 'Share as a proposal'} onClose={onClose} onClick={onClose}>
       <div className="share" onClick={(e) => e.stopPropagation()}>
         <div className="share-side">
           <div className="share-head">
-            <h2>Share as a proposal</h2>
+            <h2>{planLang ? 'Share the plan' : 'Share as a proposal'}</h2>
             <button className="ghost icon" aria-label="Close" onClick={onClose}><X size={16} /></button>
           </div>
-          <p className="share-hint">What the client reads, in Italian: the phases with hours and price, the timeline, the payments and the board. Never comments, activity, checklists or files.</p>
+          <p className="share-hint">{planLang
+            ? 'What the client reads: the phases in time order, each activity with what it is, its steps, how long and when; their own activities apart; the open questions. Never prices, hours, comments, activity or files.'
+            : 'What the client reads, in Italian: the phases with hours and price, the timeline, the payments and the board. Never comments, activity, checklists or files.'}</p>
           <label className="share-field">Start date<input type="date" value={start} onChange={(e) => { if (e.target.value) setStart(e.target.value); }} /></label>
-          <label className="share-check"><input type="checkbox" checked={withBoard} onChange={(e) => setWithBoard(e.target.checked)} /> Include the board</label>
-          {withCover.length > 0 && (
+          {planLang && onLang && (
+            <div className="seg share-lang" role="group" aria-label="Language of the plan">
+              {(['en', 'it'] as const).map((l) => <button key={l} type="button" className={planLang === l ? 'on' : ''} aria-pressed={planLang === l} onClick={() => onLang(l)}>{l === 'en' ? 'English' : 'Italiano'}</button>)}
+            </div>
+          )}
+          {!planLang && <label className="share-check"><input type="checkbox" checked={withBoard} onChange={(e) => setWithBoard(e.target.checked)} /> Include the board</label>}
+          {!planLang && withCover.length > 0 && (
             <label className="share-check"><input type="checkbox" checked={withCovers} disabled={!withBoard} onChange={(e) => setWithCovers(e.target.checked)} /> Card covers</label>
           )}
-          {w && (
+          {w && planLang && pl && (
+            <ul className="share-notes">
+              {pl.yours.length > 0 && <li>{pl.yours.length === 1 ? '1 card has' : `${pl.yours.length} cards have`} no hours: listed as the client's own activities.</li>}
+              {noDays > 0 && <li>{noDays === 1 ? '1 card has' : `${noDays} cards have`} no days: no dates, and listed under the open questions.</li>}
+              <li>Only the first paragraph of a description goes in: keep internal notes after it.</li>
+            </ul>
+          )}
+          {w && !planLang && (
             <ul className="share-notes">
               {!p?.phases.length && <li>No card has hours yet: the price is 0 €.</li>}
               {p && p.yours.length > 0 && <li>{p.yours.length === 1 ? '1 card has' : `${p.yours.length} cards have`} no hours: listed as «A cura vostra», the client's own tasks, with no price.</li>}
@@ -267,7 +295,7 @@ export function ShareDialog({ ws, board, onClose }: { ws: string; board: Board; 
           </div>
           <p className="share-warn">
             The link opens for others only once the public page is on (a copy of Buildplan on GitHub Pages, not turned on yet). Until then, send the page or the PDF.
-            {link && <> <a href={`${location.origin}${location.pathname}#proposal=${link}`} target="_blank" rel="noopener">Open it here <ExternalLink size={12} /></a></>}
+            {link && <> <a href={`${location.origin}${location.pathname}#${hash}=${link}`} target="_blank" rel="noopener">Open it here <ExternalLink size={12} /></a></>}
           </p>
           {said && <p className="share-said" role="status">{said}</p>}
           <p className="share-hint">
@@ -275,7 +303,7 @@ export function ShareDialog({ ws, board, onClose }: { ws: string; board: Board; 
           </p>
         </div>
         <div className="share-preview" aria-label="Preview">
-          {p ? <ProposalView p={p} ref={view} /> : <p className="share-hint">Reading the workspace…</p>}
+          {pl ? <PlanView p={pl} ref={view} /> : p && !planLang ? <ProposalView p={p} ref={view} /> : <p className="share-hint">Reading the workspace…</p>}
         </div>
       </div>
     </dialog>
