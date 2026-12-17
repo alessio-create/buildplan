@@ -7,13 +7,14 @@ export interface Slice { key: string; name: string; color: string; value: number
  * A tile's numbers. `slices`: the parts for a pie or bars, empty ones left out, in the group's order (columns and labels
  * as on the board, people largest first, due weeks in time order). `total`: the measure summed over the cards (a card
  * with two type labels counts once here, in both of their slices). `cards`: how many cards pass the filter. `done` of
- * `items`: checklist items ticked, across those cards.
+ * `items`: checklist items ticked, across those cards. `itemCards` and `hourCards`: how many of those cards hold the
+ * items, and have hours: what "on 1 card" under a progress or a total counts.
  */
-export interface TileData { slices: Slice[]; total: number; cards: number; done: number; items: number }
+export interface TileData { slices: Slice[]; total: number; cards: number; done: number; items: number; itemCards: number; hourCards: number }
 
 /** Colours for people and due weeks: the dataviz default dark categorical slots, violet and red left out (validated on #131313). */
 export const PEOPLE = ['#338ced', '#e76624', '#00a888', '#d28e05', '#e24d8b', '#0aac23'];
-export const NONE = '#5e5e5e'; // no priority, no type, nobody, no due date, a seventh person on
+export const NONE = '#5e5e5e'; // no priority, no type, unassigned, no due date, a seventh person on
 const WEEKS: [string, string, string][] = [
   ['overdue', 'Overdue', '#eb6263'], ['this', 'This week', '#338ced'], ['next', 'Next week', '#00a888'], ['later', 'Later', '#d28e05'], ['none', 'No due date', NONE],
 ];
@@ -61,8 +62,8 @@ export function tileData(board: Board, rate: number, widget: Pick<Widget, 'by' |
     groups = [...labels.map((l) => ({ key: l.id, name: l.name, color: l.color })), { key: 'none', name: group === 'priority' ? 'No priority' : 'No type', color: NONE }];
     of = (c) => { const on = labels.filter((l) => c.labelIds.includes(l.id)).map((l) => l.id); return on.length ? on : ['none']; };
   } else if (widget.by === 'who') {
-    // ponytail: a seventh person on shares the grey of "Nobody"; the legend names each, fold into "Other" if teams grow.
-    groups = [...people(board).map((p, i) => ({ key: `p:${p}`, name: p, color: PEOPLE[i] ?? NONE })), { key: 'none', name: 'Nobody', color: NONE }];
+    // ponytail: a seventh person on shares the grey of "Unassigned"; the legend names each, fold into "Other" if teams grow.
+    groups = [...people(board).map((p, i) => ({ key: `p:${p}`, name: p, color: PEOPLE[i] ?? NONE })), { key: 'none', name: 'Unassigned', color: NONE }];
     of = (c) => [c.who ? `p:${c.who}` : 'none'];
   } else {
     groups = WEEKS.map(([key, name, color]) => ({ key, name, color }));
@@ -75,10 +76,51 @@ export function tileData(board: Board, rate: number, widget: Pick<Widget, 'by' |
   return {
     slices, total: round(cards.reduce((n, c) => n + worth(c), 0)), cards: cards.length,
     done: items.filter((i) => i.done).length, items: items.length,
+    itemCards: cards.filter((c) => c.checklists.some((l) => l.items.length)).length, hourCards: cards.filter((c) => c.hours).length,
   };
 }
 /** Cents stay cents: 0.1 + 0.2 hours is 0.3. */
 const round = (n: number) => Math.round(n * 100) / 100;
+
+/**
+ * Each value's share of their sum in whole percents that add up to 100: rounded down, then the points left over go to
+ * the largest remainders (three equal parts are 34, 33, 33; never 33 three times, nor 103 from rounding each).
+ */
+export function shares(values: number[]): number[] {
+  const sum = values.reduce((a, b) => a + b, 0);
+  if (!sum) return values.map(() => 0);
+  const exact = values.map((v) => (v / sum) * 100);
+  const out = exact.map(Math.floor);
+  const left = 100 - out.reduce((a, b) => a + b, 0);
+  exact.map((e, i) => [e - out[i], i]).sort((x, y) => y[0] - x[0]).slice(0, left).forEach(([, i]) => { out[i]++; });
+  return out;
+}
+
+// ---------- The Kanban's search: kept in this tab for each view (Kanban.tsx), never in the workspace file ----------
+
+export type Due = 'late' | 'week' | 'none';
+/** What the Kanban shows: the words typed, and any of the labels, people ('' = unassigned) and due dates picked. */
+export interface Search { text?: string; labelIds?: string[]; who?: string[]; due?: Due[] }
+export const DUES: [Due, string][] = [['late', 'Late'], ['week', 'This week'], ['none', 'No date']];
+/** Lowercase, accents off: "citta" finds «Città». */
+const fold = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+/**
+ * Does card `c` pass search `s` on `today` (YYYY-MM-DD)? Every word typed is in its title or description; each list
+ * set (labels, people, due) holds the card's, any of the list, as the Dashboard's filters do. Late: due before today;
+ * this week: due today to Sunday.
+ */
+export function matches(c: Card, s: Search, today: string): boolean {
+  const words = fold(s.text ?? '').split(/\s+/).filter(Boolean);
+  const text = words.length ? fold(`${c.title}\n${c.description}`) : '';
+  const week = weekOf(c.due, today);
+  const due = week === 'overdue' ? 'late' : week === 'this' ? 'week' : week === 'none' ? 'none' : null;
+  return words.every((w) => text.includes(w))
+    && (!s.labelIds?.length || c.labelIds.some((l) => s.labelIds!.includes(l)))
+    && (!s.who?.length || s.who.includes(c.who ?? ''))
+    && (!s.due?.length || (!!due && s.due.includes(due)));
+}
+/** Is anything set? */
+export const searching = (s: Search) => !!(s.text?.trim() || s.labelIds?.length || s.who?.length || s.due?.length);
 
 // ---------- Numbers as Alessio reads them: Italian money and hours, English words ----------
 

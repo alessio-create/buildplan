@@ -1,11 +1,12 @@
 // The app's side of /api/workspaces (server/bridge.ts): the workspaces and boards kept on this computer.
-import { BY_MAX, ID_OF, ROUTES, isImage, type Attachment, type Board, type Op, type Workspace, type WorkspaceInfo } from './model.ts';
+import { BY_MAX, ID_OF, ROUTES, applyOp, isImage, type Attachment, type Board, type Op, type Workspace, type WorkspaceInfo } from './model.ts';
 
-async function call<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
+/** `keepalive`: the request goes on after the page is gone (a delete sent as the tab closes). */
+async function call<T>(path: string, method = 'GET', body?: unknown, keepalive = false): Promise<T> {
   let r: Response;
   try {
     r = await fetch(`/api/workspaces${path}`, {
-      method, headers: { 'x-buildplan': '1', ...(body ? { 'content-type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined,
+      method, keepalive, headers: { 'x-buildplan': '1', ...(body ? { 'content-type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined,
     });
   } catch { throw new Error('Buildplan on this computer did not answer. Is it still running?'); }
   // A static copy of the app (no local server) answers with its page, not JSON.
@@ -29,9 +30,9 @@ export const api = {
   deleteBoard: (ws: string, board: string) => call<object>(`/${ws}/boards/${board}`, 'DELETE'),
   /**
    * A board change (src/model.ts applyOp), on its route (ROUTES): the ids go in the address, the rest in the body with
-   * who makes it (`by`, logged in the card's activity). The board as saved.
+   * who makes it (`by`, logged in the card's activity). The board as saved. `keepalive`: sent even as the page goes.
    */
-  change: (ws: string, board: string, op: Op, by = readMe()) => {
+  change: (ws: string, board: string, op: Op, by = readMe(), keepalive = false) => {
     const [method, shape] = ROUTES[op.kind];
     const { kind: _, ...fields } = op as Op & Record<string, unknown>;
     const body: Record<string, unknown> = { ...fields, by };
@@ -42,7 +43,7 @@ export const api = {
       delete body[ID_OF[parts[i - 1]]];
       return id;
     }).join('/');
-    return call<Board>(`/${ws}/boards/${board}/${path}`, method, body);
+    return call<Board>(`/${ws}/boards/${board}/${path}`, method, body, keepalive);
   },
   /** Attach a file to a card: its bytes as the body (server/bridge.ts). The board as saved. */
   upload: async (ws: string, board: string, card: string, file: File, by = readMe()) => {
@@ -90,6 +91,21 @@ export function showFile(ws: string, board: string, card: string, a: Attachment)
   const mine = e;
   mine.users++;
   return { url: mine.url, hide: () => { if (--mine.users > 0) return; drop(mine); mine.url.then(URL.revokeObjectURL, () => {}); } };
+}
+
+/**
+ * A delete with its Undo still on screen (App): a card or a checklist, on the board it was on, and its name for the toast.
+ * Nothing is sent while it waits: the card stays whole on the disk, its files too, and Claude may still write on it. It is
+ * sent when the toast's time is up, at the next change, or as the page goes (keepalive); Undo just forgets it.
+ */
+export type Pending = { ws: string; board: string; op: Extract<Op, { kind: 'deleteCard' | 'deleteChecklist' }>; name: string };
+
+/** The board as shown while `p` waits: its delete done on a copy. The board given is never changed. */
+export function withPending(b: Board, p: Pending | null): Board {
+  if (!p || p.board !== b.id) return b;
+  const shown = structuredClone(b);
+  try { applyOp(shown, p.op); } catch { return b; } // gone meanwhile (another tab sent it): nothing left to hide
+  return shown;
 }
 
 /** Your name on comments and in a card's activity, kept in this browser: 1 to 60 characters (BY_MAX), Alessio until changed. */

@@ -157,12 +157,23 @@ dialog.modal-back::backdrop { background: none; }
 .modal p { margin: 0; font-size: 13.5px; color: var(--muted); }
 .modal p b { color: var(--text); }
 .modal .row { display: flex; gap: 6px; align-items: center; }
+/* The toasts, stacked: Undo after a delete, a message. */
+.toasts {
+  position: fixed; z-index: 60; left: 50%; bottom: 96px; transform: translateX(-50%); width: max-content; max-width: min(680px, calc(100% - 40px));
+  display: flex; flex-direction: column; align-items: center; gap: 8px;
+}
 .toast {
-  position: fixed; z-index: 60; left: 50%; bottom: 96px; transform: translateX(-50%); max-width: min(680px, calc(100% - 40px)); padding: 9px 16px; border-radius: 10px;
+  max-width: 100%; padding: 9px 16px; border-radius: 10px;
   background: var(--text); color: var(--bg); font-size: 13px; line-height: 1.45; text-align: center; box-shadow: var(--shadow);
 }
-/* On a phone the toast sits clear of the bar and the Chat pill. */
-@media (max-width: 640px) { .toast { bottom: auto; top: 200px; } }
+.toast.undo { display: flex; align-items: center; gap: 4px; padding: 4px 4px 4px 16px; }
+.toast.undo .toast-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 46ch; }
+.toast.undo .toast-text b { font-weight: 600; }
+.toast .toast-undo { flex: none; height: 30px; padding: 0 12px; margin-left: 8px; border: 0; border-radius: 7px; background: var(--bg); color: var(--text); font-size: 13px; font-weight: 600; }
+.toast .toast-undo:hover { background: #2a2a2a; }
+.toast .toast-undo:focus-visible { outline-color: var(--bg); outline-offset: 1px; } /* the ring on the light toast: dark */
+/* On a phone the toasts sit just above the Chat pill, clear of the find bar and the top bar. */
+@media (max-width: 640px) { .toasts { bottom: 80px; } }
 
 /* ---------- The board area and the start screen ---------- */
 .main { flex: 1; position: relative; display: flex; min-height: 0; }
