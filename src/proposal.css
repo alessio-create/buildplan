@@ -1,0 +1,118 @@
+/*
+ * The proposal a client reads (Proposal.tsx): on screen Buildplan's black, printed black on white, A4. Every rule is under
+ * .pp, so the same sheet goes whole into a downloaded page (no app around it) and sits in the app without touching it.
+ */
+.pp {
+  --pp-bg: #0f0f0f; --pp-surface: #171717; --pp-raise: #1f1f1f; --pp-line: #2b2b2b; --pp-line-strong: #3a3a3a;
+  --pp-text: #ececec; --pp-muted: #9a9a9a; --pp-bar: #ececec; --pp-bar-ink: #0f0f0f;
+  max-width: 880px; margin: 0 auto; padding: 48px 40px 64px; background: var(--pp-bg); color: var(--pp-text);
+  font: 15px/1.55 'Inter Variable', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; -webkit-font-smoothing: antialiased;
+  font-variant-numeric: tabular-nums;
+}
+.pp * { box-sizing: border-box; }
+.pp :where(h1, h2, h3, p, ol, ul, dl, dd) { margin: 0; padding: 0; } /* as weak as one class: .pp-price's padding wins */
+.pp ol, .pp ul { list-style: none; }
+
+.pp-head { display: flex; flex-direction: column; gap: 10px; padding-bottom: 32px; border-bottom: 1px solid var(--pp-line); }
+.pp-eyebrow { font: 600 12px/1 'JetBrains Mono Variable', ui-monospace, monospace; letter-spacing: 0.12em; text-transform: uppercase; color: var(--pp-muted); }
+.pp h1 { font-size: 36px; line-height: 1.1; font-weight: 700; letter-spacing: -0.03em; text-wrap: balance; }
+.pp-meta { color: var(--pp-muted); }
+.pp-figures { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1px; margin-top: 18px; border: 1px solid var(--pp-line); border-radius: 12px; overflow: hidden; background: var(--pp-line); }
+.pp-figures div { display: flex; flex-direction: column; gap: 4px; padding: 14px 16px; background: var(--pp-surface); }
+.pp-figures dt { font-size: 12.5px; color: var(--pp-muted); }
+.pp-figures dd { font-size: 17px; font-weight: 650; letter-spacing: -0.01em; }
+
+.pp-sec { display: flex; flex-direction: column; gap: 16px; padding-top: 36px; }
+.pp h2 { font-size: 22px; line-height: 1.25; font-weight: 700; letter-spacing: -0.015em; }
+.pp h3 { margin-top: 12px; font-size: 15px; font-weight: 650; }
+.pp-lead { color: var(--pp-muted); max-width: 64ch; }
+.pp-lead b { color: var(--pp-text); font-weight: 600; }
+
+/* Phases: a numbered list, hours and euro at the right. */
+.pp-rows { border-top: 1px solid var(--pp-line); }
+.pp-row { display: grid; grid-template-columns: 34px minmax(0, 1fr) 72px 112px; gap: 12px; align-items: baseline; padding: 14px 0; border-bottom: 1px solid var(--pp-line); break-inside: avoid; }
+.pp-row .pp-n { font: 500 12.5px 'JetBrains Mono Variable', ui-monospace, monospace; color: var(--pp-muted); }
+.pp-row b { font-weight: 600; }
+.pp-row p { margin-top: 3px; font-size: 14px; color: var(--pp-muted); }
+.pp-row .pp-h, .pp-row .pp-e { text-align: right; white-space: nowrap; }
+.pp-row .pp-h { color: var(--pp-muted); }
+.pp-row.pp-total { border-bottom: 0; font-weight: 650; }
+.pp-row.pp-total .pp-h { color: var(--pp-text); }
+.pp-yours li { padding: 10px 0; border-bottom: 1px solid var(--pp-line); break-inside: avoid; }
+.pp-yours li p { margin-top: 2px; font-size: 14px; color: var(--pp-muted); }
+.pp-note { font-size: 13.5px; color: var(--pp-muted); }
+
+/* The Gantt: a label and a bar per card, on a track from the start to the delivery. */
+.pp-gantt { display: flex; flex-direction: column; gap: 2px; }
+.pp-g-row { display: grid; grid-template-columns: minmax(0, 34%) minmax(0, 1fr); gap: 14px; align-items: center; min-height: 30px; break-inside: avoid; }
+.pp-g-row > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: 14px; line-height: 1.3; }
+.pp-g-track { position: relative; height: 22px; border-radius: 6px; background: var(--pp-surface); }
+.pp-g-bar {
+  position: absolute; top: 3px; bottom: 3px; min-width: 6px; border-radius: 4px; background: var(--pp-bar);
+  -webkit-print-color-adjust: exact; print-color-adjust: exact;
+}
+.pp-g-bar.yours { background: transparent; border: 1.5px dashed var(--pp-muted); }
+.pp-g-axis { position: relative; height: 20px; font: 500 11.5px/20px 'JetBrains Mono Variable', ui-monospace, monospace; color: var(--pp-muted); }
+.pp-g-axis span { position: absolute; top: 0; transform: translateX(-1px); padding-left: 5px; border-left: 1px solid var(--pp-line-strong); white-space: nowrap; }
+.pp-g-legend { display: flex; flex-wrap: wrap; gap: 16px; font-size: 13px; color: var(--pp-muted); }
+.pp-g-legend i { display: inline-block; width: 18px; height: 10px; margin-right: 6px; border-radius: 3px; background: var(--pp-bar); vertical-align: 0; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.pp-g-legend i.yours { background: transparent; border: 1.5px dashed var(--pp-muted); }
+
+/* Price and payments. */
+.pp-price { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 14px; padding: 18px 20px; border: 1px solid var(--pp-line); border-radius: 12px; background: var(--pp-surface); }
+.pp-price b { font-size: 26px; font-weight: 700; letter-spacing: -0.02em; }
+.pp-price span { color: var(--pp-muted); }
+.pp-pay { display: grid; grid-template-columns: 64px minmax(0, 1fr) 112px; gap: 12px; align-items: baseline; padding: 12px 0; border-bottom: 1px solid var(--pp-line); break-inside: avoid; }
+.pp-pay .pp-e { text-align: right; white-space: nowrap; font-weight: 600; }
+.pp-pay .pp-n { font: 500 13px 'JetBrains Mono Variable', ui-monospace, monospace; color: var(--pp-muted); }
+.pp-terms { display: flex; flex-direction: column; gap: 6px; font-size: 14px; color: var(--pp-muted); }
+
+/* The board, read-only. */
+.pp-board { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; align-items: start; }
+.pp-col { display: flex; flex-direction: column; gap: 8px; padding: 10px; border-radius: 12px; background: var(--pp-surface); border: 1px solid var(--pp-line); break-inside: avoid; }
+.pp-col h3 { display: flex; align-items: center; gap: 8px; margin: 2px 2px 2px; font-size: 13.5px; }
+.pp-col h3 i { width: 8px; height: 8px; border-radius: 50%; background: var(--a); -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.pp-col h3 small { margin-left: auto; font-weight: 500; color: var(--pp-muted); }
+.pp-card { display: flex; flex-direction: column; gap: 6px; padding: 10px; border-radius: 9px; background: var(--pp-raise); border: 1px solid var(--pp-line); font-size: 14px; line-height: 1.35; break-inside: avoid; }
+.pp-card img { display: block; width: calc(100% + 20px); max-height: 140px; margin: -10px -10px 2px; object-fit: cover; border-radius: 8px 8px 0 0; }
+.pp-tags { display: flex; flex-wrap: wrap; gap: 4px; }
+.pp-tag {
+  padding: 1px 7px; border-radius: 5px; font-size: 12px; font-weight: 550; color: color-mix(in oklab, var(--a) 70%, var(--pp-text));
+  background: color-mix(in oklab, var(--a) 18%, transparent); -webkit-print-color-adjust: exact; print-color-adjust: exact;
+}
+
+.pp-foot { margin-top: 40px; padding-top: 16px; border-top: 1px solid var(--pp-line); font-size: 12.5px; color: var(--pp-muted); }
+
+/* A phone: one column, the figures two by two, the Gantt's label over its bar. */
+@media (max-width: 600px) {
+  .pp { padding: 28px 18px 48px; font-size: 15px; }
+  .pp h1 { font-size: 28px; }
+  .pp-figures { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .pp-row { grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; }
+  .pp-row .pp-n { display: none; }
+  .pp-row > div { grid-column: 1 / -1; }
+  .pp-row .pp-h { text-align: left; }
+  .pp-g-row { grid-template-columns: minmax(0, 1fr); gap: 4px; padding: 4px 0; }
+  .pp-g-axis span:nth-child(even) { display: none; }
+  .pp-pay { grid-template-columns: 52px minmax(0, 1fr); }
+  .pp-pay .pp-e { grid-column: 2; text-align: left; }
+  .pp-board { grid-template-columns: minmax(0, 1fr); }
+  .pp-g-axis, .pp-tag, .pp-col h3 small, .pp-pay .pp-n, .pp-row .pp-n, .pp-eyebrow, .pp-figures dt, .pp-foot { font-size: 13px; }
+}
+
+/* Printed: black on white, A4, each section from a new page, nothing of the app. */
+@media print {
+  @page { size: A4; margin: 16mm 15mm; }
+  .pp {
+    --pp-bg: #fff; --pp-surface: #f4f4f4; --pp-raise: #fff; --pp-line: #d9d9d9; --pp-line-strong: #b5b5b5;
+    --pp-text: #111; --pp-muted: #555; --pp-bar: #222; --pp-bar-ink: #fff;
+    max-width: none; padding: 0; font-size: 11pt;
+  }
+  .pp-sec { padding-top: 0; }
+  .pp-sec + .pp-sec { margin-top: 36px; }
+  .pp-sec-price { break-inside: avoid; }
+  .pp-tag { color: color-mix(in oklab, var(--a) 45%, var(--pp-text)); } /* on the light tints of print: at least 4.5:1 */
+  .pp-sec-board { break-before: page; margin-top: 0; }
+  .pp-head + .pp-sec { padding-top: 28px; }
+  .pp h2, .pp h3 { break-after: avoid; }
+}

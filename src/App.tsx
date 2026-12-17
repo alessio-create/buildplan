@@ -7,6 +7,7 @@ import { FILE_MAX, applyOp, type Board, type Op, type WorkspaceInfo } from './mo
 import Kanban from './Kanban.tsx';
 import Dashboard, { ViewTabs } from './Dashboard.tsx';
 import CardWindow from './CardWindow.tsx';
+import { ShareDialog } from './Proposal.tsx';
 import { AskPill, Chat, PanelTabs } from './Chat.tsx';
 import { AiConnected } from './claudeMark.tsx';
 import { CHAT_KEY, StudioError, capTurns, chat, claudeStatus, readTurns, storedTurns, type ChatTurn } from './studio.ts';
@@ -65,6 +66,7 @@ export default function App() {
     try { localStorage.setItem(VIEWS_KEY, JSON.stringify(next)); } catch { /* storage blocked */ }
   };
   const [doomed, setDoomed] = useState<Doomed | null>(null);
+  const [sharing, setSharing] = useState(false); // the Share dialog: the board as a proposal (Proposal.tsx)
   const setOpen = (o: Open | null) => { setOpenRaw(o); saveOpen(o); if (o) setStarted(true); };
   /** Read the list again; `want`: the board to show, if it is still there (else the remembered one, else the first). */
   const refresh = async (want: Open | null = open ?? readOpen()) => {
@@ -285,7 +287,7 @@ export default function App() {
   const keyRef = useRef<(e: KeyboardEvent) => void>(() => {});
   keyRef.current = (e: KeyboardEvent) => {
     if ((e.target as HTMLElement).closest('input, textarea, select, [contenteditable="true"], dialog')) return;
-    if (e.ctrlKey || e.metaKey || e.altKey || doomed || card) return;
+    if (e.ctrlKey || e.metaKey || e.altKey || doomed || card || sharing) return;
     if (e.key === '/') { e.preventDefault(); openChat(); }
     else if (e.key === 'Escape' && side) setSide(false);
   };
@@ -325,7 +327,7 @@ export default function App() {
                 </div>
               )}
             </Popover>
-            <button className="ghost" onClick={() => flash('Share as a proposal, a read-only link and a PDF with the price, comes in a later version.')}><Link2 size={15} /> Share</button>
+            <button className="ghost" disabled={!board || !open} title={board ? 'This board as a proposal: a PDF, a page, a link' : 'Open a board first'} onClick={() => setSharing(true)}><Link2 size={15} /> Share</button>
           </div>
         </header>
 
@@ -374,6 +376,7 @@ export default function App() {
         {card && board && (
           <CardWindow key={card.id} ws={open!.ws} board={board} card={card} onUpload={(files) => upload(card.id, files)} onFlash={flash} commentAt={commentAt} onOp={change} onAskDelete={setDoomed} onOpenCard={(id) => openCard(id)} onClose={closeCard} />
         )}
+        {sharing && board && open && <ShareDialog ws={open.ws} board={board} onClose={() => setSharing(false)} />}
         {doomed && <ConfirmDelete what={doomed} onDelete={() => deleteNow(doomed)} onClose={() => setDoomed(null)} />}
         {toast && <div className="toast" role="status">{toast}</div>}
       </div>
