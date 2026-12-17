@@ -42,4 +42,4 @@
 
 ### Under the hood
 
-- **Lighter:** what the app never used goes, a Funnelplan leftover: 1,250 lines of CSS and Claude's unused structured-output path. (#11)
+- **Lighter:** what the app never used goes, Funnelplan leftovers: about 1,200 lines of CSS (styles.css from 1,572 lines to 350) and an unused structured-output path for Claude. (#11)
