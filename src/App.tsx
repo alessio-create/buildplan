@@ -61,7 +61,9 @@ export default function App() {
   const [list, setList] = useState<WorkspaceInfo[] | null>(null);
   const [listError, setListError] = useState('');
   const [open, setOpenRaw] = useState<Open | null>(null);
-  const [board, setBoard] = useState<Board | null>(null);
+  const [read, setBoard] = useState<Board | null>(null);
+  // The board read for what is open: never shown under another board's address while the next one is being read.
+  const board = read && read.id === open?.board ? read : null;
   const [rate, setRate] = useState(55); // the open workspace's euro an hour, for the Dashboard
   const [views, setViews] = useState(readViews);
   const pickView = (id: string) => {
