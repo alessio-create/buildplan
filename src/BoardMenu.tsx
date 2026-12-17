@@ -98,13 +98,16 @@ function PriceFields({ w, onSave, onDone }: { w: WorkspaceInfo; onSave: (rate: n
   const [rate, setRate] = useState(String(w.rate));
   const [pay, setPay] = useState(w.payments.join(' / '));
   const [perDay, setPerDay] = useState(String(w.hoursADay));
+  // Opened in the menu's scrolling list: the whole form comes into view, its Save row too.
+  const form = useRef<HTMLFormElement>(null);
+  useEffect(() => { form.current?.scrollIntoView({ block: 'nearest' }); }, []);
   const shares = pay.split(/[\s/,;%]+/).filter(Boolean).map(Number);
   const sum = shares.reduce((a, b) => a + b, 0);
   const rateOk = rate.trim() !== '' && Number(rate) >= 0 && Number(rate) <= 10_000;
   const payOk = shares.length <= 6 && shares.every((n) => n > 0) && (!shares.length || Math.abs(sum - 100) < 1e-9);
   const perDayOk = perDay.trim() !== '' && Number(perDay) > 0 && Number(perDay) <= 24;
   return (
-    <form className="ws-price" aria-label={`Price of ${w.name}`}
+    <form ref={form} className="ws-price" aria-label={`Price of ${w.name}`}
       onSubmit={(e) => { e.preventDefault(); if (rateOk && payOk && perDayOk) { onSave(Number(rate), shares, Number(perDay)); onDone(); } }}
       onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); onDone(); } }}>
       <label>Euro an hour<input type="number" min={0} max={10000} step="any" value={rate} autoFocus onChange={(e) => setRate(e.target.value)} /></label>

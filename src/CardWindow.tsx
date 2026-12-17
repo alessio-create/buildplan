@@ -6,11 +6,12 @@
 // Every change is an Op (src/model.ts): App applies it at once and sends it to the server, whose answer wins and carries
 // the activity line the server wrote for it.
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
-import { ArrowDown, ArrowUp, CalendarDays, Ellipsis, GripVertical, ListChecks, Paperclip, Plus, SquareArrowOutUpRight, Trash2, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, CalendarDays, Copy, Ellipsis, GripVertical, ListChecks, Paperclip, Plus, SquareArrowOutUpRight, Trash2, X } from 'lucide-react';
 import { asModal } from './Bar.tsx';
 import { NameField, type Doomed } from './BoardMenu.tsx';
 import { Rich } from './Chat.tsx';
 import Labels from './Labels.tsx';
+import { Pick } from './Pick.tsx';
 import { fileUrl, readMe, saveMe, showFile } from './boards.ts';
 import {
   cardsIn, daysOf, isImage, isLate, labelsOf, newId, today, waitsFor,
@@ -278,18 +279,13 @@ function Checklists({ board, card, onOp, onAskDelete }: { board: Board; card: Ca
           focusLater(`[data-checklist="${id}"] .cd-list-title`, true);
         }}><Plus size={14} /> Add checklist</button>
         {sources.length > 0 && (
-          <select className="cd-copy" value="" aria-label="Copy a checklist from another card"
-            onChange={(e) => {
-              const [cardId, checklistId] = e.target.value.split(':');
-              if (checklistId) onOp({ kind: 'addChecklist', cardId: card.id, from: { cardId, checklistId }, id: newId() });
-            }}>
-            <option value="">Copy from…</option>
-            {sources.map((c) => (
-              <optgroup key={c.id} label={c.title.length > 60 ? `${c.title.slice(0, 60)}…` : c.title}>
-                {c.checklists.map((l) => <option key={l.id} value={`${c.id}:${l.id}`}>{l.title} ({l.items.length === 1 ? '1 item' : `${l.items.length} items`})</option>)}
-              </optgroup>
-            ))}
-          </select>
+          <Pick className="cd-copy" label="Copy a checklist from another card" placeholder="Copy from…" icon={<Copy size={13} aria-hidden="true" />}
+            search="Find a card or checklist" empty="No checklist matches"
+            groups={sources.map((c) => ({ label: c.title, options: c.checklists.map((l) => ({ value: `${c.id}:${l.id}`, label: l.title, note: l.items.length === 1 ? '1 item' : `${l.items.length} items` })) }))}
+            onPick={(v) => {
+              const [cardId, checklistId] = v.split(':');
+              onOp({ kind: 'addChecklist', cardId: card.id, from: { cardId, checklistId }, id: newId() });
+            }} />
         )}
       </div>
 
@@ -305,16 +301,12 @@ function Checklists({ board, card, onOp, onAskDelete }: { board: Board; card: Ca
         {mList && mItem && (
           <>
             {others.length > 0 && (
-              <label className="cd-menu-move">Move to checklist
-                <select value="" onChange={(e) => {
-                  if (!e.target.value) return;
+              <div className="cd-menu-move">Move to checklist
+                <Pick label="Move to checklist" groups={[{ options: others.map((l) => ({ value: l.id, label: l.title })) }]} onPick={(v) => {
                   closeMenu();
-                  onOp({ kind: 'item', ...at(mList.id), itemId: mItem.id, toChecklistId: e.target.value });
-                }}>
-                  <option value="">Choose…</option>
-                  {others.map((l) => <option key={l.id} value={l.id}>{l.title}</option>)}
-                </select>
-              </label>
+                  onOp({ kind: 'item', ...at(mList.id), itemId: mItem.id, toChecklistId: v });
+                }} />
+              </div>
             )}
             <button type="button" role="menuitem" className="cw-pick-item" onClick={() => { closeMenu(); onOp({ kind: 'itemToCard', ...at(mList.id), itemId: mItem.id, id: newId() }); }}>
               <SquareArrowOutUpRight size={14} /> Make it a card
@@ -656,11 +648,9 @@ export default function CardWindow({ ws, board, card, perDay, commentAt, onOp, o
           </div>
 
           <aside className="cw-side" aria-label="Properties">
-            <label>Column
-              <select value={card.columnId} onChange={(e) => set({ columnId: e.target.value })}>
-                {board.columns.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-              </select>
-            </label>
+            <div className="cw-side-label">Column
+              <Pick label="Column" value={card.columnId} groups={[{ options: board.columns.map((c) => ({ value: c.id, label: c.name, dot: c.color })) }]} onPick={(v) => set({ columnId: v })} />
+            </div>
             <label>Due date
               <span className="cd-with-clear">
                 <input type="date" className="cd-date" value={card.due ?? ''} onChange={(e) => set({ due: e.target.value || null })} />
@@ -700,21 +690,16 @@ export default function CardWindow({ ws, board, card, perDay, commentAt, onOp, o
                   })}
                 </div>
               )}
-              <select className="cd-dep-add" value="" aria-label="Add a card this one waits for" onChange={(e) => { if (e.target.value) set({ dependsOn: [...card.dependsOn, e.target.value] }); }}>
-                <option value="">Add a card…</option>
-                {board.columns.map((col) => {
-                  const cards = cardsIn(board, col.id).filter((c) => c.id !== card.id && !card.dependsOn.includes(c.id));
-                  if (!cards.length) return null;
-                  return (
-                    <optgroup key={col.id} label={col.name}>
-                      {cards.map((c) => {
-                        const loop = waitsFor(board, c.id, card.id);
-                        return <option key={c.id} value={c.id} disabled={loop}>{c.title.length > 70 ? `${c.title.slice(0, 70)}…` : c.title}{loop ? ' · waits for this card' : ''}</option>;
-                      })}
-                    </optgroup>
-                  );
-                })}
-              </select>
+              <Pick className="cd-dep-add" label="Add a card this one waits for" placeholder="Add a card…" icon={<Plus size={14} aria-hidden="true" />}
+                search="Find a card" empty="No card to wait for"
+                groups={board.columns.map((col) => ({
+                  label: col.name, dot: col.color,
+                  options: cardsIn(board, col.id).filter((c) => c.id !== card.id && !card.dependsOn.includes(c.id)).map((c) => {
+                    const loop = waitsFor(board, c.id, card.id);
+                    return { value: c.id, label: c.title, disabled: loop, note: loop ? 'waits for this card' : undefined };
+                  }),
+                }))}
+                onPick={(v) => set({ dependsOn: [...card.dependsOn, v] })} />
             </div>
 
             <div className="cw-side-foot">

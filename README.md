@@ -64,7 +64,8 @@ A click on a card (or Enter) opens it in a window over the board, like a card pa
 - **Checklists**, several per card, each with its progress. Enter adds the next item. Drag an item by its grip inside its checklist or into another (or Alt + up and down); drag a checklist by its grip, or Move up and Move down in its menu. **Hide checked items** folds the ticked ones. An item has a due date and a person (the calendar button); past its date it shows **Late**. An item's menu moves it to another checklist, makes it a card right under this one, or deletes it. **Copy from…** copies a checklist of another card, unticked.
 - **Attachments**: **Attach** picks files, or drop files on the open card, or paste an image (a screenshot); up to 10 MB each. Each shows its thumbnail when it is an image, its size, when and by whom; Download, Rename, Remove, and **Make cover** puts a PNG, JPEG, GIF or WebP on top of the card on the board. An SVG, a web page or any other file only downloads: it never opens inside Buildplan.
 - **Activity**: a comment box (Ctrl + Enter sends), then the comments and every change made to the card ("moved from In coda to In corso", "ticked Slots table"), newest first; **Comments only** hides the changes. You edit and delete your own comments. Your name on comments and changes is kept in this browser: click it under the comment box to change it.
-- **On the side**: column, due date, who, hours (billable; empty means not billed) and days (working days), the cards it waits for, when it was made, Delete card.
+- **On the side**: column, due date, who, hours (billable; empty means not billed) and days (working days), the cards it waits for, when it was made, Delete card. **Days empty and hours set**: the card is planned from its hours, at the workspace's hours a day, in whole working days, and says so under Days ("≈ 2 working days from 14 h (7 h a day)"). Days you set always win, 0 too (0 keeps a card off the plan).
+- **Dropdowns** are the app's own, in its black (Column, Waits for, Copy from, Move to checklist, a label's group, the Kanban card menu's Move to, a Dashboard tile's By and Measure): a click or Enter opens one under its button (over it when there is more room), arrows and Enter pick, Escape or a click outside closes it; they fit a phone. **Waits for** has a search field (type to filter, case and accents ignored), the cards grouped by column with the column's dot, a long title cut with the whole one on hover, the card itself and the cards it waits for already left out, and a card that waits for this one shown off with why.
 
 On a phone the card's fields come right under its title, before the description, files, checklists and activity.
 
@@ -74,7 +75,7 @@ The board's "…" in the board menu > **Duplicate board**: a name (`<board> copy
 
 ## The Gantt
 
-**+ View** > **Gantt**. A bar per card with days, over the calendar (weekends shaded, a Today mark), from the board's **Start** in its head (next Monday until you set it; the Document and Share read the same date). The cards are grouped by their **phase** label, the phases in the order the work happens; the client's cards (no hours) are dashed. The dates are the proposal's: working days, Italy's national holidays and the board's own skipped, each card after the cards it waits for. **Drag a bar's right end** to change its days (the (i) at the end of the bar says so) (the working days to the day you let go); a click on a bar or a title opens the card. The cards with no days are counted at the right ("3 without days") and listed there, never drawn. On a phone the Gantt is a list with each card's dates in words.
+**+ View** > **Gantt**. A bar per card with days (its own, or from its hours: "3 days from 12 h"), over the calendar (weekends shaded, a Today mark), from the board's **Start** in its head (next Monday until you set it; the Document and Share read the same date). The cards are grouped by their **phase** label, the phases in the order the work happens; the client's cards (no hours) are dashed. The dates are the proposal's: working days, Italy's national holidays and the board's own skipped, each card after the cards it waits for. **Drag a bar's right end** to change its days (the (i) at the end of the bar says so) (the working days to the day you let go); a click on a bar or a title opens the card. The cards with no days are counted at the right ("3 without days") and listed there, never drawn. On a phone the Gantt is a list with each card's dates in words.
 
 ## The plan document
 
@@ -83,7 +84,7 @@ The board's "…" in the board menu > **Duplicate board**: a name (`<board> copy
 1. the board's name, its start and its delivery;
 2. the phases in the order the work happens, each activity with what it is (the first paragraph of its description: keep internal notes after it), its steps (its checklist items, without ticks), how long and when, and who if set;
 3. what the client does, apart: the cards without hours, as in the proposal;
-4. the open questions: a card labelled Ricerca (or Research), or with no days.
+4. the open questions: a card labelled Ricerca (or Research), or with no days (no days of its own and no hours, or days 0).
 
 Never prices, hours, comments, activity or files. **English** or **Italiano** at the top (kept in the view); every sentence of it lives in `PLAN_TEXT`, `src/plan.ts`.
 
@@ -118,7 +119,7 @@ The proposal turns the board into an offer for the client, in Italian, read-only
 
 Comments, activity, checklists, people and other attachments never go in. The dialog shows the proposal as the client will see it.
 
-**Rate and payments** are the workspace's: set them in the board menu, from the workspace's "…" (euro an hour, and payment shares that add up to 100; none means paid in one go). A new workspace starts at 55 € an hour, paid 30 / 40 / 30.
+**Rate and payments** are the workspace's: set them in the board menu, from the workspace's "…" (euro an hour, payment shares that add up to 100, none meaning paid in one go, and the **hours of work a day**, more than 0 and at most 24). A new workspace starts at 55 € an hour, paid 30 / 40 / 30, 8 hours a day; a workspace from before this version has 8 hours a day. A card with hours and no days lasts its hours over the hours a day, rounded up to whole working days, in the Gantt, the Document and every share.
 
 - **Download PDF** opens the print window on the page alone: A4, black on white (the proposal a page per section). Pick «Save as PDF».
 - **Download page** saves one `.html` file to attach to an email: the page with its styles, its fonts (Inter and JetBrains Mono, about 120 KB) and its covers inside, no script, nothing loaded from the network, so it opens offline, on a phone too, and looks as it does in the app.

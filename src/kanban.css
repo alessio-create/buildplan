@@ -145,7 +145,7 @@
 }
 .kanban .kb-menu-label span { text-transform: none; letter-spacing: 0; color: var(--muted); }
 .kanban .kb-move { display: flex; align-items: center; gap: 8px; margin: 4px 0; padding: 9px 9px 4px; border-top: 1px solid var(--line); font-size: 13px; color: var(--muted); }
-.kanban .kb-move select { flex: 1; min-width: 0; height: 30px; padding: 0 6px; border-radius: 8px; border: 1px solid var(--line-strong); background: var(--raise); color: var(--text); font-size: 13px; }
+.kanban .kb-move .pick-btn { flex: 1; height: 30px; }
 
 /* A card's title in the delete dialog: long titles wrap inside it. */
 .modal.confirm .confirm-name { overflow-wrap: anywhere; }

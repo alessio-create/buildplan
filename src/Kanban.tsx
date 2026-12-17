@@ -11,6 +11,7 @@ import { ArrowLeft, ArrowRight, Check, Ellipsis, ListChecks, MessageSquare, Pape
 import { NameField, type Doomed } from './BoardMenu.tsx';
 import { FileImg } from './CardWindow.tsx';
 import { FilterPick } from './Dashboard.tsx';
+import { Pick } from './Pick.tsx';
 import { DUES, matches, people, searching, type Due, type Search } from './dashboard.ts';
 import { cardsIn, isLate, labelsOf, newId, today, toggledLabels, type Board, type Card, type Column, type Label, type Op } from './model.ts';
 import './kanban.css';
@@ -387,11 +388,10 @@ export default function Kanban({ ws, board, view, title, open, onOp, onAskDelete
                 </div>
               );
             })}
-            <label className="kb-move">Move to
-              <select value={menuCard.columnId} onChange={(e) => { closeMenu(); moveCard(menuCard, e.target.value); }}>
-                {board.columns.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-              </select>
-            </label>
+            <div className="kb-move">Move to
+              <Pick label="Move to" value={menuCard.columnId} groups={[{ options: board.columns.map((c) => ({ value: c.id, label: c.name, dot: c.color })) }]}
+                onPick={(v) => { closeMenu(); moveCard(menuCard, v); }} />
+            </div>
             <button type="button" role="menuitem" className="kb-item danger"
               onClick={() => { closeMenu(); onAskDelete({ kind: 'card', card: menuCard.id, name: menuCard.title }); }}><Trash2 size={14} /> Delete card</button>
           </>
