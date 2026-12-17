@@ -281,7 +281,7 @@ function Checklists({ board, card, onOp, onAskDelete }: { board: Board; card: Ca
         {sources.length > 0 && (
           <Pick className="cd-copy" label="Copy a checklist from another card" placeholder="Copy from…" icon={<Copy size={13} aria-hidden="true" />}
             search="Find a card or checklist" empty="No checklist matches"
-            groups={sources.map((c) => ({ label: c.title, options: c.checklists.map((l) => ({ value: `${c.id}:${l.id}`, label: l.title, note: l.items.length === 1 ? '1 item' : `${l.items.length} items` })) }))}
+            groups={sources.map((c) => ({ label: c.title, plain: true, options: c.checklists.map((l) => ({ value: `${c.id}:${l.id}`, label: l.title, note: l.items.length === 1 ? '1 item' : `${l.items.length} items` })) }))}
             onPick={(v) => {
               const [cardId, checklistId] = v.split(':');
               onOp({ kind: 'addChecklist', cardId: card.id, from: { cardId, checklistId }, id: newId() });

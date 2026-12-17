@@ -2,14 +2,14 @@
 // its button in the top layer (a popover of the browser's own, like the card and checklist menus), so a scrolling card
 // window or a menu never cuts it and it fits a phone. A listbox: arrows, Home and End move, Enter picks, Escape and a
 // click outside close, Tab leaves; with `search`, typing filters (case and accents ignored), else a letter jumps.
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Check, ChevronDown, Search } from 'lucide-react';
 import { fold } from './dashboard.ts';
 
 /** One choice: what it sends, its words, a dot of its colour, a muted note after it, and whether it can be picked. */
 export interface PickOption { value: string; label: string; dot?: string; note?: string; disabled?: boolean }
-/** Choices under a heading (a column with its dot, a card), or under none. */
-export interface PickGroup { label?: string; dot?: string; options: PickOption[] }
+/** Choices under a heading (a column with its dot; `plain`: words someone wrote, a card's title, not in mono capitals), or under none. */
+export interface PickGroup { label?: string; dot?: string; options: PickOption[]; plain?: boolean }
 
 const GAP = 4, EDGE = 8, MIN_W = 220, MAX_W = 360, MIN_H = 160;
 
@@ -49,20 +49,26 @@ export function Pick({ label, groups, value, placeholder = 'Choose…', icon, se
   const live = shown.flatMap((g) => g.options).filter((o) => !o.disabled);
   const optId = (v: string) => `${id}-o${all.findIndex((o) => o.value === v)}`;
 
-  // Under its button, or over it when there is more room there; as wide as the button, 220 to 360px, never past the window.
+  // Under its button when it fits there (its own height, once shown), else over it when there is more room; as wide as the
+  // button, 220 to 360px, never past the window. Over it, its height is kept: typing a search leaves room at the foot and
+  // the search field stays where it is.
   const place = () => {
     const el = panel.current, b = btn.current;
     if (!el || !b) return;
     const r = b.getBoundingClientRect();
     const w = Math.min(Math.max(r.width, MIN_W), MAX_W, innerWidth - 2 * EDGE);
+    Object.assign(el.style, { width: `${w}px`, height: '', maxHeight: 'none' });
+    const tall = el.matches(':popover-open') ? el.offsetHeight : MIN_H * 2;
     const below = innerHeight - r.bottom - GAP - EDGE, above = r.top - GAP - EDGE;
-    const down = below >= Math.min(MIN_H * 2, above) || below >= above;
+    const down = below >= Math.min(tall, MIN_H * 2) || below >= above;
+    const room = Math.max(MIN_H, down ? below : above);
     Object.assign(el.style, {
-      width: `${w}px`, left: `${Math.max(EDGE, Math.min(r.left, innerWidth - w - EDGE))}px`,
+      left: `${Math.max(EDGE, Math.min(r.left, innerWidth - w - EDGE))}px`,
       top: down ? `${r.bottom + GAP}px` : 'auto', bottom: down ? 'auto' : `${innerHeight - r.top + GAP}px`,
-      maxHeight: `${Math.max(MIN_H, down ? below : above)}px`,
+      maxHeight: `${room}px`, height: down ? '' : `${Math.min(tall, room)}px`,
     } satisfies Partial<CSSStyleDeclaration>);
   };
+  useLayoutEffect(() => { if (open) place(); }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!open) return;
     (field.current ?? list.current)?.focus({ preventScroll: true });
@@ -152,7 +158,7 @@ export function Pick({ label, groups, value, placeholder = 'Choose…', icon, se
             if (!g.label) return <div key={gi} role="group">{opts}</div>;
             return (
               <div key={gi} role="group" aria-labelledby={`${id}-g${gi}`}>
-                <div id={`${id}-g${gi}`} className="pick-group" title={g.label}>
+                <div id={`${id}-g${gi}`} className={`pick-group${g.plain ? ' plain' : ''}`} title={g.label}>
                   {g.dot && <i className="pick-dot" style={{ background: g.dot }} aria-hidden="true" />}<span>{g.label}</span>
                 </div>
                 {opts}
