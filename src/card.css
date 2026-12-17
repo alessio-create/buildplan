@@ -259,4 +259,6 @@
   .cw .cw-kbd { display: none; }
   .cw .cd-item { grid-template-columns: 12px 22px minmax(0, 1fr) 24px 24px; }
   .cw .cd-item .cd-tick { width: 20px; height: 20px; margin: 4px 0 0 1px; } /* a bigger box to tick with a finger */
+  .cw .cd-list-head { flex-wrap: wrap; } /* "Hide checked items" goes under the title instead of crushing it */
+  .cw .cd-list .cd-list-title { flex-basis: 140px; }
 }

@@ -3,6 +3,7 @@
 
 /* The app's shell: tokens, buttons, the top bar and its menus, dialogs, the chat panel, the start screen, Share. */
 :root {
+  color-scheme: dark; /* native controls (checkboxes, number spinners, date pickers) in the dark too */
   --bg: #0e0e0e;
   --dot: #1b1b1b;
   --surface: #161616;

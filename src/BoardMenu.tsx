@@ -103,7 +103,7 @@ function PriceFields({ w, onSave, onDone }: { w: WorkspaceInfo; onSave: (rate: n
       onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); onDone(); } }}>
       <label>Euro an hour<input type="number" min={0} max={10000} step="any" value={rate} autoFocus onChange={(e) => setRate(e.target.value)} /></label>
       <label>Payments, % of the total<input value={pay} placeholder="30 / 40 / 30" onChange={(e) => setPay(e.target.value)} /></label>
-      <p className={payOk ? '' : 'error'}>{!payOk ? `They add up to ${sum}: shares that add up to 100, up to 6.` : shares.length ? `${shares.length} payment${shares.length === 1 ? '' : 's'}, as a shared proposal lists them.` : 'Paid in one go.'}</p>
+      <p className={payOk ? '' : 'error'}>{!payOk ? `They add up to ${sum}%. Use up to 6 shares that make 100, like 30 / 40 / 30.` : shares.length ? `${shares.length} payment${shares.length === 1 ? '' : 's'}, as a shared proposal lists them.` : 'Paid in one go.'}</p>
       <div className="ws-price-row">
         <button type="button" className="ghost small" onClick={onDone}>Cancel</button>
         <button type="submit" className="primary small" disabled={!rateOk || !payOk}>Save</button>
