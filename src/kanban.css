@@ -17,7 +17,7 @@
 .kanban .kb-col-head { flex: none; display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 4px 0 6px; }
 .kanban .kb-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; }
 .kanban .kb-col-name {
-  min-width: 0; padding: 3px 0; border: 0; background: none; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  min-width: 0; min-height: 24px; padding: 3px 0; border: 0; background: none; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   font: 600 11.5px 'JetBrains Mono Variable', ui-monospace, monospace; text-transform: uppercase; letter-spacing: 0.07em; color: var(--text); cursor: text;
 }
 .kanban .kb-count {
@@ -97,7 +97,7 @@
   flex: none; display: block; margin: 4px 4px 0; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line-strong); background: var(--raise);
   resize: none; field-sizing: content; min-height: 60px; max-height: 9em; font-size: 13.5px; line-height: 1.4; color: var(--text);
 }
-.kanban .kb-add-field::placeholder { color: var(--faint); }
+.kanban .kb-add-field::placeholder { color: var(--muted); }
 
 /* The card and column menu: a popover of the browser's own, placed by Kanban.tsx next to its button. */
 .kanban .kb-menu {
@@ -116,9 +116,15 @@
   padding: 9px 9px 4px; border-top: 1px solid var(--line); margin-top: 4px;
   font: 500 10.5px 'JetBrains Mono Variable', ui-monospace, monospace; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted);
 }
-.kanban .kb-menu-label span { text-transform: none; letter-spacing: 0; color: var(--faint); }
+.kanban .kb-menu-label span { text-transform: none; letter-spacing: 0; color: var(--muted); }
 .kanban .kb-move { display: flex; align-items: center; gap: 8px; margin: 4px 0; padding: 9px 9px 4px; border-top: 1px solid var(--line); font-size: 13px; color: var(--muted); }
 .kanban .kb-move select { flex: 1; min-width: 0; height: 30px; padding: 0 6px; border-radius: 8px; border: 1px solid var(--line-strong); background: var(--raise); color: var(--text); font-size: 13px; }
 
 /* A card's title in the delete dialog: long titles wrap inside it. */
 .modal.confirm .confirm-name { overflow-wrap: anywhere; }
+
+/* On a phone a swipe stops at a column, never between two. */
+@media (max-width: 720px) {
+  .kanban .kb-cols { scroll-snap-type: x mandatory; scroll-padding-inline: 12px; }
+  .kanban .kb-col { scroll-snap-align: start; }
+}

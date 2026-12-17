@@ -22,6 +22,7 @@ export const api = {
   get: (ws: string) => call<Workspace>(`/${ws}`),
   createWorkspace: (name: string) => call<Workspace>('', 'POST', { name }),
   renameWorkspace: (ws: string, name: string) => call<object>(`/${ws}`, 'PATCH', { name }),
+  priceWorkspace: (ws: string, rate: number, payments: number[]) => call<object>(`/${ws}`, 'PATCH', { rate, payments }),
   deleteWorkspace: (ws: string) => call<object>(`/${ws}`, 'DELETE'),
   createBoard: (ws: string, name: string) => call<Board>(`/${ws}/boards`, 'POST', { name }),
   renameBoard: (ws: string, board: string, name: string) => call<object>(`/${ws}/boards/${board}`, 'PATCH', { name }),
@@ -58,26 +59,37 @@ export const api = {
   },
 };
 
-// An <img> cannot send the x-buildplan header, so a file is fetched with it and shown from an object URL. Kept for the
-// page's life: an attachment's bytes never change under its id.
-// ponytail: object URLs are never revoked; revoke on removal if a board ever holds hundreds of images.
-const urls = new Map<string, Promise<string>>();
+// An <img> cannot send the x-buildplan header, so a file is fetched with it and shown from an object URL.
 /**
- * An attachment as an object URL of this page. Only PNG, JPEG, GIF and WebP keep their type; anything else becomes
- * application/octet-stream, so an SVG or a page opened from it downloads and never runs here.
+ * An attachment as a new object URL of this page, for a moment's use (a download, a cover for the proposal): the caller
+ * revokes it. Only PNG, JPEG, GIF and WebP keep their type; anything else becomes application/octet-stream, so an SVG or
+ * a page opened from it downloads and never runs here.
  */
 export function fileUrl(ws: string, board: string, card: string, a: Attachment): Promise<string> {
-  let u = urls.get(a.id);
-  if (!u) {
-    u = fetch(`/api/workspaces/${ws}/boards/${board}/cards/${card}/attachments/${a.id}`, { headers: { 'x-buildplan': '1' } })
-      .then(async (r) => {
-        if (!r.ok) throw new Error(`The file ${a.name} could not be read (${r.status}).`);
-        return URL.createObjectURL(new Blob([await r.arrayBuffer()], { type: isImage(a) ? a.type : 'application/octet-stream' }));
-      });
-    u.catch(() => urls.delete(a.id));
-    urls.set(a.id, u);
+  return fetch(`/api/workspaces/${ws}/boards/${board}/cards/${card}/attachments/${a.id}`, { headers: { 'x-buildplan': '1' } })
+    .then(async (r) => {
+      if (!r.ok) throw new Error(`The file ${a.name} could not be read (${r.status}).`);
+      return URL.createObjectURL(new Blob([await r.arrayBuffer()], { type: isImage(a) ? a.type : 'application/octet-stream' }));
+    });
+}
+
+/** The images on screen: one object URL per file, shared by every <img> that shows it, revoked when the last one goes. */
+const shown = new Map<string, { url: Promise<string>; users: number }>();
+export function showFile(ws: string, board: string, card: string, a: Attachment): Promise<string> {
+  let e = shown.get(a.id);
+  if (!e) {
+    e = { url: fileUrl(ws, board, card, a), users: 0 };
+    e.url.catch(() => shown.delete(a.id));
+    shown.set(a.id, e);
   }
-  return u;
+  e.users++;
+  return e.url;
+}
+export function hideFile(id: string) {
+  const e = shown.get(id);
+  if (!e || --e.users > 0) return;
+  shown.delete(id);
+  e.url.then(URL.revokeObjectURL, () => {});
 }
 
 /** Your name on comments and in a card's activity, kept in this browser: 1 to 60 characters (BY_MAX), Alessio until changed. */

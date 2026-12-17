@@ -4,7 +4,7 @@ import type { Plugin, Connect } from 'vite';
 import type { ServerResponse } from 'node:http';
 import { claudeVersion, runClaude } from './claude.ts';
 import {
-  NotFound, attachFile, changeBoard, createBoard, createWorkspace, deleteBoard, deleteWorkspace, listWorkspaces, readAttachment, readWorkspace, renameBoard, renameWorkspace, revision,
+  NotFound, attachFile, changeBoard, createBoard, createWorkspace, deleteBoard, deleteWorkspace, listWorkspaces, priceWorkspace, readAttachment, readWorkspace, renameBoard, renameWorkspace, revision,
 } from './store.ts';
 import { FILE_MAX, ID, ID_OF, ROUTES, isImage, type Op } from '../src/model.ts';
 
@@ -50,6 +50,7 @@ function trusted(req: Connect.IncomingMessage) {
  *   GET  /api/workspaces?rev              { rev }: a fingerprint of the files that any save moves (the app reads it every second)
  *   POST /api/workspaces { name }         a new workspace           GET /api/workspaces/<id>   one, whole
  *   PATCH /api/workspaces/<id> { name }   rename                    DELETE /api/workspaces/<id>
+ *   PATCH /api/workspaces/<id> { rate, payments }   its price: € an hour and the payment shares (adding up to 100)
  *   POST /api/workspaces/<id>/boards { name }   a new board, with the default columns, labels and a Kanban view
  *   PATCH, DELETE /api/workspaces/<id>/boards/<boardId>
  * A board's changes (src/model.ts applyOp, addresses in ROUTES there), each answering the board as saved. Any of their
@@ -103,7 +104,7 @@ function workspaces(req: Connect.IncomingMessage, res: ServerResponse) {
   if (!ws) return m === 'GET' ? run(() => listWorkspaces()) : m === 'POST' ? run((b) => createWorkspace(b.name), 201) : end(405);
   if (!boards) {
     if (m === 'GET') return run(() => { const w = readWorkspace(ws); if (!w) throw new NotFound('No workspace with that id.'); return w; });
-    if (m === 'PATCH') return run((b) => renameWorkspace(ws, b.name));
+    if (m === 'PATCH') return run((b) => ('rate' in b ? priceWorkspace(ws, b.rate, b.payments) : renameWorkspace(ws, b.name)));
     if (m === 'DELETE') return run(() => deleteWorkspace(ws));
     return end(405);
   }

@@ -85,6 +85,7 @@ export default function Kanban({ ws, board, title, open, onOp, onAskDelete, onOp
   const [renaming, setRenaming] = useState<string | null>(null); // the column whose name is being edited
   const [menu, setMenu] = useState<Menu | null>(null);
   const [dragging, setDragging] = useState<string | null>(null);
+  const [moved, setMoved] = useState(''); // a keyboard move, said to a screen reader
   const [drop, setDrop] = useState<Drop | null>(null);
   const dragId = useRef<string | null>(null); // set at once on dragstart; `dragging` follows a frame later, so the drag image is not faded
   const pop = useRef<HTMLDivElement>(null);
@@ -144,6 +145,8 @@ export default function Kanban({ ws, board, title, open, onOp, onAskDelete, onOp
           : e.key === 'ArrowRight' && ci < board.columns.length - 1 ? [board.columns[ci + 1].id, i] : null;
     if (!to) return;
     e.preventDefault();
+    const n = cardsIn(board, to[0] as string).filter((c) => c.id !== card.id).length + 1;
+    setMoved(`Moved to ${board.columns.find((c) => c.id === to[0])?.name}, ${Math.min(to[1] as number, n - 1) + 1} of ${n}`);
     moveCard(card, to[0] as string, to[1] as number);
   };
 
@@ -217,6 +220,7 @@ export default function Kanban({ ws, board, title, open, onOp, onAskDelete, onOp
       <div className="kb-head">
         <h1 className="kb-board-title">{title}</h1>
         <span className="kb-total">{total === 1 ? '1 card' : `${total} cards`}</span>
+        <span className="sr-only" role="status">{moved}</span>
       </div>
       <div className="kb-cols">
         {columns.map(({ col, cards }) => {

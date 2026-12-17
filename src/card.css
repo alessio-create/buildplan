@@ -28,7 +28,7 @@
 .cw h3 .ghost.small { margin-left: auto; text-transform: none; letter-spacing: 0; font-family: 'Inter Variable', system-ui, sans-serif; }
 .cw .cd-num { font: 500 11.5px 'JetBrains Mono Variable', ui-monospace, monospace; letter-spacing: 0; text-transform: none; color: var(--muted); }
 .cw .cd-num.all { color: var(--ok); }
-.cw .cd-hint { margin-top: -6px; font-size: 11.5px; line-height: 1.45; color: var(--faint); }
+.cw .cd-hint { margin-top: -6px; font-size: 11.5px; line-height: 1.45; color: var(--muted); }
 .cw :is(input, select, textarea) { min-width: 0; }
 .cw :is(input[type='date'], select) { color-scheme: dark; }
 
@@ -57,7 +57,7 @@
 .cw-pick .cw-pick-label {
   padding: 8px 9px 4px; font: 500 10.5px 'JetBrains Mono Variable', ui-monospace, monospace; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted);
 }
-.cw-pick .cw-pick-label span { text-transform: none; letter-spacing: 0; color: var(--faint); }
+.cw-pick .cw-pick-label span { text-transform: none; letter-spacing: 0; color: var(--muted); }
 .cw-pick [role='group'] + [role='group'] { margin-top: 4px; border-top: 1px solid var(--line); }
 .cw-pick .cw-pick-item {
   display: flex; align-items: center; gap: 9px; width: 100%; height: 32px; padding: 0 9px; border: 0; border-radius: 8px; background: none; text-align: left; font-size: 13px;
@@ -72,13 +72,13 @@
   width: 100%; height: 34px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--raise); font-size: 13px; color: var(--text);
 }
 .cw .cw-side :is(input, select):focus { border-color: var(--line-strong); }
-.cw .cw-side input::placeholder { color: var(--faint); }
+.cw .cw-side input::placeholder { color: var(--muted); }
 .cw .cw-two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
 .cw .cd-with-clear { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .cw .cd-with-clear input { flex: 1; }
 .cw .cw-waits { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .cw .cw-side-foot { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin-top: auto; padding-top: 14px; border-top: 1px solid var(--line); }
-.cw .cw-created { font-size: 12px; color: var(--faint); }
+.cw .cw-created { font-size: 12px; color: var(--muted); }
 .cw .cw-side-foot .danger { margin-left: -8px; color: var(--danger); }
 
 /* Waits for: the cards as chips (a click opens one), then a select to add one. */
@@ -98,7 +98,7 @@
   font-size: 13.5px; line-height: 1.55; color: var(--text); field-sizing: content;
 }
 .cw :is(.cd-desc, .cw-comment):focus { border-color: var(--line-strong); }
-.cw :is(.cd-desc, .cw-comment)::placeholder { color: var(--faint); }
+.cw :is(.cd-desc, .cw-comment)::placeholder { color: var(--muted); }
 .cw .cd-desc { min-height: 96px; max-height: 360px; resize: vertical; }
 .cw .cd-desc-view { font-size: 13.5px; line-height: 1.55; overflow-wrap: anywhere; cursor: text; }
 .cw .cd-desc-view > :first-child { margin-top: 0; }
@@ -138,7 +138,7 @@
 /* A late item (past its due date, not done): its date and the calendar button in the warning colour. */
 .cw .cd-item.late .cd-item-meta .cd-date { border-color: color-mix(in oklab, var(--danger) 55%, var(--line)); color: var(--danger); }
 .cw .cd-list .cd-item.late .cd-item-more { color: var(--danger); }
-.cw .cd-item-meta .cd-late { flex: none; font: 600 10.5px 'JetBrains Mono Variable', ui-monospace, monospace; text-transform: uppercase; letter-spacing: 0.07em; color: var(--danger); }
+.cw .cd-item-meta .cd-late { flex: none; font: 600 11px 'JetBrains Mono Variable', ui-monospace, monospace; text-transform: uppercase; letter-spacing: 0.07em; color: var(--danger); }
 
 /* Dragging: a grip shown on hover (the row is the drag image), the dragged one faded, a line where it lands. */
 .cw .cd-grip { display: grid; place-items: center; align-self: start; height: 26px; color: var(--faint); cursor: grab; opacity: 0; }
@@ -177,7 +177,7 @@
 }
 .cw .cd-list .cd-add-item { height: 32px; padding: 0 8px; border: 1px dashed var(--line); border-radius: 8px; background: none; font-size: 13px; }
 .cw .cd-list .cd-add-item:focus { border-style: solid; border-color: var(--line-strong); background: var(--raise); }
-.cw .cd-list .cd-add-item::placeholder { color: var(--faint); }
+.cw .cd-list .cd-add-item::placeholder { color: var(--muted); }
 .cw .cd-add-row > .cd-add { align-self: flex-start; color: var(--text); border: 1px solid var(--line); }
 
 /* Activity: the comment box first, then comments (boxed, with their author) and changes (one muted line) in one timeline. */
@@ -197,13 +197,13 @@
 }
 .cw .cw-me:hover { background: var(--hover); }
 .cw .cw-compose-foot .cw-me-field { width: 160px; height: 28px; padding: 0 8px; border-radius: 7px; border: 1px solid var(--line-strong); background: var(--raise); font-size: 12.5px; }
-.cw .cw-kbd { flex: none; padding: 1px 6px; border-radius: 5px; border: 1px solid var(--line); font: 500 10.5px 'JetBrains Mono Variable', ui-monospace, monospace; color: var(--faint); }
+.cw .cw-kbd { flex: none; padding: 1px 6px; border-radius: 5px; border: 1px solid var(--line); font: 500 10.5px 'JetBrains Mono Variable', ui-monospace, monospace; color: var(--muted); }
 .cw .cw-compose-foot .primary { flex: none; }
 .cw .cw-feed { display: flex; flex-direction: column; gap: 14px; margin: 4px 0 0; padding: 0; list-style: none; }
 .cw .cw-c-head { display: flex; align-items: baseline; gap: 8px; min-width: 0; min-height: 28px; padding-top: 5px; font-size: 13px; }
 .cw .cw-c-head b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .cw .cw-c-head time { flex: none; font-size: 12px; color: var(--muted); }
-.cw .cw-edited { flex: none; font-size: 11.5px; color: var(--faint); }
+.cw .cw-edited { flex: none; font-size: 11.5px; color: var(--muted); }
 .cw .cw-c-text {
   margin: 2px 0 0; padding: 9px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--raise);
   font-size: 13.5px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere;
@@ -214,7 +214,7 @@
 .cw .cw-log-dot { justify-self: center; width: 7px; height: 7px; border-radius: 50%; background: var(--line-strong); }
 .cw .cw-log-text { min-width: 0; overflow-wrap: anywhere; }
 .cw .cw-log-text b { font-weight: 550; color: var(--text); }
-.cw .cw-log time { font-size: 12px; color: var(--faint); white-space: nowrap; }
+.cw .cw-log time { font-size: 12px; color: var(--muted); white-space: nowrap; }
 .cw .cw-none { margin: 0; font-size: 12.5px; color: var(--muted); }
 
 /* Attachments: a row per file, a 64x48 thumbnail (an image, or the file's extension), its name, size, when and who, its actions. */
@@ -236,7 +236,7 @@
 .cw .cw-att .cw-att-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; font-size: 12px; color: var(--muted); }
 .cw .cw-att .cw-att-cover {
   margin-left: 4px; padding: 0 7px; border-radius: 999px; background: var(--hover);
-  font: 600 10.5px/18px 'JetBrains Mono Variable', ui-monospace, monospace; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text);
+  font: 600 11px/18px 'JetBrains Mono Variable', ui-monospace, monospace; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text);
 }
 .cw .cw-att .cw-att-actions { display: flex; flex-wrap: wrap; margin-left: -8px; }
 .cw .cw-uploading { margin: 0; font-size: 12.5px; color: var(--muted); }
@@ -250,8 +250,13 @@
 /* A narrow window: one column, the properties under the title's column. */
 @media (max-width: 760px) {
   .cw-back .cw { width: calc(100% - 16px); max-height: calc(100dvh - 16px); }
-  .cw .cw-body { grid-template-columns: minmax(0, 1fr); }
-  .cw .cw-main { padding: 16px; }
-  .cw .cw-side { padding: 16px; border-left: 0; border-top: 1px solid var(--line); }
+  /* The fields come right under the title and tags, before the description, files, checklists and activity. */
+  .cw .cw-body { display: flex; flex-direction: column; gap: 24px; padding: 16px; }
+  .cw .cw-main { display: contents; }
+  .cw .cw-main > * { flex-shrink: 0; } /* a field is a scroll box: it would shrink to nothing in the column */
+  .cw .cw-main > section { order: 2; }
+  .cw .cw-side { order: 1; margin: 0 -16px; padding: 16px; border-left: 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
   .cw .cw-kbd { display: none; }
+  .cw .cd-item { grid-template-columns: 12px 22px minmax(0, 1fr) 24px 24px; }
+  .cw .cd-item .cd-tick { width: 20px; height: 20px; margin: 4px 0 0 1px; } /* a bigger box to tick with a finger */
 }

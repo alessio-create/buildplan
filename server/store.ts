@@ -192,6 +192,18 @@ export function createWorkspace(raw: unknown): Workspace {
   return withLock(() => writeWorkspace(newWorkspace(n, listWorkspaces().length)));
 }
 export const renameWorkspace = (id: string, raw: unknown) => { const n = name(raw); change(id, (w) => { w.name = n; }); };
+/**
+ * The workspace's price: euro an hour (0 to 10,000) and the payments, shares of the total that add up to 100 (at most 6;
+ * none = paid in one go). What a shared proposal prices with.
+ */
+export function priceWorkspace(id: string, rate: unknown, payments: unknown) {
+  if (typeof rate !== 'number' || !Number.isFinite(rate) || rate < 0 || rate > 10_000) throw new Error('The rate is a number of euro an hour, 0 to 10,000.');
+  if (!Array.isArray(payments) || payments.length > 6 || !payments.every((p) => typeof p === 'number' && Number.isFinite(p) && p > 0)
+    || (payments.length && Math.abs(payments.reduce((a: number, b: number) => a + b, 0) - 100) > 1e-9)) {
+    throw new Error('Payments are up to 6 shares of the total that add up to 100, e.g. 30 / 40 / 30.');
+  }
+  change(id, (w) => { w.rate = rate; w.payments = payments as number[]; });
+}
 export function deleteWorkspace(id: string) {
   withLock(() => {
     rmSync(fileOf(id), { force: true });

@@ -26,7 +26,7 @@ export function Popover({ label, children, align = 'left', className = '' }: {
   return (
     <div className={`pop ${className}`} ref={ref}>
       <button className={`ghost pop-trigger${open ? ' on' : ''}`} aria-expanded={open} onClick={() => setOpen(!open)}>{label}</button>
-      {open && <div className={`pop-panel ${align}`} role="menu">{children(() => setOpen(false))}</div>}
+      {open && <div className={`pop-panel ${align}`}>{children(() => setOpen(false))}</div>}
     </div>
   );
 }

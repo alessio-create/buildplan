@@ -19,6 +19,11 @@ const STARTERS = [
   'Add a card in In coda for the login page, priority Alta',
 ];
 const uid = () => crypto.randomUUID().slice(0, 8);
+/** The keys, as the Display menu lists them (README, "Let Claude Code work on your boards"). */
+const KEYS: [string, string][] = [
+  ['/', 'Open the chat'], ['Enter', 'Open the focused card'], ['Alt + arrows', 'Move the focused card'], ['Shift + F10', 'The card\'s menu'],
+  ['Delete', 'Delete the focused card'], ['Ctrl + Enter', 'Send a comment'], ['Escape', 'Close the card, a menu or the chat'],
+];
 /** The open card, kept in the address (#card=<id>) so a reload opens it again. */
 const cardInHash = () => /^#card=([a-z0-9]{4,24})$/.exec(location.hash)?.[1] ?? null;
 /** The view open on each board, kept in this browser: { <board id>: <view id> }. */
@@ -312,6 +317,7 @@ export default function App() {
               {(close) => (
                 <BoardMenu close={close} list={list} error={listError} open={open} onShown={() => { refresh(); }} onOpen={setOpen}
                   onRenameWorkspace={(ws, name) => act(() => api.renameWorkspace(ws, name))}
+                  onPriceWorkspace={(ws, rate, payments) => act(async () => { await api.priceWorkspace(ws, rate, payments); if (ws === open?.ws) setRate(rate); })}
                   onRenameBoard={(ws, b, name) => act(() => api.renameBoard(ws, b, name))}
                   onNewWorkspace={newWorkspace} onNewBoard={newBoard} onAskDelete={setDoomed} />
               )}
@@ -320,12 +326,18 @@ export default function App() {
           {started && board && view && openInfo ? <ViewTabs board={board} current={view} onPick={pickView} onOp={change} onAskDelete={setDoomed} /> : <span />}
           <div className="bar-right">
             <Popover align="right" className="display-menu" label={<><Eye size={15} /> Display <ChevronDown size={13} /></>}>
-              {() => (
+              {() => (<>
                 <div className="pop-section">
                   <div className="pop-label">On the board</div>
                   <p className="map-none">The board shows as a Kanban or a Dashboard: pick a view in the middle of the top bar, add one with + View. What the cards show, and the List and Gantt views, come in later versions.</p>
                 </div>
-              )}
+                <div className="pop-section">
+                  <div className="pop-label">Keys</div>
+                  <dl className="keys">
+                    {KEYS.map(([k, what]) => <div key={k}><dt><kbd>{k}</kbd></dt><dd>{what}</dd></div>)}
+                  </dl>
+                </div>
+              </>)}
             </Popover>
             <button className="ghost" disabled={!board || !open} title={board ? 'This board as a proposal: a PDF, a page, a link' : 'Open a board first'} onClick={() => setSharing(true)}><Link2 size={15} /> Share</button>
           </div>
