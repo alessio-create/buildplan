@@ -5,9 +5,9 @@ export class StudioError extends Error {}
 
 const BRIDGE = { 'x-buildplan': '1' }; // the header the local server asks of its own page
 /** `board`: Claude gets Buildplan's tools (server/claude.ts boardFlags). */
-type Ask = { system: string; prompt: string; schema?: object; board?: boolean };
+type Ask = { system: string; prompt: string; board?: boolean };
 
-async function ask(req: Ask, signal: AbortSignal, onText: (chunk: string) => void): Promise<{ text: string; structured?: unknown }> {
+async function ask(req: Ask, signal: AbortSignal, onText: (chunk: string) => void): Promise<string> {
   let res: Response;
   try {
     res = await fetch('/api/claude', { method: 'POST', headers: { 'content-type': 'application/json', ...BRIDGE }, body: JSON.stringify(req), signal });
@@ -32,10 +32,10 @@ async function ask(req: Ask, signal: AbortSignal, onText: (chunk: string) => voi
         const line = buf.slice(0, i);
         buf = buf.slice(i + 1);
         if (!line.trim()) continue;
-        const ev = JSON.parse(line) as { t?: string; done?: boolean; text?: string; structured?: unknown; error?: string };
+        const ev = JSON.parse(line) as { t?: string; done?: boolean; text?: string; error?: string };
         if (ev.t) onText(ev.t);
         if (ev.error) throw new StudioError(ev.error);
-        if (ev.done) return { text: ev.text ?? '', structured: ev.structured };
+        if (ev.done) return ev.text ?? '';
       }
     }
   } catch (e) {
@@ -114,7 +114,7 @@ export function chatRequest(turns: ChatTurn[], message: string, on: OnScreen | n
 export async function chat(turns: ChatTurn[], message: string, on: OnScreen | null, signal: AbortSignal, onText: (say: string) => void): Promise<string> {
   let raw = '';
   const out = await ask(chatRequest(turns, message, on), signal, (t) => { raw += t; onText(raw); });
-  const text = (out.text || raw).trim();
+  const text = (out || raw).trim();
   if (!text) throw new StudioError('Claude ended without an answer. Try again.');
   return text;
 }

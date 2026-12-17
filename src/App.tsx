@@ -363,7 +363,7 @@ export default function App() {
           <div className="start-screen">
             <h1>Plan a build, board by board</h1>
             <p>A workspace for each client, a board for each thing you deliver, cards with checklists, hours and dates. Claude works beside it.</p>
-            <div className="start-choices two">
+            <div className="start-choices">
               <button onClick={openEmpty}>
                 <Columns3 size={18} /><b>Open an empty board</b><small>A workspace and a board with the ticket columns, ready for cards</small>
               </button>
