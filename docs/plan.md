@@ -88,13 +88,40 @@ interface Widget {
 }
 ```
 
+Online shares (phase 13): a share that follows the board, encrypted on this computer and served by GitHub Pages from the public repo `alessio-create/buildplan-shares`.
+
+```ts
+// ~/.buildplan/shares.json: the local registry. It holds the keys: never online, never in a workspace file.
+interface OnlineShare {
+  id: string;                 // 32 random hex characters: the file s/<id>.json
+  key: string;                // AES-GCM 256 key, base64url: only here and in the link's fragment (#s=<id>&k=<key>)
+  ws: Id; board: Id;
+  kind: ShareKind;            // plan | proposal | gantt | board | dashboard
+  options: { lang: "en" | "it"; withBoard: boolean; dashboard?: Id };   // what the Share dialog had chosen
+  created: string;            // ISO time
+  lastHash?: string;          // sha256 of the share as last published, its date left out
+  lastPublished?: string;     // ISO time of the last push that went through
+  lastError?: string;         // why the last try failed (offline, the board is gone); retried every minute
+  stop?: true;                // Stop sharing asked: the file is deleted on the next push, then the entry goes
+}
+
+// s/<id>.json in the shares repo, all anyone can see:
+interface SealedFile { v: 1; iv: string; data: string }   // base64url; data = AES-GCM(JSON of Online)
+
+// What is inside, once the link's key opens it:
+interface Online {
+  share: Share;                                // src/share.ts, checked by its kind's sanitizer when read
+  history: { at: string; changes: string[] }[];   // newest first, at most 50; the first share has no changes
+}
+```
+
 Storage: one JSON file per workspace in `~/.buildplan/workspaces/<id>.json`, written by the local server like Funnelplan's map library. Claude edits the same files through the MCP server. Every write is whole-file and atomic.
 
 Default columns of a new software board (the ticket flow Alessio chose on 16/12): Ricevuto, In coda, In corso, Serve feedback, Staging, Da rilasciare, In produzione, In attesa. Default labels: priority Bassa / Media / Alta, type Feature / Modifica / Incidente / Ricerca.
 
 ## Phases
 
-Each phase is one pull request into `main`, with typecheck, tests and a look in a real browser. Alessio merges. Phases 1 to 9 are 0.1.0 (17/12/2026, [CHANGELOG.md](../CHANGELOG.md)); phase 10 is for daily use, after it; phase 11 adds the plan (Gantt and Document views) and labels you manage; phase 12 shares any view.
+Each phase is one pull request into `main`, with typecheck, tests and a look in a real browser. Alessio merges. Phases 1 to 9 are 0.1.0 (17/12/2026, [CHANGELOG.md](../CHANGELOG.md)); phase 10 is for daily use, after it; phase 11 adds the plan (Gantt and Document views) and labels you manage; phase 12 shares any view; phase 13 puts a share online, following the board.
 
 | # | Phase | Done when | Status |
 |---|---|---|---|
@@ -109,7 +136,8 @@ Each phase is one pull request into `main`, with typecheck, tests and a look in 
 | 9 | **Quality pass**: impeccable critique, simplicity review, docs, release 0.1.0 | same bar as Funnelplan 0.4.0 | done, #11; 0.1.0 released |
 | 10 | **Daily use**: find and filter on the Kanban (words, labels, people, due; kept in the tab, not the file), Undo after deleting a card or a checklist (hidden until the toast goes, then sent: files kept until then), hours per person never a blank tile (Unassigned), donut shares adding to 100, checklist "on N cards" right | a filter, an Undo after a reload and with Claude writing meanwhile, the tiles, all in a browser at 1366x650 and 390; `src/undo.test.ts` fails on main | done, #12 |
 | 11 | **The plan and the labels**: labels you manage (add, rename, recolour from 12 colours, move between Priority / Type / Phase / Other, delete with Undo; MCP `create_label`), a Gantt view (by phase, from the board's `start`, drag a bar's end for its days), a Document view (the board as a plan for the client, English or Italian, edited in place, shared as the proposal is: PDF, page, `#plan=` link), Duplicate board (cards optional), "Make it a card" with no English line | the ops and the old-file load in `npm run check` (labels, copy, plan tests); 70 browser checks at 1366x650 and 390 plus phase 10's 47; design review | done, #13 |
-| 12 | **Share any view** (part A): one Share in the top bar for every view, opening on the view's own share; the dialog picks Plan, Proposal, Gantt, Board or Dashboard (one `Share` with a `kind` in `src/share.ts`, built once, one encoder and decoder, a sanitizer per kind, `#share=` links, `#proposal=` and `#plan=` still open); "Who can open it" says anyone with the link; the same bar in every view; view tabs with ×, Manage views and + View; one label chip. Part B, choosing who opens a share, waits on where shared pages live | nothing internal in any kind and the old links in `npm run check` (`src/share.test.ts`); 87 browser checks at 1366x650 and 390 plus phases 10 and 11; design review | in review |
+| 12 | **Share any view** (part A): one Share in the top bar for every view, opening on the view's own share; the dialog picks Plan, Proposal, Gantt, Board or Dashboard (one `Share` with a `kind` in `src/share.ts`, built once, one encoder and decoder, a sanitizer per kind, `#share=` links, `#proposal=` and `#plan=` still open); "Who can open it" says anyone with the link; the same bar in every view; view tabs with ×, Manage views and + View; one label chip. Part B, choosing who opens a share, waits on where shared pages live | nothing internal in any kind and the old links in `npm run check` (`src/share.test.ts`); 87 browser checks at 1366x650 and 390 plus phases 10 and 11; design review | done, #14 |
+| 13 | **Online shares**: Share online in the dialog, for any kind; the share sealed on this computer (AES-GCM 256, the key only in the link's fragment) and pushed to the public repo `buildplan-shares`, served free by GitHub Pages; it follows the board while Buildplan runs (every minute and after any save, the app's or Claude's), each new version with "What changed" by date; Copy link, Update now, Stop sharing (the file deleted); the viewer opens `#s=`, `#share=`, `#proposal=`, `#plan=` links | round trip, a wrong key, no board word in the file or the repo, what changed per kind, the publisher against a local repo, in `npm run check`; on the real Pages site: share, change, see What changed, stop, grep the repo | in review |
 
 Direction from Alessio on 16/12/2026: simple like kan.bn, only the kanban and task management; agents work on the boards and leave comments as they do today through the script.
 

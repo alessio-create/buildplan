@@ -22,7 +22,7 @@ A free, open-source, local kanban for client builds, where Claude works on the b
 
 - Runs on the person's own computer (`npm run dev`, port 4327, beside Funnelplan's 4317). Each workspace is a JSON file in `~/.buildplan/workspaces/`, attached files beside them in `~/.buildplan/files/`; the MCP server writes the same files under the same lock, and the open app shows its changes within about two seconds.
 - Claude runs through Claude Code, signed in with the person's subscription; Claude Code sessions in the repo get the `buildplan` MCP tools.
-- The client gets a proposal as a PDF, a self-contained page, or a link that carries the proposal in its address (once a public copy is on GitHub Pages).
+- The client gets a share (plan, proposal, Gantt, board, Dashboard) as a PDF, a self-contained page, a link that carries it in its address, or an online link that follows the board: encrypted on this computer, served free by GitHub Pages from the public repo buildplan-shares, updated while Buildplan runs.
 - Replaced Kan for the author's own boards on 16/12/2026.
 
 ## Capabilities and Constraints
@@ -34,7 +34,7 @@ A free, open-source, local kanban for client builds, where Claude works on the b
 - Share as a proposal, in Italian: phases with hours and price, the client's own tasks apart, a timeline over working days (weekends and Italian national holidays skipped), price, payments, warranty, and optionally the board. Never comments, activity, checklists, people or other files.
 - Claude: the chat on the board on screen (board tools only, nothing deleted) and the MCP server (read, create and change cards, comments and checklists, a board from a plan in one call, attach a file).
 - Interface language: English. The proposal: Italian.
-- Not in version 1, on purpose: accounts, several people editing live, client logins.
+- Not in version 1, on purpose: accounts, several people editing live, client logins (an online share opens for anyone with its link).
 
 ## Brand Commitments
 

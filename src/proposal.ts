@@ -227,19 +227,19 @@ export const num = (n: number) => n.toLocaleString('it-IT', { maximumFractionDig
 
 // ---------- A share in a link: its data packed into the address (src/share.ts encodeShare, decodeShare) ----------
 
-/** Where a share link opens: the public copy of the app, once Alessio turns it on (GitHub Pages; not on yet). */
-export const SHARE_BASE = 'https://alessio-create.github.io/buildplan/';
+/** Where a share link opens, a #share= one and an online one (#s=): the viewer on GitHub Pages (src/viewer.tsx, repo buildplan-shares). */
+export const SHARE_BASE = 'https://alessio-create.github.io/buildplan-shares/';
 
 async function pipe(bytes: Uint8Array, stream: CompressionStream | DecompressionStream) {
   const out = new Blob([bytes as BlobPart]).stream().pipeThrough(stream);
   return new Uint8Array(await new Response(out).arrayBuffer());
 }
-const toBase64Url = (bytes: Uint8Array) => {
+export const toBase64Url = (bytes: Uint8Array) => {
   let bin = '';
   for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
   return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 };
-const fromBase64Url = (s: string) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+export const fromBase64Url = (s: string) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
 
 /** Any page's data as the text after a link's # (#share=, and the older #proposal= and #plan=): JSON, deflated, base64url. */
 export const packLink = async (data: unknown) => toBase64Url(await pipe(new TextEncoder().encode(JSON.stringify(data)), new CompressionStream('deflate-raw')));

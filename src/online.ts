@@ -1,0 +1,165 @@
+// Online shares (docs/plan.md, phase 13): a share that follows the board, as one file in the public repo buildplan-shares,
+// served by GitHub Pages. The file is sealed here, on this computer, with AES-GCM 256 (Web Crypto, the same in Node and in
+// the browser): the key is only in the link's fragment (#s=<id>&k=<key>), which a browser never sends to any server.
+// Inside: the share (src/share.ts linkData) and "What changed", by date, worked out by diffShare from the last version.
+// The publisher is server/shares.ts; the page that opens it is src/viewer.tsx. Tested in online.test.ts.
+import { A, O, S, euro, fromBase64Url, toBase64Url } from './proposal.ts';
+import { elide, type Lang } from './plan.ts';
+import { checkShare, linkData, shareLang, type Share, type ShareKind } from './share.ts';
+
+/** What a sealed file holds once its key opens it: the share, and what changed, newest first. */
+export interface Online { share: Share; history: { at: string; changes: string[] }[] }
+/** The file itself, s/<id>.json: all anyone without the link sees. */
+export interface SealedFile { v: 1; iv: string; data: string }
+
+/** An online share as the app sees it (server/shares.ts): its link holds the key; the registry keeps the rest. */
+export interface OnlineEntry {
+  id: string; kind: ShareKind; options: { lang: Lang; withBoard: boolean; dashboard?: string };
+  created: string; lastPublished?: string; lastError?: string; link: string; stopping?: true;
+}
+
+/** How many versions "What changed" keeps, and how many sentences one version says before "and N more". */
+export const HISTORY_MAX = 50;
+const CHANGES_MAX = 12;
+
+const random = (n: number) => crypto.getRandomValues(new Uint8Array(n));
+/** A new share's file name: 128 random bits, nothing of the board. */
+export const newShareId = () => Array.from(random(16), (b) => b.toString(16).padStart(2, '0')).join('');
+/** A new AES-GCM 256 key, base64url: what goes after k= in the link. */
+export const newKey = () => toBase64Url(random(32));
+export const SHARE_ID = /^[0-9a-f]{32}$/;
+
+const aes = (key: string) => crypto.subtle.importKey('raw', fromBase64Url(key) as BufferSource, 'AES-GCM', false, ['encrypt', 'decrypt']);
+
+/** Seal what goes online with `key`: a new random IV each time. */
+export async function seal(o: Online, key: string): Promise<SealedFile> {
+  const iv = random(12);
+  const data = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await aes(key), new TextEncoder().encode(JSON.stringify(o)));
+  return { v: 1, iv: toBase64Url(iv), data: toBase64Url(new Uint8Array(data)) };
+}
+
+/** A key that does not open the file (or is not a key): the page says so, apart from a file that is not there. */
+export class WrongKey extends Error {}
+
+/** Open a sealed file with `key`, then check it as a link is checked: anyone can put a file where a link points. */
+export async function unseal(raw: unknown, key: string): Promise<Online> {
+  const f = O(raw);
+  if (f.v !== 1 || typeof f.iv !== 'string' || typeof f.data !== 'string') throw new Error('Not a Buildplan share.');
+  let plain: ArrayBuffer;
+  try { plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromBase64Url(f.iv) as BufferSource }, await aes(key), fromBase64Url(f.data) as BufferSource); } catch {
+    throw new WrongKey('This link\'s key does not open this share.');
+  }
+  const o = O(JSON.parse(new TextDecoder().decode(plain)));
+  return {
+    share: checkShare(o.share),
+    history: A(o.history).slice(0, HISTORY_MAX).map((x) => { const h = O(x); return { at: S(h.at, 40), changes: A(h.changes).slice(0, CHANGES_MAX + 1).map((c) => S(c, 300)) }; }),
+  };
+}
+
+/** What a version is compared by: the share as it goes online, without its day (it moves every day by itself). */
+export async function shareHash(s: Share): Promise<string> {
+  const bytes = new TextEncoder().encode(JSON.stringify({ ...linkData(s), date: '' }));
+  return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+// ---------- What changed: plain sentences, in the share's language ----------
+
+/** Every sentence the online page says, English and Italian. No em dash. */
+export const ONLINE_TEXT = {
+  en: {
+    updated: 'Updated', changes: 'What changed', first: 'First shared', all: 'Show everything',
+    noKey: 'This link is missing its key, the part after k=. Ask whoever sent it to send the whole link again.',
+    wrongKey: 'This link\'s key does not open this page. Ask whoever sent it to send the whole link again.',
+    stopped: 'This link does not open anything right now. If you just received it, it can take a couple of minutes to go online: try again shortly. If it still does not open, sharing was stopped.',
+    offline: 'The page could not be reached. Check the connection and try again.',
+    none: 'This is where Buildplan shares open. Open the link you were sent.', retry: 'Try again',
+  },
+  it: {
+    updated: 'Aggiornato', changes: 'Cosa è cambiato', first: 'Prima condivisione', all: 'Mostra tutto',
+    noKey: 'Al link manca la chiave, la parte dopo k=. Chiedete a chi ve l\'ha mandato di inviarlo di nuovo per intero.',
+    wrongKey: 'La chiave di questo link non apre questa pagina. Chiedete a chi ve l\'ha mandato di inviarlo di nuovo per intero.',
+    stopped: 'Questo link per ora non apre niente. Se l\'avete appena ricevuto, può metterci un paio di minuti ad andare online: riprovate tra poco. Se continua a non aprirsi, la condivisione è stata interrotta.',
+    offline: 'Non è stato possibile raggiungere la pagina. Controllate la connessione e riprovate.',
+    none: 'Qui si aprono le condivisioni di Buildplan. Aprite il link che avete ricevuto.', retry: 'Riprova',
+  },
+} as const;
+
+const SAY = {
+  en: {
+    startMoved: (a: string, b: string) => `Start moved from ${a} to ${b}`, endMoved: (a: string, b: string) => `Delivery moved from ${a} to ${b}`,
+    endSet: (b: string) => `Delivery set to ${b}`, toSet: 'Delivery date to be set',
+    added: (t: string) => `Added ${t}`, removed: (t: string) => `Removed ${t}`,
+    span: (a: string, b: string) => (a === b ? a : `${a} to ${b}`), dates: (t: string, now: string, was: string) => `${t}: ${now}, was ${was}`,
+    days: (t: string, now: number, was: number) => `${t}: ${now === 1 ? '1 working day' : `${now} working days`}, was ${was}`,
+    more: (n: number) => `And ${n === 1 ? '1 more change' : `${n} more changes`}`, details: 'Other details updated',
+  },
+  it: {
+    startMoved: (a: string, b: string) => elide(`Inizio spostato dal ${a} al ${b}`), endMoved: (a: string, b: string) => elide(`Consegna spostata dal ${a} al ${b}`),
+    endSet: (b: string) => elide(`Consegna fissata al ${b}`), toSet: 'Data di consegna da definire',
+    added: (t: string) => `Aggiunto: ${t}`, removed: (t: string) => `Tolto: ${t}`,
+    span: (a: string, b: string) => elide(a === b ? `il ${a}` : `dal ${a} al ${b}`), dates: (t: string, now: string, was: string) => `${t}: ${now}, prima ${was}`,
+    days: (t: string, now: number, was: number) => `${t}: ${now === 1 ? '1 giorno lavorativo' : `${now} giorni lavorativi`}, prima ${was}`,
+    more: (n: number) => (n === 1 ? 'E un\'altra modifica' : `E altre ${n} modifiche`), details: 'Altri dettagli aggiornati',
+  },
+};
+
+/** "29 Jan", "29 gen". */
+const day = (iso: string, lang: Lang) => new Date(`${iso}T00:00:00Z`).toLocaleDateString(lang === 'it' ? 'it-IT' : 'en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' }).replace('.', '');
+
+type Item = { start?: string; last?: string; days?: number };
+/** The share's dated parts: its start, its delivery, and its activities by title (each title once: a second one with the same title is the first's). */
+function parts(s: Share): { start?: string; end?: string; items: Map<string, Item> } {
+  const items = new Map<string, Item>();
+  const put = (t: string, x: Item) => { if (!items.has(t)) items.set(t, x); };
+  switch (s.kind) {
+    case 'plan': for (const a of [...s.phases.flatMap((f) => f.activities), ...s.yours]) put(a.title, a); return { start: s.start, end: s.end, items };
+    case 'proposal': {
+      const when = new Map(s.timeline.map((t) => [t.title, t]));
+      for (const a of [...s.phases, ...s.yours]) put(a.title, when.get(a.title) ?? {});
+      return { start: s.start, end: s.end, items };
+    }
+    case 'gantt': for (const b of s.phases.flatMap((f) => f.bars)) put(b.title, b); return { start: s.start, end: s.end, items };
+    default: return { items };
+  }
+}
+
+/**
+ * What changed from `was` to `now`, the same share later, in plain sentences in `now`'s language: the start and the
+ * delivery, activities added and removed, an activity's dates or days, a card's column (Board), the price (Proposal),
+ * the counts (Dashboard). At most a dozen, then "and N more"; never empty when the two differ.
+ */
+export function diffShare(was: Share, now: Share): string[] {
+  const lang = shareLang(now), T = SAY[lang], d = (iso: string) => day(iso, lang);
+  const out: string[] = [];
+  const a = parts(was), b = parts(now);
+  if (a.start && b.start && a.start !== b.start) out.push(T.startMoved(d(a.start), d(b.start)));
+  if (a.end && b.end && a.end !== b.end) out.push(T.endMoved(d(a.end), d(b.end)));
+  else if (!a.end && b.end && a.start) out.push(T.endSet(d(b.end)));
+  else if (a.end && !b.end) out.push(T.toSet);
+  for (const t of b.items.keys()) if (!a.items.has(t)) out.push(T.added(t));
+  for (const t of a.items.keys()) if (!b.items.has(t)) out.push(T.removed(t));
+  for (const [t, x] of b.items) {
+    const y = a.items.get(t);
+    if (!y) continue;
+    if (x.start && x.last && y.start && y.last && (x.start !== y.start || x.last !== y.last)) out.push(T.dates(t, T.span(d(x.start), d(x.last)), T.span(d(y.start), d(y.last))));
+    else if (x.days && y.days && x.days !== y.days) out.push(T.days(t, x.days, y.days));
+  }
+  if (was.kind === 'proposal' && now.kind === 'proposal' && was.total !== now.total) out.push(`Prezzo: ${euro(now.total)}, prima ${euro(was.total)}`);
+  if (was.kind === 'board' && now.kind === 'board') {
+    const where = (s: typeof now) => new Map(s.columns.flatMap((c) => c.cards.map((k) => [k.title, c.name] as const)).reverse());
+    const x = where(was), y = where(now);
+    for (const [t, col] of y) {
+      if (!x.has(t)) out.push(`Added ${t} to ${col}`);
+      else if (x.get(t) !== col) out.push(`${t} moved from ${x.get(t)} to ${col}`);
+    }
+    for (const t of x.keys()) if (!y.has(t)) out.push(`Removed ${t}`);
+  }
+  if (was.kind === 'dashboard' && now.kind === 'dashboard') {
+    if (was.cards !== now.cards) out.push(`Cards: ${now.cards}, was ${was.cards}`);
+    const steps = (s: typeof now) => s.tiles.find((t) => t.kind === 'progress');
+    const p = steps(was), q = steps(now);
+    if (p && q && (p.done !== q.done || p.items !== q.items)) out.push(`Steps done: ${q.done} of ${q.items}, was ${p.done} of ${p.items}`);
+  }
+  if (!out.length && JSON.stringify({ ...linkData(was), date: '' }) !== JSON.stringify({ ...linkData(now), date: '' })) out.push(T.details);
+  return out.length > CHANGES_MAX ? [...out.slice(0, CHANGES_MAX - 1), T.more(out.length - CHANGES_MAX + 1)] : out;
+}

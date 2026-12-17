@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+Phase 13 of [docs/plan.md](docs/plan.md), online shares:
+
+- **Share online**, in the Share dialog's "Who can open it": a link that follows the board, for any kind (Plan, Proposal, Gantt, Board, Dashboard). Anyone with the link can open it; no accounts.
+- **Encrypted on this computer**: AES-GCM 256 (Web Crypto), the key only in the link's fragment (`#s=<id>&k=<key>`), never sent to a server. The file goes to the public repo [buildplan-shares](https://github.com/alessio-create/buildplan-shares), served free by GitHub Pages: random file names, commits that say "update", nothing readable. `src/online.ts`, `server/shares.ts`.
+- **It follows the board**: while Buildplan runs, every minute and a few seconds after any save (the app's or Claude's), a share whose content changed gets a new version and a dated line in **What changed** («Delivery moved from 29 Jan to 2 Feb», «Added Login with Google», a card's column, the price), in the share's language; the page says when it was updated. Offline: the error shows on the share and it is tried again.
+- The dialog lists the board's online shares with Copy link, Update now and Stop sharing (asked first); stopping deletes the file and the link says so.
+- **The page that opens links** (`src/viewer.tsx`, `npm run shares:viewer`) is live at alessio-create.github.io/buildplan-shares, with a strict Content-Security-Policy; it opens `#share=`, `#proposal=` and `#plan=` links too, so **Copy link** now works for anyone (`SHARE_BASE` points there).
+- Tests: `src/online.test.ts` (round trip, a wrong key, no board word in the file, what changed per kind), `src/shares.test.ts` (the publisher against a local repo: sealed, "update", a new version, offline then sent, stopped, the registry never in a workspace file).
+
 Phase 12 of [docs/plan.md](docs/plan.md), part A: one Share, any view, the same bar in every view:
 
 - **One Share** for every view: the top bar's (the Document's own "Share with the client" is gone). It opens on the view on screen's share: Document the plan, Gantt the Gantt, Kanban the board, Dashboard its tiles; the proposal from any view.

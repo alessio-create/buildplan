@@ -58,7 +58,7 @@ export const PLAN_TEXT = {
 } as const;
 
 /** Italian before 8 and 11: «l'8», «dall'11», «all'8». */
-const elide = (t: string) => t.replace(/\b(il|dal|al) (8|11) /g, (_, w: string, n: string) => `${({ il: "l'", dal: "dall'", al: "all'" } as Record<string, string>)[w]}${n} `);
+export const elide = (t: string) => t.replace(/\b(il|dal|al) (8|11) /g, (_, w: string, n: string) => `${({ il: "l'", dal: "dall'", al: "all'" } as Record<string, string>)[w]}${n} `);
 const num = (n: number, lang: Lang) => n.toLocaleString(lang === 'it' ? 'it-IT' : 'en-GB', { maximumFractionDigits: 2 });
 /** "21 December 2026", "21 dicembre 2026". */
 export const dayText = (iso: string, lang: Lang) => (lang === 'it' ? longDate(iso)

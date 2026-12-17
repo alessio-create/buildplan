@@ -15,7 +15,7 @@ Buildplan is free and open source, a sibling of [Funnelplan](https://github.com/
 - **Gantt.** A view of the cards with days over the working days, by phase, from the board's start date; drag a bar's end to change its days.
 - **The plan document.** A view that writes the board as a plan the client reads, in English or Italian, edited where it stands.
 - **Dashboard.** Another kind of view of the same cards: tiles you choose and keep per view (cards per column as a donut, hours per person as bars with the hours nobody has under Unassigned, total hours, total euro, checklist progress), with label, people and column filters.
-- **Share.** One button for every view: send the plan, the proposal (in Italian, with the price and the payments), the Gantt, the board or a Dashboard, as a PDF, a page to attach to an email, or a link. Nothing internal goes out.
+- **Share.** One button for every view: send the plan, the proposal (in Italian, with the price and the payments), the Gantt, the board or a Dashboard, as a PDF, a page to attach to an email, a link, or online: a link that follows the board, encrypted on your computer. Nothing internal goes out.
 - **Claude.** A chat in the right panel that works on the board on screen through your own Claude Code, and an MCP server so any Claude Code session can read and change your boards. Every change Claude makes shows in the card's activity as Claude's.
 
 ## Requirements
@@ -103,7 +103,7 @@ You plan in it too: an activity's title, its first paragraph, its hours and its 
 - **Board**: every column with its cards' titles, labels, due dates and checklist counts ("1 of 2 steps done"). No descriptions, hours, people or files.
 - **Dashboard**: the tiles of a Dashboard view (the one on screen, else the board's first) as they are now, its filters on, as numbers of cards and checklist items. A tile of hours or euro stays out: hours and prices go only in the proposal. A board with no Dashboard view says so and can't pick it.
 
-The preview on the right is the page the client gets. Every choice goes out the same three ways (PDF, page, link, below), never with comments, activity, files, checklist names or a description past its first paragraph. **Who can open it** says it plainly: anyone with the link; choosing people needs the online sharing, which is not set up yet. In the code the share is built once (`src/share.ts`, one `Share` with a `kind`) and each output reads it, so a host for links is one more output.
+The preview on the right is the page the client gets. Every choice goes out the same ways (PDF, page, link, below, and online, after them), never with comments, activity, files, checklist names or a description past its first paragraph. In the code the share is built once (`src/share.ts`, one `Share` with a `kind`) and each output reads it.
 
 ### The proposal
 
@@ -122,7 +122,27 @@ Comments, activity, checklists, people and other attachments never go in. The di
 
 - **Download PDF** opens the print window on the page alone: A4, black on white (the proposal a page per section). Pick «Save as PDF».
 - **Download page** saves one `.html` file to attach to an email: the page with its styles, its fonts (Inter and JetBrains Mono, about 120 KB) and its covers inside, no script, nothing loaded from the network, so it opens offline, on a phone too, and looks as it does in the app.
-- **Copy link** packs the share (a proposal without its covers) into the link's address, after `#share=`; nothing is stored anywhere. The link opens the page alone with a button to print it. Links made before this version (`#proposal=`, `#plan=`) still open. It points at a public copy of Buildplan (`SHARE_BASE` in `src/proposal.ts`, GitHub Pages), which is not on yet: until it is, the link opens for no one else, so send the page or the PDF. The dialog says so next to the button. «Open it here» opens it in this Buildplan.
+- **Copy link** packs the share (a proposal without its covers) into the link's address, after `#share=`; nothing is stored anywhere. It is a copy as it is now: it does not follow the board. The link opens on the shares site (`SHARE_BASE` in `src/proposal.ts`, below), the page alone with a button to print it. Links made before this version (`#proposal=`, `#plan=`) still open there. «Open it here» opens it in this Buildplan.
+
+### Online: a link that follows the board
+
+**Who can open it**, in the Share dialog: anyone with the link, no accounts. **Share the Plan online** (or the Proposal, the Gantt, the Board, a Dashboard: what is picked above, with its options) makes a link that follows the board, and copies it:
+
+- The share is encrypted **on this computer** (AES-GCM, a 256-bit key, the browser's and Node's Web Crypto), then pushed to the public repo [alessio-create/buildplan-shares](https://github.com/alessio-create/buildplan-shares), which GitHub Pages serves for free at https://alessio-create.github.io/buildplan-shares/.
+- **The key is only in the link**, after the `#`: `…/buildplan-shares/#s=<id>&k=<key>`. A browser never sends that part to any server, so GitHub never has it. The page that opens the link (`src/viewer.tsx`, published as the repo's `index.html`) fetches `s/<id>.json`, decrypts it in the reader's browser, checks it as a link is checked, and shows it. Anyone browsing the repo sees files named with random ids holding `{ v, iv, data }`: no title, board or client name in a file name, a file or a commit ("update", by the same noreply author).
+- **It follows the board.** While Buildplan runs (`npm run dev` or `npm run preview`), each online share is rebuilt from its board every minute and a few seconds after any save, the app's or Claude's. When what the client sees changed, a new version goes online with a line in **What changed**, by date: «18 Dec, 14:02 · Delivery moved from 29 Jan to 2 Feb · Added Login with Google» (the start and the delivery, activities added or removed, an activity's dates or days, a card's column on the Board, the price in the Proposal, the counts on a Dashboard; the Plan and the Proposal in their language, the rest in English). The page says "Updated" with the time of the last version and keeps the last 50.
+- The dialog lists the board's online shares: what each sends, "Updated 14:02" or why it is not (offline, its board deleted), **Copy link**, **Update now** and **Stop sharing** (asked first). Stopping deletes the file: the link then says sharing was stopped.
+
+What this costs and where its limits are, said plainly:
+
+- Free: a public repo and GitHub Pages. A private repo would need a paid plan.
+- **Updates go out only while Buildplan runs on this computer** and it is online. A push that fails is kept as the share's error and tried again every minute.
+- A new version shows about one to two minutes after the change: at most one push a minute (each is a Pages build, about 30 to 90 seconds on GitHub's side), and the page asks past the CDN's 10-minute cache. A brand-new share takes the same minute or two before its link opens.
+- Anyone who has the link can read the share, as with any link; forwarding it forwards access. To cut everyone off, Stop sharing (and share again for a new link).
+- Stopping deletes the file, but older encrypted versions stay in the repo's git history: unreadable without the key, which only the links hold.
+- The keys are kept in `~/.buildplan/shares.json`, beside the workspaces and never inside them, never online; the clone of the repo is `~/.buildplan/shares-repo`. Pushes use the git credentials already on this computer.
+- A proposal online has no card covers (as in a link). The repo and its author are Alessio's: a copy of Buildplan used by someone else needs its own repo (`BUILDPLAN_SHARES_REPO`, and `SHARE_BASE` and the author in the code).
+- The page that opens the links is published with `npm run shares:viewer` (build, then push to the repo), after a change to how shares look.
 
 The money and the dates follow the same rules as the planning script Buildplan's proposals come from (`gantt.mjs`), tested on its own numbers in `src/proposal.test.ts`.
 
@@ -152,11 +172,12 @@ Columns and labels go by name; a change to a card needs its id (`find_card` give
 - Each workspace is one JSON file, `~/.buildplan/workspaces/<id>.json`, with its boards and cards; set `BUILDPLAN_HOME` to keep them somewhere else. Every save writes the whole file atomically, under a lock shared with the MCP server.
 - Attached files are kept beside them in `~/.buildplan/files/<workspace id>/`, never inside the JSON, and go from the disk with their attachment, card, board or workspace.
 - This browser keeps only small things: the board and view on screen, your name on comments, the chat, the Claude switch.
-- Nothing is sent anywhere but Claude's requests, through your Claude Code. A share link carries the whole page in its address: anyone who has it can read it.
+- Online shares: the registry with their keys in `~/.buildplan/shares.json` (never inside a workspace file, never online) and a clone of the shares repo in `~/.buildplan/shares-repo`.
+- Nothing is sent anywhere but Claude's requests, through your Claude Code, and the online shares you make, encrypted. A share link carries the whole page in its address: anyone who has it can read it.
 
 ## Security
 
-The local server answers only this computer, even when started with `--host`: requests must come from the app's own page (same origin plus a custom header that a page elsewhere cannot send without a preflight the server never answers). Ids that become file names are checked before any file is touched. An attachment is served with the type it was kept with, never sniffed; only PNG, JPEG, GIF and WebP show inline, and nothing attached runs on the app's page. A downloaded page has no script and a policy that loads nothing from the network; a link is checked field by field, kind by kind, before anything of it is drawn.
+The local server answers only this computer, even when started with `--host`: requests must come from the app's own page (same origin plus a custom header that a page elsewhere cannot send without a preflight the server never answers). Ids that become file names are checked before any file is touched. An attachment is served with the type it was kept with, never sniffed; only PNG, JPEG, GIF and WebP show inline, and nothing attached runs on the app's page. A downloaded page has no script and a policy that loads nothing from the network; a link is checked field by field, kind by kind, before anything of it is drawn. An online share is encrypted before it leaves this computer, its key only in the link's fragment; the page that opens it loads only its own files (a Content-Security-Policy: no other site, no inline script), sends no referrer and checks what it decrypts like a link.
 
 ## Limits, said plainly
 
@@ -164,7 +185,7 @@ The local server answers only this computer, even when started with `--host`: re
 - Boards are not synced between computers: copy the `~/.buildplan` folder to move them.
 - The Kanban, Dashboard, Gantt and Document views; List is in the data model but not built. The Gantt draws no lines between the cards that wait for each other.
 - A Document view or a phase label is read only by this version and later: a Buildplan from before it (or an MCP server started from an older copy) refuses that workspace's file until it is updated.
-- A share link opens for others only once the public copy on GitHub Pages is on; until then send the page or the PDF. A link is a copy made when it was sent: it does not follow the board.
+- A share link (Copy link) is a copy made when it was sent: it does not follow the board. An online share does, but only while Buildplan runs on this computer, a minute or two behind, and anyone with its link can open it (no accounts, no list of people).
 - The proposal is in Italian and its payment steps and warranty text are fixed; the plan is English or Italian; the Gantt, board and Dashboard pages are in English, like the app.
 - A deleted card, checklist or label comes back with Undo for 8 seconds only; deleting a board, a workspace, a column, a comment or a file cannot be undone (the dialog says so).
 - The chat needs Claude Code on this computer; a static copy of the app (no local server) shows the boards' menu but keeps no boards.

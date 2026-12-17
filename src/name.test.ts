@@ -24,7 +24,8 @@ test('the files live in ~/.buildplan when BUILDPLAN_HOME is not set', async () =
 });
 
 test('the app runs on port 4327, never on Funnelplan\'s', async () => {
-  const { PORT, default: config } = await import('../vite.config.ts');
+  const { PORT, default: configFor } = await import('../vite.config.ts');
+  const config = await configFor({ command: 'serve', mode: 'development' });
   assert.equal(PORT, 4327);
   assert.equal(config.server?.port, 4327);
   assert.equal(config.preview?.port, 4327);
