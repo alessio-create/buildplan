@@ -3,7 +3,7 @@
 // Its dates come from the same schedule as the proposal and the Gantt (proposal.ts boardSchedule). Every sentence of it
 // is in PLAN_TEXT, in English and Italian. No prices, comments, activity, attachments or notes past a description's
 // first paragraph: the proposal's rule.
-import { cardsIn, type Board, type Card, type Label } from './model.ts';
+import { applyOp, cardsIn, newId, type Board, type Card, type Label, type Op } from './model.ts';
 import { A, D, N, O, S, boardSchedule, byDay, longDate, noDash, packLink, short, startOf, unpackLink } from './proposal.ts';
 
 export type Lang = 'en' | 'it';
@@ -18,8 +18,8 @@ export interface Plan {
   date: string;                // YYYY-MM-DD, the day it was made
   start: string;               // when the work starts (the board's start, or next Monday)
   end?: string;                // the last working day of the last card with days
-  /** The billable cards (hours > 0) by phase, the phases in the order the work happens. */
-  phases: { name: string; color?: string; start?: string; last?: string; activities: PlanActivity[] }[];
+  /** The billable cards (hours > 0) by phase, the phases in the order the work happens. `labelId`: its phase label, only in the app. */
+  phases: { name: string; labelId?: string; color?: string; start?: string; last?: string; activities: PlanActivity[] }[];
   /** The cards without hours: the client's own tasks, as in the proposal's «A cura vostra». */
   yours: PlanActivity[];
   /** A card labelled Ricerca (or Research), or with no days: what has to be settled before it can be planned. */
@@ -105,7 +105,7 @@ export function plan(ws: { name: string }, board: Board, options: { today: strin
     v: 1, lang: options.lang, client: noDash(ws.name), board: noDash(board.name), date: options.today, start,
     end: rows.reduce<string | undefined>((a, t) => (!a || t.last > a ? t.last : a), undefined),
     phases: phasesOf(board, billed, when).map((g) => ({
-      name: g.label ? noDash(g.label.name) : T.other, ...(g.label && { color: g.label.color }), ...(g.start && { start: g.start, last: g.last }), activities: g.cards.map(activity),
+      name: g.label ? noDash(g.label.name) : T.other, ...(g.label && { labelId: g.label.id, color: g.label.color }), ...(g.start && { start: g.start, last: g.last }), activities: g.cards.map(activity),
     })),
     yours: phasesOf(board, cards.filter((c) => !((c.hours ?? 0) > 0)), when).flatMap((g) => g.cards.map(activity)),
     questions: cards.flatMap((c): Plan['questions'] => (c.labelIds.some((id) => isResearch(labelOf(id))) ? [{ title: noDash(c.title), why: 'research' as const }]
@@ -115,8 +115,8 @@ export function plan(ws: { name: string }, board: Board, options: { today: strin
 
 // ---------- The link: the plan packed into the address (#plan=...), as the proposal's ----------
 
-/** The plan as the text after #plan=: no card ids. */
-export const encodePlan = (p: Plan) => packLink({ ...p, phases: p.phases.map((f) => ({ ...f, activities: f.activities.map(({ id: _, ...a }) => a) })), yours: p.yours.map(({ id: _, ...a }) => a) });
+/** The plan as the text after #plan=: no card or label ids. */
+export const encodePlan = (p: Plan) => packLink({ ...p, phases: p.phases.map(({ labelId: _, ...f }) => ({ ...f, activities: f.activities.map(({ id: _, ...a }) => a) })), yours: p.yours.map(({ id: _, ...a }) => a) });
 const C = (v: unknown) => (typeof v === 'string' && /^#[0-9a-f]{3,8}$/i.test(v) ? v : undefined);
 const act = (x: unknown): PlanActivity => {
   const o = O(x);
@@ -131,11 +131,11 @@ export function checkPlan(raw: unknown): Plan {
   const r = O(raw);
   if (r.v !== 1 || !D(r.start)) throw new Error('Not a Buildplan plan.');
   return {
-    v: 1, lang: r.lang === 'it' ? 'it' : 'en', client: S(r.client, 200), board: S(r.board, 200), date: D(r.date), start: D(r.start), ...(D(r.end) && { end: D(r.end) }),
+    v: 1, lang: r.lang === 'it' ? 'it' : 'en', client: S(r.client, 200), board: S(r.board, 200), date: D(r.date), start: D(r.start), ...(D(r.end) >= D(r.start) && { end: D(r.end) }),
     phases: A(r.phases).map((x) => {
       const o = O(x);
       const color = C(o.color), start = D(o.start), last = D(o.last);
-      return { name: S(o.name, 200), ...(color && { color }), ...(start && last && { start, last }), activities: A(o.activities).map(act) };
+      return { name: S(o.name, 200), ...(color && { color }), ...(start && last && start <= last && { start, last }), activities: A(o.activities).map(act) };
     }),
     yours: A(r.yours).map(act),
     questions: A(r.questions).map((x) => { const o = O(x); return { title: S(o.title, 500), why: o.why === 'research' ? 'research' as const : 'days' as const }; }),
@@ -144,3 +144,45 @@ export function checkPlan(raw: unknown): Plan {
 export const decodePlan = async (code: string, cap = 1 << 20) => checkPlan(await unpackLink(code, cap));
 /** The page's file name: "plan-<board>.html", "piano-<board>.html". */
 export const planSlug = (p: Plan) => `${p.lang === 'it' ? 'piano' : 'plan'}-${(p.board || 'buildplan').normalize('NFD').replace(/[^\w\s-]/g, '').trim().toLowerCase().replace(/[\s_-]+/g, '-').slice(0, 60) || 'buildplan'}`;
+
+// ---------- Editing the plan in the Document view (Plan.tsx) ----------
+
+/**
+ * A card's description with its first paragraph (what the client reads) made `typed`, kept one paragraph: a blank line
+ * typed in it is closed up. The paragraphs after it (notes the client never sees) stay as they are, after it, even when
+ * `typed` is empty: they never move up into the plan.
+ */
+export function withFirst(description: string, typed: string) {
+  const rest = description.split(/\n\s*\n/).slice(1).join('\n\n').trim();
+  const first = typed.trim().replace(/\n\s*\n/g, '\n');
+  return rest ? `${first}\n\n${rest}` : first;
+}
+
+/**
+ * What "Add activity" sends: a card in the board's first column, then its phase (`labelId`, a phase label's id), hours,
+ * days, and the card it waits for. A new activity in a phase waits for the one of that phase that ends last (in an empty
+ * phase, the last of the phases before it in the labels' order), so it lands at the end of its phase and never moves the
+ * phase to day one. One with no phase waits for the last activity with no phase; `wait` false (the client's own
+ * activities): for nothing. Tried on a copy of the board first: anything refused throws and nothing is sent.
+ */
+export function activityOps(b: Board, labelId: string | undefined, a: { title: string; hours?: number; days?: number }, today: string, wait = true): Op[] {
+  if (!b.columns.length) throw new Error('This board has no column: add one in the Kanban, then the activity.');
+  const id = newId();
+  const phases = b.labels.filter((l) => l.group === 'phase');
+  const label = phases.find((l) => l.id === labelId);
+  const before = label ? phases.slice(0, phases.indexOf(label) + 1) : [];
+  const inPhase = (ls: typeof phases) => (c: Card) => (c.hours ?? 0) > 0 && (label ? c.labelIds.some((x) => ls.some((l) => l.id === x)) : !c.labelIds.some((x) => phases.some((l) => l.id === x)));
+  const rows = boardSchedule(b, startOf(b, today));
+  const own = rows.filter((r) => inPhase(label ? [label] : [])(r.card));
+  const last = (own.length ? own : label ? rows.filter((r) => inPhase(before)(r.card)) : []).reduce<typeof rows[number] | undefined>((x, r) => (!x || r.last > x.last ? r : x), undefined);
+  const ops: Op[] = [
+    { kind: 'addCard', columnId: b.columns[0].id, title: a.title, id },
+    {
+      kind: 'card', cardId: id, ...(label && { labelIds: [label.id] }), ...(a.hours !== undefined && { hours: a.hours }), ...(a.days !== undefined && { days: a.days }),
+      ...(wait && last && { dependsOn: [last.card.id] }),
+    },
+  ];
+  const copy = structuredClone(b);
+  for (const op of ops) applyOp(copy, op);
+  return ops;
+}

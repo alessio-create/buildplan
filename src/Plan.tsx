@@ -4,9 +4,10 @@
 // card window), and "Add activity" makes a card in a phase. The view changes as the board does, Claude's edits included.
 import { useEffect, useState, type CSSProperties, type KeyboardEvent, type Ref } from 'react';
 import { FileText, Link2, Plus } from 'lucide-react';
-import { newId, today, type Board, type Op, type View } from './model.ts';
-import { PLAN_TEXT, dayText, decodePlan, plan, type Lang, type Plan, type PlanActivity } from './plan.ts';
-import { boardSchedule, startOf } from './proposal.ts';
+import { StartDate } from './Bar.tsx';
+import { today, type Board, type Op, type View } from './model.ts';
+import { PLAN_TEXT, activityOps, dayText, decodePlan, plan, withFirst, type Lang, type Plan, type PlanActivity } from './plan.ts';
+import { firstPara, startOf } from './proposal.ts';
 import './proposal.css';
 import './plan.css';
 
@@ -34,15 +35,17 @@ function Edit({ value, shown, onSave, label, area, newlines, className = '', pla
   return area ? <textarea rows={1} {...props} /> : <input type={type} min={min} step={type === 'number' ? 0.5 : undefined} {...props} />;
 }
 
-/** "Add activity": a title, its hours and days; Enter or Add makes the card in the board's first column, in this phase. */
+/** "Add activity": a title, its hours and days; Enter or Add makes the card in the board's first column, in this phase. What is refused is said here. */
 function AddActivity({ lang, phase, billed, onAdd }: { lang: Lang; phase?: string; billed: boolean; onAdd: (a: { title: string; hours?: number; days?: number }) => void }) {
   const [open, setOpen] = useState(false);
   const [a, setA] = useState({ title: '', hours: '', days: '' });
+  const [said, setSaid] = useState('');
   const n = (v: string) => (v.trim() === '' ? undefined : Number(v));
   if (!open) return <button type="button" className="pd-add" onClick={() => setOpen(true)}><Plus size={14} /> Add activity</button>;
   const add = () => {
     if (!a.title.trim()) return;
-    onAdd({ title: a.title.trim(), hours: n(a.hours), days: n(a.days) });
+    try { onAdd({ title: a.title.trim(), hours: n(a.hours), days: n(a.days) }); } catch (e) { setSaid((e as Error).message); return; }
+    setSaid('');
     setA({ title: '', hours: '', days: '' });
   };
   return (
@@ -53,6 +56,7 @@ function AddActivity({ lang, phase, billed, onAdd }: { lang: Lang; phase?: strin
       <label>Days<input type="number" min={0} step={0.5} value={a.days} placeholder="None" aria-label="Working days" onChange={(e) => setA({ ...a, days: e.target.value })} /></label>
       <button type="submit" className="primary small" disabled={!a.title.trim()}>Add</button>
       <button type="button" className="ghost small" onClick={() => setOpen(false)}>Done</button>
+      {said && <small className="pd-said" role="alert">{said}</small>}
       <small>{billed ? 'With no hours it goes under the client\'s activities.' : 'No hours: the client\'s own activity, with no price.'}</small>
     </form>
   );
@@ -68,30 +72,12 @@ export function PlanView({ p, ref, edit }: { p: Plan; ref?: Ref<HTMLElement>; ed
   const card = (id?: string) => (edit && id ? edit.board.cards.find((c) => c.id === id) : undefined);
   const set = (id: string, fields: Omit<Extract<Op, { kind: 'card' }>, 'kind' | 'cardId'>) => edit!.onOp({ kind: 'card', cardId: id, ...fields });
   const num = (v: string) => (v.trim() === '' ? null : Number(v));
-  /**
-   * A new activity in a phase waits for the one of that phase that ends last (in an empty phase, the last of the phases
-   * before it in the labels' order), so it lands at the end of its phase and never moves the phase to day one. One with no
-   * phase waits for the last activity with no phase; the client's own activities wait for nothing.
-   */
-  const add = (phase: string | undefined, a: { title: string; hours?: number; days?: number }, wait = true) => {
-    const b = edit!.board;
-    const id = newId();
-    const phases = b.labels.filter((l) => l.group === 'phase');
-    const label = phases.find((l) => l.name === phase);
-    const before = label ? phases.slice(0, phases.indexOf(label) + 1) : [];
-    const inPhase = (ls: typeof phases) => (c: Board['cards'][number]) => (c.hours ?? 0) > 0 && (label ? c.labelIds.some((x) => ls.some((l) => l.id === x)) : !c.labelIds.some((x) => phases.some((l) => l.id === x)));
-    const rows = boardSchedule(b, startOf(b, today()));
-    const own = rows.filter((r) => inPhase(label ? [label] : [])(r.card));
-    const last = (own.length ? own : label ? rows.filter((r) => inPhase(before)(r.card)) : []).reduce<typeof rows[number] | undefined>((x, r) => (!x || r.last > x.last ? r : x), undefined);
-    edit!.onOp({ kind: 'addCard', columnId: b.columns[0].id, title: a.title, id });
-    edit!.onOp({
-      kind: 'card', cardId: id, ...(label && { labelIds: [label.id] }), ...(a.hours !== undefined && { hours: a.hours }), ...(a.days !== undefined && { days: a.days }),
-      ...(wait && last && { dependsOn: [last.card.id] }),
-    });
+  /** Add an activity in the phase of label `labelId` (none: no phase): plan.ts activityOps, which throws what is refused. */
+  const add = (labelId: string | undefined, a: { title: string; hours?: number; days?: number }, wait = true) => {
+    for (const op of activityOps(edit!.board, labelId, a, today(), wait)) edit!.onOp(op);
   };
   const activity = (a: PlanActivity, i: number) => {
     const c = card(a.id);
-    const rest = c ? c.description.trim().split(/\n\s*\n/).slice(1).join('\n\n') : ''; // the paragraphs after the first, never shown: kept as they are
     return (
       <li key={a.id ?? i} className="pd-act" data-card={edit ? a.id : undefined}>
         {c ? (
@@ -100,8 +86,8 @@ export function PlanView({ p, ref, edit }: { p: Plan; ref?: Ref<HTMLElement>; ed
               <Edit area className="pd-title" value={c.title} label="Activity title" onSave={(t) => { if (t.trim()) set(c.id, { title: t.replace(/\s*\n\s*/g, ' ') }); }} />
               <button type="button" className="ghost small pd-open" onClick={() => edit!.onOpenCard(c.id)}>Open card</button>
             </div>
-            <Edit area newlines className="pd-text" value={c.description.trim().split(/\n\s*\n/)[0] ?? ''} shown={a.text} label="What it is" placeholder="What it is, in a sentence the client understands"
-              onSave={(t) => set(c.id, { description: [t.trim(), rest].filter(Boolean).join('\n\n') })} />
+            <Edit area newlines className="pd-text" value={firstPara(c.description)} shown={a.text} label="What it is" placeholder="What it is, in a sentence the client understands"
+              onSave={(t) => set(c.id, { description: withFirst(c.description, t) })} />
             <div className="pd-nums">
               <label>Hours<Edit type="number" min={0} value={c.hours === undefined ? '' : String(c.hours)} label="Hours" placeholder="None" onSave={(v) => set(c.id, { hours: num(v) })} /></label>
               <label>Days<Edit type="number" min={0} value={c.days === undefined ? '' : String(c.days)} label="Working days" placeholder="None" onSave={(v) => set(c.id, { days: num(v) })} /></label>
@@ -123,9 +109,8 @@ export function PlanView({ p, ref, edit }: { p: Plan; ref?: Ref<HTMLElement>; ed
       </li>
     );
   };
-  const phaseNames = new Set(p.phases.map((f) => f.name));
   // A phase label with no activity yet still gets its heading in the editor, so "Add activity" can fill it.
-  const emptyPhases = edit ? edit.board.labels.filter((l) => l.group === 'phase' && !phaseNames.has(l.name)) : [];
+  const emptyPhases = edit ? edit.board.labels.filter((l) => l.group === 'phase' && !p.phases.some((f) => f.labelId === l.id)) : [];
   return (
     <article className={`pp pd${edit ? ' editing' : ''}`} lang={p.lang} ref={ref}>
       <header className="pp-head">
@@ -148,16 +133,16 @@ export function PlanView({ p, ref, edit }: { p: Plan; ref?: Ref<HTMLElement>; ed
             <h3><span className="pp-n">{String(i + 1).padStart(2, '0')}</span>{f.color && <i aria-hidden="true" />}{f.name}
               {f.start && f.last && <small>{T.when(day(f.start), day(f.last))}</small>}</h3>
             <ol className="pd-acts">{f.activities.map(activity)}</ol>
-            {edit && <AddActivity lang={p.lang} phase={f.name === T.other ? undefined : f.name} billed onAdd={(a) => add(f.name === T.other ? undefined : f.name, a)} />}
+            {edit && <AddActivity lang={p.lang} phase={f.labelId && f.name} billed onAdd={(a) => add(f.labelId, a)} />}
           </section>
         ))}
         {emptyPhases.map((l) => (
           <section key={l.id} className="pd-phase" style={{ '--a': l.color } as CSSProperties}>
             <h3><span className="pp-n">··</span><i aria-hidden="true" />{l.name}<small>No activity yet</small></h3>
-            <AddActivity lang={p.lang} phase={l.name} billed onAdd={(a) => add(l.name, a)} />
+            <AddActivity lang={p.lang} phase={l.name} billed onAdd={(a) => add(l.id, a)} />
           </section>
         ))}
-        {edit && !p.phases.some((f) => f.name === T.other) && (
+        {edit && !p.phases.some((f) => !f.labelId) && (
           <section className="pd-phase"><h3><span className="pp-n">··</span>{T.other}</h3><AddActivity lang={p.lang} billed onAdd={(a) => add(undefined, a)} /></section>
         )}
       </section>
@@ -191,7 +176,7 @@ export function DocumentView({ board, client, view, onOp, onOpenCard, onShare }:
   return (
     <section className="doc-view" aria-label={`${board.name}, plan document`}>
       <div className="doc-bar">
-        <label className="doc-field">Start<input type="date" value={startOf(board, today())} onChange={(e) => onOp({ kind: 'start', start: e.target.value || null })} /></label>
+        <StartDate label="Start" className="doc-field" start={startOf(board, today())} isSet={!!board.start} onOp={onOp} />
         {!board.start && <span className="doc-hint">Next Monday, until you set it</span>}
         <div className="seg doc-lang" role="group" aria-label="Language of the plan">
           {(['en', 'it'] as const).map((l) => (

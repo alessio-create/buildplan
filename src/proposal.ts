@@ -2,7 +2,7 @@
 // (proposal), so the money, the dates and what is left out are tested (proposal.test.ts) and the page (Proposal.tsx)
 // only draws it. The schedule and the payments are the ones of progetto-su-misura's gantt.mjs, ported: same input, same
 // numbers. Client copy, in Italian.
-import { cardsIn, type Board, type Card, type Workspace } from './model.ts';
+import { cardsIn, isDay, type Board, type Card, type Workspace } from './model.ts';
 import { euro } from './dashboard.ts';
 
 export { euro };
@@ -140,9 +140,14 @@ export function nextMonday(today: string): string {
 
 /** Client copy never carries an em dash (Alessio's rule): one in a title becomes a comma. */
 export const noDash = (s: string) => s.replace(/\s*\u2014\s*/g, ', ');
+/**
+ * A description's first paragraph, the one the client reads. Blank lines at the start are an empty first paragraph: what
+ * follows them stays private, never moved up.
+ */
+export const firstPara = (md: string) => md.split(/\n\s*\n/)[0].trim();
 /** A card's description as one short line: its first paragraph, markdown marks out, cut at a word near `max`. */
 export function short(md: string, max = 200): string {
-  const first = md.trim().split(/\n\s*\n/)[0] ?? '';
+  const first = firstPara(md);
   const t = noDash(first.replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/^\s*(?:[-*+>]|#+|\d+\.)\s+/gm, '').replace(/[*_`~]/g, '').replace(/\s+/g, ' ').trim());
   if (t.length <= max) return t;
   const cut = t.slice(0, max);
@@ -262,7 +267,7 @@ export const O = (v: unknown): Record<string, unknown> => (v && typeof v === 'ob
 export const S = (v: unknown, max = 2000) => (typeof v === 'string' ? v.slice(0, max) : '');
 export const N = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
 export const A = (v: unknown) => (Array.isArray(v) ? v.slice(0, 500) : []);
-export const D = (v: unknown) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : '');
+export const D = (v: unknown) => (isDay(v) ? v : '');
 /** A colour goes into a style: only #rgb to #rrggbbaa. */
 const C = (v: unknown) => (typeof v === 'string' && /^#[0-9a-f]{3,8}$/i.test(v) ? v : '#8f8f8f');
 const IMG = /^data:image\/(?:png|jpeg|gif|webp);base64,[a-z0-9+/=]+$/i;

@@ -4,7 +4,7 @@
 // The same dialog shares the plan (src/plan.ts, Plan.tsx PlanView) from the Document view: the same PDF, page and link.
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type Ref } from 'react';
 import { Download, ExternalLink, FileText, Link2, X } from 'lucide-react';
-import { asModal } from './Bar.tsx';
+import { StartDate, asModal } from './Bar.tsx';
 import { api, fileUrl } from './boards.ts';
 import { isImage, type Attachment, type Board, type Op, type Workspace } from './model.ts';
 import {
@@ -211,7 +211,6 @@ export function ShareDialog({ ws, board, plan: planLang, onLang, onOp, onClose }
   useEffect(() => { api.get(ws).then(setW, (e) => setSaid((e as Error).message)); }, [ws]);
   const today = useMemo(localDay, []);
   const start = startOf(board, today);
-  const setStart = (iso: string) => onOp({ kind: 'start', start: iso });
   const [withBoard, setWithBoard] = useState(true);
   const [withCovers, setWithCovers] = useState(true);
   const withCover = board.cards.flatMap((c) => { const a = c.attachments?.find((x) => x.id === c.cover); return a && isImage(a) ? [{ c, a }] : []; });
@@ -262,7 +261,7 @@ export function ShareDialog({ ws, board, plan: planLang, onLang, onOp, onClose }
           <p className="share-hint">{planLang
             ? 'What the client reads: the phases in time order, each activity with what it is, its steps, how long and when; their own activities apart; the open questions. Never prices, hours, comments, activity or files.'
             : 'What the client reads, in Italian: the phases with hours and price, the timeline, the payments and the board. Never comments, activity, checklists or files.'}</p>
-          <label className="share-field">Start date<input type="date" value={start} onChange={(e) => { if (e.target.value) setStart(e.target.value); }} /></label>
+          <StartDate label="Start date" className="share-field" start={start} isSet={!!board.start} onOp={onOp} />
           {planLang && onLang && (
             <div className="seg share-lang" role="group" aria-label="Language of the plan">
               {(['en', 'it'] as const).map((l) => <button key={l} type="button" className={planLang === l ? 'on' : ''} aria-pressed={planLang === l} onClick={() => onLang(l)}>{l === 'en' ? 'English' : 'Italiano'}</button>)}

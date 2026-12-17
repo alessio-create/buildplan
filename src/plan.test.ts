@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { applyLogged, applyOp, newBoard, newWorkspace, type Board } from './model.ts';
 import { boardSchedule, proposal, startOf, workingDays } from './proposal.ts';
-import { checkPlan, decodePlan, encodePlan, phasesOf, plan } from './plan.ts';
+import { activityOps, checkPlan, decodePlan, encodePlan, phasesOf, plan, withFirst } from './plan.ts';
 
 /**
  * A board for a small site, starting Monday 11 January 2027: two phase labels (Analisi, Sviluppo), a research card, a
@@ -113,4 +113,66 @@ test('the plan through its link: no card ids; a forged link is cleaned', async (
   assert.deepEqual(forged.phases, [{ name: 'X', activities: [{ title: '', text: '', steps: [] }] }]);
   assert.equal(forged.lang, 'en');
   assert.throws(() => checkPlan({ v: 2 }), /Not a Buildplan plan/);
+});
+
+// ---------- PR #13 review ----------
+
+test('an empty first paragraph keeps the notes after it private: they never move up into the plan or the proposal', () => {
+  const b = site();
+  applyOp(b, { kind: 'card', cardId: 'home1111', description: '\n\nINTERNAL: pad 20%' });
+  const p = plan({ name: 'Studio Rossi' }, b, { today: '2026-12-17', lang: 'en' });
+  assert.equal(p.phases[1].activities[0].text, '');
+  const pr = proposal(newWorkspace('Studio Rossi'), b, { start: '2027-01-11', withBoard: true, today: '2026-12-17' });
+  for (const shared of [p, pr]) assert.ok(!JSON.stringify(shared).includes('INTERNAL'), 'the note stays out');
+});
+
+test('each phase carries its label id in the app, so a phase is found by id and not by its shown name; never in the link', async () => {
+  const b = site();
+  applyOp(b, { kind: 'label', labelId: 'phasean1', name: 'Fase 1 \u2014 Analisi' });
+  applyOp(b, { kind: 'label', labelId: 'phasesv1', name: 'Other activities' });
+  const p = plan({ name: 'Studio Rossi' }, b, { today: '2026-12-17', lang: 'en' });
+  assert.deepEqual(p.phases.map((f) => [f.name, f.labelId]), [['Fase 1, Analisi', 'phasean1'], ['Other activities', 'phasesv1']]);
+  const back = await decodePlan(await encodePlan(p));
+  assert.ok(!/phasean1|phasesv1|labelId/.test(JSON.stringify(back)), 'no label ids in the link');
+});
+
+test('a forged link: dates must be days that exist, a phase\'s start before its last day, the delivery after the start', () => {
+  const f = checkPlan({
+    v: 1, start: '2027-01-11', date: '2026-99-99', end: '2027-01-04',
+    phases: [{ name: 'X', start: '2027-02-01', last: '2027-01-01', activities: [{ title: 'a', start: '2027-02-30', last: '2027-03-01' }] },
+      { name: 'Y', start: '2027-01-11', last: '2027-01-12', activities: [] }],
+  });
+  assert.equal(f.date, '');
+  assert.equal(f.end, undefined);
+  assert.deepEqual(f.phases, [{ name: 'X', activities: [{ title: 'a', text: '', steps: [] }] }, { name: 'Y', start: '2027-01-11', last: '2027-01-12', activities: [] }]);
+  assert.equal(checkPlan({ v: 1, start: '2027-01-11', end: '2027-02-28' }).end, '2027-02-28');
+  assert.throws(() => checkPlan({ v: 1, start: '2026-99-99' }), /Not a Buildplan plan/);
+});
+
+test('the text edited in the Document: one paragraph, the notes after it kept after it, never moved up', () => {
+  const d = 'Build the site\n\nINTERNAL: pad 20%';
+  assert.equal(withFirst(d, ''), '\n\nINTERNAL: pad 20%', 'cleared: an empty first paragraph, the note still after it');
+  assert.equal(withFirst(d, 'A\n\nB'), 'A\nB\n\nINTERNAL: pad 20%', 'a blank line typed is closed up: B is not hidden');
+  assert.equal(withFirst(d, ' New text '), 'New text\n\nINTERNAL: pad 20%');
+  assert.equal(withFirst('Only one', 'Other'), 'Other');
+  const b = site();
+  applyOp(b, { kind: 'card', cardId: 'home1111', description: withFirst('Build the site\n\nINTERNAL: pad 20%', '') });
+  assert.ok(!JSON.stringify(plan({ name: 'S' }, b, { today: '2026-12-17', lang: 'en' })).includes('INTERNAL'));
+});
+
+test('Add activity: the phase by its label id, every op tried first, a board with no column said', () => {
+  const b = site();
+  applyOp(b, { kind: 'label', labelId: 'phasesv1', name: 'Fase 2 \u2014 Sviluppo' });
+  const ops = activityOps(b, 'phasesv1', { title: 'Footer', hours: 2, days: 1 }, '2026-12-17');
+  assert.deepEqual(ops.map((o) => o.kind), ['addCard', 'card']);
+  assert.deepEqual(ops[1].kind === 'card' && [ops[1].labelIds, ops[1].dependsOn], [['phasesv1'], ['home1111']], 'in its phase, after the last card of it');
+  const none = activityOps(b, undefined, { title: 'Hosting', hours: 1 }, '2026-12-17');
+  assert.ok(none[1].kind === 'card' && !none[1].labelIds, 'no label id: no phase');
+  const n = b.cards.length;
+  assert.throws(() => activityOps(b, 'phasesv1', { title: 'Bad', hours: -1 }, '2026-12-17'), /Hours are a number from 0/);
+  assert.throws(() => activityOps(b, undefined, { title: 'Bad', days: 200000 }, '2026-12-17'), /Days are a number from 0/);
+  assert.equal(b.cards.length, n, 'the board itself is not touched');
+  const empty = newBoard('Vuota');
+  empty.columns = [];
+  assert.throws(() => activityOps(empty, undefined, { title: 'X' }, '2026-12-17'), /no column/);
 });

@@ -5,7 +5,7 @@
 // days are counted and listed above, never drawn. On a phone, a list with the dates in words.
 import { useRef, useState, type CSSProperties, type PointerEvent } from 'react';
 import { CalendarX2 } from 'lucide-react';
-import { Popover } from './Bar.tsx';
+import { Popover, StartDate } from './Bar.tsx';
 import { cardsIn, today, type Board, type Op } from './model.ts';
 import { phasesOf } from './plan.ts';
 import { boardSchedule, holidaysOf, startOf, workingDays } from './proposal.ts';
@@ -68,7 +68,7 @@ export default function GanttView({ board, title, onOp, onOpenCard }: { board: B
     <section className="gantt" aria-label={`${title}, Gantt`}>
       <div className="gt-head">
         <h1 className="gt-title">{title}</h1>
-        <label className="gt-start">Start<input type="date" value={start} onChange={(e) => onOp({ kind: 'start', start: e.target.value || null })} /></label>
+        <StartDate label="Start" className="gt-start" start={start} isSet={!!board.start} onOp={onOp} />
         <span className="gt-meta">{board.start ? '' : 'next Monday · '}{end ? `delivery ${words(end)}` : 'no card has days yet'}</span>
         <span className="spacer" />
         <span className="gt-hint">Drag a bar's right end to change its days</span>

@@ -307,13 +307,15 @@ const words = (v: unknown, max: number, what: string) => {
   return t;
 };
 const title = (v: unknown) => words(v, TITLE_MAX, 'A card title');
+/** A day that exists, YYYY-MM-DD: 2026-02-30 and 2026-99-99 are not. */
+export const isDay = (v: unknown): v is string => {
+  const t = typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? Date.parse(`${v}T00:00:00Z`) : NaN;
+  return !Number.isNaN(t) && new Date(t).toISOString().slice(0, 10) === v;
+};
 /** A day that exists, YYYY-MM-DD. null clears it, undefined leaves it. */
 const dayOk = (v: unknown) => {
   if (v === undefined || v === null) return v;
-  const t = typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? Date.parse(`${v}T00:00:00Z`) : NaN;
-  if (Number.isNaN(t) || new Date(t).toISOString().slice(0, 10) !== v) {
-    throw new Error('A date is YYYY-MM-DD, a day that exists.');
-  }
+  if (!isDay(v)) throw new Error('A date is YYYY-MM-DD, a day that exists.');
   return v;
 };
 /** Hours or days: a number from 0. null clears it. */
