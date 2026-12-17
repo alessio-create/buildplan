@@ -20,7 +20,7 @@ export const dueText = (d: string) => `Due ${new Date(`${d}T00:00:00`).toLocaleD
 
 type Menu = { kind: 'card' | 'column'; id: string; from: HTMLElement };
 type Drop = { columnId: string; index: number };
-const GROUPS: [Label['group'], string][] = [['priority', 'Priority'], ['type', 'Type'], ['other', 'Other']];
+const GROUPS: [Label['group'], string][] = [['priority', 'Priority'], ['type', 'Type'], ['phase', 'Phase'], ['other', 'Other']];
 
 /** The find bar of each Kanban view, kept in this tab: a reload keeps it, a new tab or tomorrow opens on every card. */
 const searchKey = (view: string) => `buildplan:find:${view}`;
@@ -99,7 +99,10 @@ export default function Kanban({ ws, board, view, title, open, onOp, onAskDelete
   const pop = useRef<HTMLDivElement>(null);
   const day = today();
   // ---------- The find bar: what is on screen ----------
-  const [find, setFindRaw] = useState(() => readSearch(view));
+  const [kept, setFindRaw] = useState(() => readSearch(view));
+  // A label deleted since is no longer looked for: an id left behind would hide every card.
+  const live = kept.labelIds?.filter((id) => board.labels.some((l) => l.id === id));
+  const find = live && live.length !== kept.labelIds!.length ? { ...kept, labelIds: live } : kept;
   const setFind = (s: Search) => {
     setFindRaw(s);
     try { if (searching(s)) sessionStorage.setItem(searchKey(view), JSON.stringify(s)); else sessionStorage.removeItem(searchKey(view)); } catch { /* storage blocked */ }
@@ -324,7 +327,7 @@ export default function Kanban({ ws, board, view, title, open, onOp, onAskDelete
               if (!ls.length) return null;
               return (
                 <div key={group} role="group" aria-label={name}>
-                  <div className="kb-menu-label">{name}{group === 'priority' && <span> · pick one</span>}</div>
+                  <div className="kb-menu-label">{name}{(group === 'priority' || group === 'phase') && <span> · pick one</span>}</div>
                   {ls.map((l) => {
                     const on = menuCard.labelIds.includes(l.id);
                     return (

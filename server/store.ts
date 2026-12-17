@@ -7,7 +7,7 @@ import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, 
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import {
-  FILE_MAX, ID, IMAGE_TYPES, NotFound, applyLogged, byOk, checkWorkspace, cleanName, fileName, infoOf, mimeOk, newBoard, newId, newWorkspace,
+  FILE_MAX, ID, IMAGE_TYPES, NotFound, applyLogged, boardCopy, byOk, checkWorkspace, cleanName, fileName, infoOf, mimeOk, newBoard, newId, newWorkspace,
   type Attachment, type Board, type Op, type Workspace, type WorkspaceInfo,
 } from '../src/model.ts';
 
@@ -214,6 +214,20 @@ export function deleteWorkspace(id: string) {
 export function createBoard(workspaceId: string, raw: unknown): Board {
   const n = name(raw);
   return change(workspaceId, (w) => { const b = newBoard(n); w.boards.push(b); return b; });
+}
+/**
+ * A new board made from board `fromId` of the same workspace (src/model.ts boardCopy), right after it: its columns, labels
+ * and views, and with `cards` (true) its cards. Read and saved under the lock, like every change.
+ */
+export function duplicateBoard(workspaceId: string, fromId: string, raw: unknown, cards: unknown, by?: unknown): Board {
+  const n = name(raw);
+  const who = byOk(by);
+  return change(workspaceId, (w) => {
+    const from = boardIn(w, fromId);
+    const b = boardCopy(from, n, cards === true, who);
+    w.boards.splice(w.boards.indexOf(from) + 1, 0, b);
+    return b;
+  });
 }
 export const renameBoard = (workspaceId: string, boardId: string, raw: unknown) => {
   const n = name(raw);

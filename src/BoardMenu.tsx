@@ -1,10 +1,12 @@
 // The board menu, under the board's name in the top bar: every workspace with its
 // boards; open one, rename either where it stands, add a board or a workspace, delete (asked in a dialog, ConfirmDelete).
+// A board's menu also makes a new board from it (Duplicate board) and, for the open board, edits its labels (Labels.tsx).
 import { useEffect, useRef, useState } from 'react';
-import { Ellipsis, Euro, Pencil, Plus, Trash2, TriangleAlert } from 'lucide-react';
+import { Copy, Ellipsis, Euro, Pencil, Plus, Tag, Trash2, TriangleAlert } from 'lucide-react';
 import { asModal } from './Bar.tsx';
 import type { Open } from './boards.ts';
-import type { WorkspaceInfo } from './model.ts';
+import Labels from './Labels.tsx';
+import { NAME_MAX, type Board, type Op, type WorkspaceInfo } from './model.ts';
 import './maps.css';
 
 /**
@@ -51,7 +53,8 @@ export function NameField({ value, onSave, onDone, label, className = '', placeh
 export type Doomed = { kind: 'workspace'; ws: string; name: string; boards: number } | { kind: 'board'; ws: string; board: string; name: string }
   | { kind: 'card'; card: string; name: string } | { kind: 'column'; column: string; name: string; cards: number }
   | { kind: 'checklist'; card: string; checklist: string; name: string; items: number } | { kind: 'comment'; card: string; comment: string; name: string }
-  | { kind: 'view'; view: string; name: string } | { kind: 'attachment'; card: string; attachment: string; name: string };
+  | { kind: 'view'; view: string; name: string } | { kind: 'attachment'; card: string; attachment: string; name: string }
+  | { kind: 'label'; label: string; name: string; cards: number };
 
 /** Delete, asked in a dialog of the browser's own: Tab stays inside, Escape or Cancel keeps it. */
 export function ConfirmDelete({ what, onDelete, onClose }: { what: Doomed; onDelete: () => void; onClose: () => void }) {
@@ -112,9 +115,33 @@ function PriceFields({ w, onSave, onDone }: { w: WorkspaceInfo; onSave: (rate: n
   );
 }
 
+/**
+ * A new board from `name`: its own name (`<name> copy` to start) and whether its cards come too. Duplicate or Enter makes
+ * it, Escape leaves it. The server copies the board as it is on the disk (server/store.ts duplicateBoard).
+ */
+function CopyFields({ name, onSave, onDone }: { name: string; onSave: (name: string, cards: boolean) => void; onDone: () => void }) {
+  const [n, setN] = useState(`${name} copy`.slice(0, NAME_MAX));
+  const [cards, setCards] = useState(true);
+  return (
+    <form className="ws-price bd-copy" aria-label={`New board from ${name}`}
+      onSubmit={(e) => { e.preventDefault(); if (n.trim()) onSave(n.trim(), cards); }}
+      onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); onDone(); } }}>
+      <label>Name of the new board<input value={n} maxLength={NAME_MAX} autoFocus onFocus={(e) => e.currentTarget.select()} onChange={(e) => setN(e.target.value)} /></label>
+      <label className="bd-check"><input type="checkbox" checked={cards} onChange={(e) => setCards(e.target.checked)} /> Copy the cards too</label>
+      <p>{cards
+        ? 'Columns, labels, views and cards, with their hours, dates, people and checklists (unticked). Comments, files and activity stay here.'
+        : 'Columns, labels and views, with no cards.'}</p>
+      <div className="ws-price-row">
+        <button type="button" className="ghost small" onClick={onDone}>Cancel</button>
+        <button type="submit" className="primary small" disabled={!n.trim()}>Duplicate</button>
+      </div>
+    </form>
+  );
+}
+
 type Act =
   | { kind: 'ws'; id: string; mode: 'more' | 'rename' | 'price' }
-  | { kind: 'board'; id: string; mode: 'more' | 'rename' }
+  | { kind: 'board'; id: string; mode: 'more' | 'rename' | 'copy' | 'labels' }
   | { kind: 'new-board'; ws: string }
   | { kind: 'new-ws' }
   | null;
@@ -123,12 +150,18 @@ export default function BoardMenu(p: {
   close: () => void; list: WorkspaceInfo[] | null; error: string; open: Open | null; onShown: () => void;
   onOpen: (o: Open) => void; onRenameWorkspace: (ws: string, name: string) => void; onPriceWorkspace: (ws: string, rate: number, payments: number[]) => void; onRenameBoard: (ws: string, board: string, name: string) => void;
   onNewWorkspace: (name: string) => void; onNewBoard: (ws: string, name: string) => void; onAskDelete: (what: Doomed) => void;
+  /** A new board in `ws` from board `from`, then opened (App). */
+  onDuplicateBoard: (ws: string, from: string, name: string, cards: boolean) => void;
+  /** The open board as on screen, and its changes: for its labels. */
+  board: Board | null; onOp: (op: Op) => void;
 }) {
   const [act, setAct] = useState<Act>(null);
   const { onShown } = p;
   useEffect(() => { onShown(); }, []); // eslint-disable-line react-hooks/exhaustive-deps -- once, when the menu opens: the files may have changed (Claude, another tab)
   const list = p.list ?? [];
   const more = (kind: 'ws' | 'board', id: string) => act && 'id' in act && act.kind === kind && act.id === id ? act.mode : null;
+  // A form opened in a row of the scrolling list comes into view whole (it may open near the menu's foot).
+  useEffect(() => { document.querySelector('.map-menu .bd-copy, .map-menu .map-labels')?.scrollIntoView({ block: 'nearest' }); }, [act]);
   const toggleMore = (kind: 'ws' | 'board', id: string) => setAct(more(kind, id) === 'more' ? null : { kind, id, mode: 'more' });
   const ask = (what: Doomed) => { p.close(); p.onAskDelete(what); };
 
@@ -179,8 +212,14 @@ export default function BoardMenu(p: {
                       {bMode === 'more' && (
                         <div className="map-more">
                           <button className="pop-item compact" onClick={() => setAct({ kind: 'board', id: b.id, mode: 'rename' })}><Pencil size={14} /> Rename</button>
+                          {on && p.board?.id === b.id && <button className="pop-item compact" onClick={() => setAct({ kind: 'board', id: b.id, mode: 'labels' })}><Tag size={14} /> Labels<small>{p.board.labels.length}</small></button>}
+                          <button className="pop-item compact" onClick={() => setAct({ kind: 'board', id: b.id, mode: 'copy' })}><Copy size={14} /> Duplicate board</button>
                           <button className="pop-item compact danger" onClick={() => ask({ kind: 'board', ws: w.id, board: b.id, name: b.name })}><Trash2 size={14} /> Delete board</button>
                         </div>
+                      )}
+                      {bMode === 'copy' && <CopyFields name={b.name} onDone={() => setAct(null)} onSave={(name, cards) => { p.close(); p.onDuplicateBoard(w.id, b.id, name, cards); }} />}
+                      {bMode === 'labels' && p.board?.id === b.id && (
+                        <div className="map-labels" role="group" aria-label={`Labels of ${b.name}`}><Labels board={p.board} onOp={p.onOp} onAskDelete={p.onAskDelete} /></div>
                       )}
                     </div>
                   );

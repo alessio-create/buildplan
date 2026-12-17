@@ -8,10 +8,13 @@ Buildplan is free and open source, a sibling of [Funnelplan](https://github.com/
 
 ## What it does
 
-- **Workspaces and boards.** One workspace per client (or your own), each with its hourly rate and its payment split; boards inside it, one per deliverable. Make, rename, switch and delete them from the menu at the top left.
+- **Workspaces and boards.** One workspace per client (or your own), each with its hourly rate and its payment split; boards inside it, one per deliverable. Make, rename, switch, duplicate and delete them from the menu at the top left.
 - **Kanban.** The ticket columns (Ricevuto, In coda, In corso, Serve feedback, Staging, Da rilasciare, In produzione, In attesa), each with its count; cards with priority and type labels, due date, cover image and counts of comments, files and checklist items. Drag a card to move it, or use the keys. Add, rename, move and delete columns. A find bar over the columns shows only the cards you look for.
 - **Cards.** A card opens in a window over the board: title, labels, description, attachments with a cover, checklists, comments and the card's activity, and on the side its column, due date, who, hours, days and the cards it waits for.
-- **Dashboard.** A second kind of view of the same cards: tiles you choose and keep per view (cards per column as a donut, hours per person as bars with the hours nobody has under Unassigned, total hours, total euro, checklist progress), with label, people and column filters.
+- **Labels you manage.** Priority, type, phase and other labels: make, rename, recolour, move and delete them from a card's label picker or the board menu.
+- **Gantt.** A view of the cards with days over the working days, by phase, from the board's start date; drag a bar's end to change its days.
+- **The plan document.** A view that writes the board as a plan the client reads, in English or Italian, edited where it stands and shared like the proposal.
+- **Dashboard.** Another kind of view of the same cards: tiles you choose and keep per view (cards per column as a donut, hours per person as bars with the hours nobody has under Unassigned, total hours, total euro, checklist progress), with label, people and column filters.
 - **Share as a proposal.** The board on screen as a proposal for the client, in Italian: the phases with hours and price, the timeline, the payments, the board. As a PDF, a page to attach to an email, or a link.
 - **Claude.** A chat in the right panel that works on the board on screen through your own Claude Code, and an MCP server so any Claude Code session can read and change your boards. Every change Claude makes shows in the card's activity as Claude's.
 
@@ -54,7 +57,7 @@ Port 4327 sits next to Funnelplan's 4317, so both can run at once.
 
 A click on a card (or Enter) opens it in a window over the board, like a card page in Trello or Kan. The open card is in the address (`#card=<id>`), so a reload opens it again. Escape, a click beside it or the close button closes it.
 
-- **Labels**: the "+" next to the title picks a priority and any types.
+- **Labels**: the "+" next to the title picks a priority, a phase and any types. Each label has a pencil: its name, its group (Priority and Phase: one per card; Type; Other), one of 12 colours, and Delete, which takes it off every card with Undo for 8 seconds. **New label** is at the foot. The same list is in the board menu: the open board's "…" > **Labels**, with how many cards have each. Every change to a label is said in the activity of the cards that have it.
 - **Description**: plain text; `**bold**`, lists and short labels read formatted.
 - **Checklists**, several per card, each with its progress. Enter adds the next item. Drag an item by its grip inside its checklist or into another (or Alt + up and down); drag a checklist by its grip, or Move up and Move down in its menu. **Hide checked items** folds the ticked ones. An item has a due date and a person (the calendar button); past its date it shows **Late**. An item's menu moves it to another checklist, makes it a card right under this one, or deletes it. **Copy from…** copies a checklist of another card, unticked.
 - **Attachments**: **Attach** picks files, or drop files on the open card, or paste an image (a screenshot); up to 10 MB each. Each shows its thumbnail when it is an image, its size, when and by whom; Download, Rename, Remove, and **Make cover** puts a PNG, JPEG, GIF or WebP on top of the card on the board. An SVG, a web page or any other file only downloads: it never opens inside Buildplan.
@@ -63,18 +66,39 @@ A click on a card (or Enter) opens it in a window over the board, like a card pa
 
 On a phone the card's fields come right under its title, before the description, files, checklists and activity.
 
+## A new board from another
+
+The board's "…" in the board menu > **Duplicate board**: a name (`<board> copy` to start) and **Copy the cards too**. The new board comes right after it in the same workspace and opens. It has the columns, the labels, the views and the start date; with the cards, each card under a new id, in its column and place, with its description, labels, hours, days, due date, person, the cards it waits for, and its checklists unticked (a board made from another is new work, as **Copy from…** copies a checklist). Comments, files, covers and activity stay on the old board; each copied card's activity says where it came from.
+
+## The Gantt
+
+**+ View** > **Gantt**. A bar per card with days, over the calendar (weekends shaded, a Today mark), from the board's **Start** in its head (next Monday until you set it; the Document and Share read the same date). The cards are grouped by their **phase** label, the phases in the order the work happens; the client's cards (no hours) are dashed. The dates are the proposal's: working days, Italy's national holidays and the board's own skipped, each card after the cards it waits for. **Drag a bar's right end** to change its days (the working days to the day you let go); a click on a bar or a title opens the card. The cards with no days are counted at the right ("3 without days") and listed there, never drawn. On a phone the Gantt is a list with each card's dates in words.
+
+## The plan document
+
+**+ View** > **Document**: the board written as a plan for the client, in plain words, changing as the board changes (Claude's edits too, within about two seconds):
+
+1. the board's name, its start and its delivery;
+2. the phases in the order the work happens, each activity with what it is (the first paragraph of its description: keep internal notes after it), its steps (its checklist items, without ticks), how long and when, and who if set;
+3. what the client does, apart: the cards without hours, as in the proposal;
+4. the open questions: a card labelled Ricerca (or Research), or with no days.
+
+Never prices, hours, comments, activity or files. **English** or **Italiano** at the top (kept in the view); every sentence of it lives in `PLAN_TEXT`, `src/plan.ts`.
+
+You plan in it too: an activity's title, its first paragraph, its hours and its days are edited where they stand and written to the card, and **Add activity** under a phase makes a card in that phase that waits for the last activity of it. **Share with the client** (or **Share** at the top right) opens the Share dialog with the plan instead of the proposal: the same PDF, the same one-page `.html` with its fonts inside, the same link (`#plan=`).
+
 ## The Dashboard
 
 **+ View** in the top bar adds a Dashboard view of the board (rename or delete a view from the "…" next to the tabs; a board always keeps one Kanban). Each tile is a donut, bars, a total or a progress bar, of cards, hours or euro, by column, priority, type, person or due week; pick them in the tile's menu, rename a tile with a double click, add one with **Add tile**. The filters above the tiles (labels, people, columns) scope every tile. Euro are hours times the workspace's rate.
 
 ## Share a board as a proposal
 
-**Share**, at the top right, turns the board on screen into a proposal for the client, in Italian, read-only:
+**Share**, at the top right, turns the board on screen into a proposal for the client, in Italian, read-only (from a Document view, the plan instead):
 
 - the project (the workspace and board names, the date);
 - the phases: the cards with hours, in the order the work happens (the timeline's; cards without days after, in board order), with hours and euro at the workspace's rate;
 - the cards without hours apart, as «A cura vostra», with no price (the dialog counts them, so a forgotten estimate does not slip through);
-- a timeline from the start date you pick (next Monday by default): working days, each card's days after the cards it waits for, also through a card without days; weekends and Italy's national holidays skipped;
+- a timeline from the board's start date (next Monday until set; set here, in the Gantt or in the Document): working days, each card's days after the cards it waits for, also through a card without days; weekends and Italy's national holidays skipped;
 - the price (hours × rate) and the payments (the workspace's split, e.g. 30 / 40 / 30, the last one taking the rounding cents), and the warranty;
 - if you keep it in, the board's columns with their cards' titles, labels and covers.
 
@@ -103,7 +127,7 @@ claude mcp add buildplan -- node <path to this repo>/server/mcp.ts
 The repo's `.mcp.json` does it when Claude Code is opened in the clone. Then any session can read your boards and work on them:
 
 - to read: `list_workspaces`, `find_board`, `get_board`, `find_card`, `get_card`;
-- to change: `create_card`, `update_card` (move, rename, description, labels, due, hours, days, who), `add_comment`, `add_checklist`, `add_checklist_item`, `set_item_done`, `move_checklist_item`, `item_to_card`;
+- to change: `create_card`, `update_card` (move, rename, description, labels, due, hours, days, who), `add_comment`, `add_checklist`, `add_checklist_item`, `set_item_done`, `move_checklist_item`, `item_to_card`, `create_label` (a priority, type, phase or other label, its colour by name);
 - to turn a plan into a board in one call: `create_board` and `create_cards`;
 - files: `attach_file` puts a file from this computer on a card (proof of the work: a screenshot, a report), `remove_attachment` takes off one an agent attached.
 
@@ -124,10 +148,11 @@ The local server answers only this computer, even when started with `--host`: re
 
 - One person per computer: no accounts, no live editing by several people. Clients get read-only proposals, not logins.
 - Boards are not synced between computers: copy the `~/.buildplan` folder to move them.
-- The Kanban and Dashboard views only; List and Gantt are in the data model but not built.
+- The Kanban, Dashboard, Gantt and Document views; List is in the data model but not built. The Gantt draws no lines between the cards that wait for each other.
+- A Document view or a phase label is read only by this version and later: a Buildplan from before it (or an MCP server started from an older copy) refuses that workspace's file until it is updated.
 - The proposal link opens for others only once the public copy on GitHub Pages is on; until then send the page or the PDF.
 - The proposal is in Italian and its payment steps and warranty text are fixed; the app's interface is in English.
-- A deleted card or checklist comes back with Undo for 8 seconds only; deleting a board, a workspace, a column, a comment or a file cannot be undone (the dialog says so).
+- A deleted card, checklist or label comes back with Undo for 8 seconds only; deleting a board, a workspace, a column, a comment or a file cannot be undone (the dialog says so).
 - The chat needs Claude Code on this computer; a static copy of the app (no local server) shows the boards' menu but keeps no boards.
 
 ## Scripts

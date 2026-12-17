@@ -1,0 +1,178 @@
+// The schedule the Gantt view, the plan document and the proposal share (src/proposal.ts boardSchedule, workingDays),
+// the phases the work is grouped in (src/plan.ts phasesOf), and the plan a client reads (plan): what goes in, what
+// never does (prices, hours, comments, activity, files, notes after a description's first paragraph), in English and
+// Italian, and through its #plan= link.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { applyLogged, applyOp, newBoard, newWorkspace, type Board } from './model.ts';
+import { boardSchedule, proposal, startOf, workingDays } from './proposal.ts';
+import { activityOps, checkPlan, decodePlan, encodePlan, phasesOf, plan, withFirst } from './plan.ts';
+
+/**
+ * A board for a small site, starting Monday 11 January 2027: two phase labels (Analisi, Sviluppo), a research card, a
+ * client task, a card with no days, checklists, a comment, an attachment, and a second paragraph that is an internal note.
+ */
+function site(): Board {
+  const b = newBoard('Sito Rossi');
+  const col = b.columns.find((c) => c.name === 'In coda')!.id;
+  const lab = (n: string) => b.labels.find((l) => l.name === n)!.id;
+  applyOp(b, { kind: 'addLabel', name: 'Analisi', color: '#0ea5e9', group: 'phase', id: 'phasean1' });
+  applyOp(b, { kind: 'addLabel', name: 'Sviluppo', color: '#22c55e', group: 'phase', id: 'phasesv1' });
+  applyOp(b, { kind: 'start', start: '2027-01-11' });
+  const card = (id: string, title: string, f: Omit<Extract<Parameters<typeof applyOp>[1], { kind: 'card' }>, 'kind' | 'cardId'>) => {
+    applyOp(b, { kind: 'addCard', columnId: col, title, id });
+    applyOp(b, { kind: 'card', cardId: id, ...f });
+  };
+  card('home1111', 'Home page', { hours: 12, days: 3, labelIds: ['phasesv1'], dependsOn: [], who: 'Giuseppe', description: 'La prima pagina del sito.\n\nNota interna: chiedere budget' });
+  card('reqs1111', 'Requisiti', { hours: 4, days: 2, labelIds: ['phasean1', lab('Ricerca')] });
+  card('copy1111', 'Testi e foto', { days: 2 }); // no hours: the client's
+  card('cont1111', 'Contatti', { hours: 3, labelIds: ['phasesv1'] }); // no days
+  applyOp(b, { kind: 'card', cardId: 'home1111', dependsOn: ['reqs1111', 'copy1111'] });
+  applyOp(b, { kind: 'addChecklist', cardId: 'home1111', title: 'Sezioni', id: 'list1111' });
+  for (const [t, id] of [['Hero', 'item1111'], ['Servizi', 'item2222']]) applyOp(b, { kind: 'addItem', cardId: 'home1111', checklistId: 'list1111', text: t, id });
+  applyOp(b, { kind: 'item', cardId: 'home1111', checklistId: 'list1111', itemId: 'item1111', done: true });
+  applyLogged(b, { kind: 'addComment', cardId: 'home1111', author: 'Alessio', text: 'Segreto: margine 40%', id: 'comm1111' }, 'Alessio');
+  applyOp(b, { kind: 'addAttachment', cardId: 'home1111', id: 'file1111', name: 'preventivo.pdf', type: 'application/pdf', size: 10, by: 'Alessio' });
+  return b;
+}
+
+test('the schedule: working days from the board\'s start, after what each card waits for; the proposal reads the same', () => {
+  const b = site();
+  assert.equal(startOf(b, '2026-12-17'), '2027-01-11');
+  assert.equal(startOf({ ...b, start: undefined }, '2026-12-17'), '2026-12-21', 'none set: the next Monday');
+  const rows = boardSchedule(b, startOf(b, '2026-12-17')).map((r) => [r.card.title, r.start, r.last]);
+  assert.deepEqual(rows, [
+    ['Requisiti', '2027-01-11', '2027-01-12'],
+    ['Testi e foto', '2027-01-11', '2027-01-12'],
+    ['Home page', '2027-01-13', '2027-01-15'],
+  ]);
+  const p = proposal(newWorkspace('Studio Rossi'), b, { start: '2027-01-11', withBoard: false, today: '2026-12-17' });
+  assert.deepEqual(p.timeline.map((t) => [t.title, t.start, t.last]), rows, 'one schedule for the proposal and the views');
+  assert.equal(p.end, '2027-01-15');
+  // 6 January (Epifania) is a holiday, as in the proposal
+  assert.deepEqual(boardSchedule(b, '2027-01-05').map((r) => [r.card.title, r.start, r.last])[0], ['Requisiti', '2027-01-05', '2027-01-07']);
+});
+
+test('a bar dragged to a day: the working days from its first day to that day, weekends and holidays left out', () => {
+  assert.equal(workingDays('2027-01-13', '2027-01-13', []), 1);
+  assert.equal(workingDays('2027-01-13', '2027-01-18', []), 4, 'Wed to Mon: Sat and Sun are not counted');
+  assert.equal(workingDays('2027-01-13', '2027-01-12', []), 0);
+  assert.equal(workingDays('2027-01-04', '2027-01-08', ['2027-01-06']), 4);
+});
+
+test('the phases: one per phase label, in the order the work happens; the cards with no phase apart; one phase per card', () => {
+  const b = site();
+  const rows = boardSchedule(b, '2027-01-11');
+  const when = new Map(rows.map((r) => [r.card.id, r]));
+  const groups = phasesOf(b, b.cards, when);
+  assert.deepEqual(groups.map((g) => [g.label?.name ?? '-', g.start, g.last, g.cards.map((c) => c.title)]), [
+    ['Analisi', '2027-01-11', '2027-01-12', ['Requisiti']],
+    ['-', '2027-01-11', '2027-01-12', ['Testi e foto']],
+    ['Sviluppo', '2027-01-13', '2027-01-15', ['Home page', 'Contatti']],
+  ]);
+  assert.throws(() => applyOp(b, { kind: 'card', cardId: 'home1111', labelIds: ['phasesv1', 'phasean1'] }), /one phase at most/);
+});
+
+test('the plan in English: intro dates, phases with steps, days, dates and who; the client\'s activities apart; open questions', () => {
+  const p = plan({ name: 'Studio Rossi' }, site(), { today: '2026-12-17', lang: 'en' });
+  assert.deepEqual([p.client, p.board, p.start, p.end, p.lang], ['Studio Rossi', 'Sito Rossi', '2027-01-11', '2027-01-15', 'en']);
+  assert.deepEqual(p.phases.map((f) => [f.name, f.start, f.last, f.activities.map((a) => a.title)]), [
+    ['Analisi', '2027-01-11', '2027-01-12', ['Requisiti']],
+    ['Sviluppo', '2027-01-13', '2027-01-15', ['Home page', 'Contatti']],
+  ]);
+  const home = p.phases[1].activities[0];
+  assert.deepEqual(home, {
+    id: 'home1111', title: 'Home page', text: 'La prima pagina del sito.', steps: ['Hero', 'Servizi'], days: 3, start: '2027-01-13', last: '2027-01-15', who: 'Giuseppe',
+  });
+  assert.deepEqual(p.phases[1].activities[1], { id: 'cont1111', title: 'Contatti', text: '', steps: [] }, 'no days: no dates');
+  assert.deepEqual(p.yours.map((a) => [a.title, a.start]), [['Testi e foto', '2027-01-11']]);
+  assert.deepEqual(p.questions, [{ title: 'Requisiti', why: 'research' }, { title: 'Contatti', why: 'days' }]);
+  const all = JSON.stringify(p);
+  for (const secret of ['Nota interna', 'Segreto', 'preventivo', '€', 'hours', '"12"', 'comm1111', 'Alessio']) assert.ok(!all.includes(secret), `nothing of «${secret}» in the plan`);
+});
+
+test('the plan in Italian: its own words, and the elision before 8 and 11', async () => {
+  const { PLAN_TEXT, dayText } = await import('./plan.ts');
+  const T = PLAN_TEXT.it;
+  assert.equal(T.intro('Sito', dayText('2027-01-11', 'it'), dayText('2027-03-08', 'it')), 'Sito parte l\'11 gennaio 2027, con la consegna prevista l\'8 marzo 2027.');
+  assert.equal(T.when(dayText('2027-01-08', 'it'), dayText('2027-01-11', 'it')), 'dall\'8 gennaio 2027 all\'11 gennaio 2027');
+  assert.equal(T.days(1), '1 giorno lavorativo');
+  assert.equal(PLAN_TEXT.en.when(dayText('2027-01-13', 'en'), dayText('2027-01-15', 'en')), 'from 13 January 2027 to 15 January 2027');
+  const p = plan({ name: 'Studio Rossi' }, site(), { today: '2026-12-17', lang: 'it' });
+  assert.equal(p.lang, 'it');
+  assert.ok(![...Object.values(PLAN_TEXT.en), ...Object.values(T)].some((t) => typeof t === 'string' && t.includes('\u2014')), 'no em dash');
+});
+
+test('the plan through its link: no card ids; a forged link is cleaned', async () => {
+  const p = plan({ name: 'Studio Rossi' }, site(), { today: '2026-12-17', lang: 'en' });
+  const back = await decodePlan(await encodePlan(p));
+  assert.ok(!JSON.stringify(back).includes('home1111'), 'no ids');
+  assert.deepEqual(back.phases.map((f) => f.activities.map((a) => a.title)), p.phases.map((f) => f.activities.map((a) => a.title)));
+  assert.equal(back.end, '2027-01-15');
+  const forged = checkPlan({ v: 1, start: '2027-01-11', lang: 'xx', phases: [{ name: 'X', color: 'red;background:url(x)', activities: [{ title: 1, steps: 'no', start: '2027-02-01', last: '2027-01-01' }] }], extra: '<script>' });
+  assert.deepEqual(forged.phases, [{ name: 'X', activities: [{ title: '', text: '', steps: [] }] }]);
+  assert.equal(forged.lang, 'en');
+  assert.throws(() => checkPlan({ v: 2 }), /Not a Buildplan plan/);
+});
+
+// ---------- PR #13 review ----------
+
+test('an empty first paragraph keeps the notes after it private: they never move up into the plan or the proposal', () => {
+  const b = site();
+  applyOp(b, { kind: 'card', cardId: 'home1111', description: '\n\nINTERNAL: pad 20%' });
+  const p = plan({ name: 'Studio Rossi' }, b, { today: '2026-12-17', lang: 'en' });
+  assert.equal(p.phases[1].activities[0].text, '');
+  const pr = proposal(newWorkspace('Studio Rossi'), b, { start: '2027-01-11', withBoard: true, today: '2026-12-17' });
+  for (const shared of [p, pr]) assert.ok(!JSON.stringify(shared).includes('INTERNAL'), 'the note stays out');
+});
+
+test('each phase carries its label id in the app, so a phase is found by id and not by its shown name; never in the link', async () => {
+  const b = site();
+  applyOp(b, { kind: 'label', labelId: 'phasean1', name: 'Fase 1 \u2014 Analisi' });
+  applyOp(b, { kind: 'label', labelId: 'phasesv1', name: 'Other activities' });
+  const p = plan({ name: 'Studio Rossi' }, b, { today: '2026-12-17', lang: 'en' });
+  assert.deepEqual(p.phases.map((f) => [f.name, f.labelId]), [['Fase 1, Analisi', 'phasean1'], ['Other activities', 'phasesv1']]);
+  const back = await decodePlan(await encodePlan(p));
+  assert.ok(!/phasean1|phasesv1|labelId/.test(JSON.stringify(back)), 'no label ids in the link');
+});
+
+test('a forged link: dates must be days that exist, a phase\'s start before its last day, the delivery after the start', () => {
+  const f = checkPlan({
+    v: 1, start: '2027-01-11', date: '2026-99-99', end: '2027-01-04',
+    phases: [{ name: 'X', start: '2027-02-01', last: '2027-01-01', activities: [{ title: 'a', start: '2027-02-30', last: '2027-03-01' }] },
+      { name: 'Y', start: '2027-01-11', last: '2027-01-12', activities: [] }],
+  });
+  assert.equal(f.date, '');
+  assert.equal(f.end, undefined);
+  assert.deepEqual(f.phases, [{ name: 'X', activities: [{ title: 'a', text: '', steps: [] }] }, { name: 'Y', start: '2027-01-11', last: '2027-01-12', activities: [] }]);
+  assert.equal(checkPlan({ v: 1, start: '2027-01-11', end: '2027-02-28' }).end, '2027-02-28');
+  assert.throws(() => checkPlan({ v: 1, start: '2026-99-99' }), /Not a Buildplan plan/);
+});
+
+test('the text edited in the Document: one paragraph, the notes after it kept after it, never moved up', () => {
+  const d = 'Build the site\n\nINTERNAL: pad 20%';
+  assert.equal(withFirst(d, ''), '\n\nINTERNAL: pad 20%', 'cleared: an empty first paragraph, the note still after it');
+  assert.equal(withFirst(d, 'A\n\nB'), 'A\nB\n\nINTERNAL: pad 20%', 'a blank line typed is closed up: B is not hidden');
+  assert.equal(withFirst(d, ' New text '), 'New text\n\nINTERNAL: pad 20%');
+  assert.equal(withFirst('Only one', 'Other'), 'Other');
+  const b = site();
+  applyOp(b, { kind: 'card', cardId: 'home1111', description: withFirst('Build the site\n\nINTERNAL: pad 20%', '') });
+  assert.ok(!JSON.stringify(plan({ name: 'S' }, b, { today: '2026-12-17', lang: 'en' })).includes('INTERNAL'));
+});
+
+test('Add activity: the phase by its label id, every op tried first, a board with no column said', () => {
+  const b = site();
+  applyOp(b, { kind: 'label', labelId: 'phasesv1', name: 'Fase 2 \u2014 Sviluppo' });
+  const ops = activityOps(b, 'phasesv1', { title: 'Footer', hours: 2, days: 1 }, '2026-12-17');
+  assert.deepEqual(ops.map((o) => o.kind), ['addCard', 'card']);
+  assert.deepEqual(ops[1].kind === 'card' && [ops[1].labelIds, ops[1].dependsOn], [['phasesv1'], ['home1111']], 'in its phase, after the last card of it');
+  const none = activityOps(b, undefined, { title: 'Hosting', hours: 1 }, '2026-12-17');
+  assert.ok(none[1].kind === 'card' && !none[1].labelIds, 'no label id: no phase');
+  const n = b.cards.length;
+  assert.throws(() => activityOps(b, 'phasesv1', { title: 'Bad', hours: -1 }, '2026-12-17'), /Hours are a number from 0/);
+  assert.throws(() => activityOps(b, undefined, { title: 'Bad', days: 200000 }, '2026-12-17'), /Days are a number from 0/);
+  assert.equal(b.cards.length, n, 'the board itself is not touched');
+  const empty = newBoard('Vuota');
+  empty.columns = [];
+  assert.throws(() => activityOps(empty, undefined, { title: 'X' }, '2026-12-17'), /no column/);
+});

@@ -14,7 +14,10 @@
 .view-tabs .name-field.view-name-field { width: 150px; height: 30px; padding: 0 10px; border-radius: 7px; border: 1px solid var(--line-strong); background: var(--raise); font-size: 13px; }
 .view-tabs .view-menu .pop-trigger { width: 30px; padding: 0; justify-content: center; color: var(--muted); }
 .view-tabs .view-menu .pop-panel { width: 220px; }
-.view-tabs .ghost.view-add { flex: none; height: 30px; }
+.view-tabs .view-add { flex: none; }
+.view-tabs .view-add .pop-trigger { height: 30px; padding: 0 8px; font-size: 12px; color: var(--muted); }
+.view-tabs .view-add .pop-trigger:hover, .view-tabs .view-add .pop-trigger.on { color: var(--text); }
+.view-tabs .view-add .pop-panel { width: 280px; }
 .pop-panel .pop-item.danger, .pop-panel .pop-item.danger svg { color: var(--danger); }
 .pop-panel .pop-item:disabled { opacity: 0.45; cursor: default; background: none; }
 .pop-panel .pop-item.compact svg { flex: none; color: var(--muted); }

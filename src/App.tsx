@@ -6,6 +6,8 @@ import { api, pickOpen, readOpen, saveOpen, serial, withPending, type Open, type
 import { FILE_MAX, applyOp, type Board, type Op, type WorkspaceInfo } from './model.ts';
 import Kanban from './Kanban.tsx';
 import Dashboard, { ViewTabs } from './Dashboard.tsx';
+import GanttView from './GanttView.tsx';
+import { DocumentView } from './Plan.tsx';
 import CardWindow from './CardWindow.tsx';
 import { ShareDialog } from './Proposal.tsx';
 import { AskPill, Chat, PanelTabs } from './Chat.tsx';
@@ -113,9 +115,15 @@ export default function App() {
     let made: Open | null = null;
     act(async () => { made = { ws, board: (await api.createBoard(ws, name)).id }; }).then(() => { if (made) setOpen(made); });
   };
+  /** A new board from another of the same workspace, opened. What waits to be sent goes first: the copy is of the board as shown. */
+  const duplicateBoard = (ws: string, from: string, name: string, cards: boolean) => {
+    commit();
+    let made: Open | null = null;
+    act(async () => { made = { ws, board: (await inOrder(() => api.copyBoard(ws, from, name, cards))).id }; }).then(() => { if (made) setOpen(made); });
+  };
   const deleteNow = (what: Doomed) => {
     setDoomed(null);
-    if (what.kind === 'card' || what.kind === 'checklist') return deleteSoft(what);
+    if (what.kind === 'card' || what.kind === 'checklist' || what.kind === 'label') return deleteSoft(what);
     if (what.kind === 'column') return change({ kind: 'deleteColumn', columnId: what.column });
     if (what.kind === 'comment') return change({ kind: 'deleteComment', cardId: what.card, commentId: what.comment });
     if (what.kind === 'view') return change({ kind: 'deleteView', viewId: what.view });
@@ -175,12 +183,15 @@ export default function App() {
     if (b?.id === p.board && withPending(b, p) === b) return; // already gone (another tab, Claude): nothing to send
     send(p.op, p, keepalive, true);
   };
-  /** Delete a card or a checklist now on screen, with "Undo" in the toast; nothing is asked and nothing is sent yet. */
-  const deleteSoft = (what: Extract<Doomed, { kind: 'card' | 'checklist' }>) => {
+  /** Delete a card, a checklist or a label now on screen, with "Undo" in the toast; nothing is asked and nothing is sent yet. */
+  const deleteSoft = (what: Extract<Doomed, { kind: 'card' | 'checklist' | 'label' }>) => {
     commit();
     const at = openNow.current;
     if (!at) return;
-    const p: Pending = { ...at, name: what.name, op: what.kind === 'card' ? { kind: 'deleteCard', cardId: what.card } : { kind: 'deleteChecklist', cardId: what.card, checklistId: what.checklist } };
+    const p: Pending = {
+      ...at, name: what.kind === 'label' ? `label ${what.name}${what.cards ? ` from ${what.cards === 1 ? '1 card' : `${what.cards} cards`}` : ''}` : what.name,
+      op: what.kind === 'card' ? { kind: 'deleteCard', cardId: what.card } : what.kind === 'label' ? { kind: 'deleteLabel', labelId: what.label } : { kind: 'deleteChecklist', cardId: what.card, checklistId: what.checklist },
+    };
     pendingNow.current = p;
     setPending(p);
     undoTimer.current = window.setTimeout(commit, UNDO_MS);
@@ -191,8 +202,8 @@ export default function App() {
     forget();
     if (p.op.kind === 'deleteCard') { const id = p.op.cardId; requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-card="${id}"]`)?.focus()); }
   };
-  /** What the board, a card and the menus ask to delete: a card or a checklist goes at once with Undo, the rest is asked first. */
-  const askDelete = (what: Doomed) => (what.kind === 'card' || what.kind === 'checklist' ? deleteSoft(what) : setDoomed(what));
+  /** What the board, a card and the menus ask to delete: a card, a checklist or a label goes at once with Undo, the rest is asked first. */
+  const askDelete = (what: Doomed) => (what.kind === 'card' || what.kind === 'checklist' || what.kind === 'label' ? deleteSoft(what) : setDoomed(what));
   // Another board opened: its delete is sent. The tab closing, reloading, kept in the back/forward cache or hidden (a phone
   // may freeze or kill a background tab with no pagehide): sent too, on a request that outlives the page, and the toast goes.
   useEffect(() => { if (pendingNow.current && (pendingNow.current.ws !== open?.ws || pendingNow.current.board !== open?.board)) commit(); }, [open?.ws, open?.board]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -398,7 +409,7 @@ export default function App() {
                   onRenameWorkspace={(ws, name) => act(() => api.renameWorkspace(ws, name))}
                   onPriceWorkspace={(ws, rate, payments) => act(async () => { await api.priceWorkspace(ws, rate, payments); if (ws === open?.ws) setRate(rate); })}
                   onRenameBoard={(ws, b, name) => act(() => api.renameBoard(ws, b, name))}
-                  onNewWorkspace={newWorkspace} onNewBoard={newBoard} onAskDelete={askDelete} />
+                  onNewWorkspace={newWorkspace} onNewBoard={newBoard} onAskDelete={askDelete} onDuplicateBoard={duplicateBoard} board={board} onOp={change} />
               )}
             </Popover>
           </div>
@@ -408,7 +419,7 @@ export default function App() {
               {() => (<>
                 <div className="pop-section">
                   <div className="pop-label">On the board</div>
-                  <p className="map-none">The board shows as a Kanban or a Dashboard: pick a view in the middle of the top bar, add one with + View. What the cards show, and the List and Gantt views, come in later versions.</p>
+                  <p className="map-none">The board shows as a Kanban, a Dashboard, a Gantt or a Document (the plan for the client): pick a view in the middle of the top bar, add one with + View. What the cards show, and a List view, come in later versions.</p>
                 </div>
                 <div className="pop-section">
                   <div className="pop-label">Keys</div>
@@ -418,14 +429,18 @@ export default function App() {
                 </div>
               </>)}
             </Popover>
-            <button className="ghost" disabled={!board || !open} title={board ? 'This board as a proposal: a PDF, a page, a link' : 'Open a board first'} onClick={() => setSharing(true)}><Link2 size={15} /> Share</button>
+            <button className="ghost" disabled={!board || !open} title={!board ? 'Open a board first' : view?.type === 'document' ? 'This plan for the client: a PDF, a page, a link' : 'This board as a proposal: a PDF, a page, a link'} onClick={() => setSharing(true)}><Link2 size={15} /> Share</button>
           </div>
         </header>
 
         <main className={`main${side ? ' has-detail' : ''}`}>
           <div className="canvas board">
             {started && board && openInfo && view?.type === 'dashboard' && <Dashboard board={board} rate={rate} view={view} title={openInfo.name} onOp={change} />}
-            {started && board && openInfo && view?.type !== 'dashboard' && (
+            {started && board && openInfo && view?.type === 'gantt' && <GanttView board={board} title={openInfo.name} onOp={change} onOpenCard={openCard} />}
+            {started && board && openInfo && view?.type === 'document' && (
+              <DocumentView board={board} client={openWs!.name} view={view} onOp={change} onOpenCard={openCard} onShare={() => setSharing(true)} />
+            )}
+            {started && board && openInfo && !['dashboard', 'gantt', 'document'].includes(view?.type ?? '') && (
               <Kanban key={view?.id} ws={open!.ws} board={board} view={view!.id} title={openInfo.name} open={card ? cardId : null} onOp={change} onAskDelete={askDelete} onOpenCard={openCard} />
             )}
             {started && !open && list && (
@@ -467,7 +482,10 @@ export default function App() {
         {card && board && (
           <CardWindow key={card.id} ws={open!.ws} board={board} card={card} onUpload={(files) => upload(card.id, files)} onFlash={flash} commentAt={commentAt} onOp={change} onAskDelete={askDelete} onOpenCard={(id) => openCard(id)} onClose={closeCard} toasts={toasts} />
         )}
-        {sharing && board && open && <ShareDialog ws={open.ws} board={board} onClose={() => setSharing(false)} />}
+        {sharing && board && open && (
+          <ShareDialog ws={open.ws} board={board} onOp={change} onClose={() => setSharing(false)}
+            plan={view?.type === 'document' ? view.lang ?? 'en' : undefined} onLang={(lang) => view && change({ kind: 'view', viewId: view.id, lang })} />
+        )}
         {doomed && <ConfirmDelete what={doomed} onDelete={() => deleteNow(doomed)} onClose={() => setDoomed(null)} />}
         {!(card && board) && toasts}
       </div>

@@ -51,7 +51,7 @@
 .cw .cw-tag-add:hover, .cw .cw-tag-add[aria-expanded='true'] { border-style: solid; color: var(--text); background: var(--hover); }
 /* The picker: a popover of the browser's own, placed under its "+" (CardWindow.tsx). */
 .cw-tags .cw-pick, .cw .cd-menu.cw-pick {
-  position: fixed; inset: auto; margin: 0; width: 224px; max-height: calc(100dvh - 16px); overflow-y: auto; padding: 6px;
+  position: fixed; inset: auto; margin: 0; width: 256px; max-height: calc(100dvh - 16px); overflow-y: auto; padding: 6px;
   border-radius: 12px; border: 1px solid var(--line-strong); background: var(--surface); color: var(--text); box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
 }
 .cw-pick .cw-pick-label {

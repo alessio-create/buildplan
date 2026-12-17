@@ -36,6 +36,8 @@ export const api = {
   priceWorkspace: (ws: string, rate: number, payments: number[]) => call<object>(`/${ws}`, 'PATCH', { rate, payments }),
   deleteWorkspace: (ws: string) => call<object>(`/${ws}`, 'DELETE'),
   createBoard: (ws: string, name: string) => call<Board>(`/${ws}/boards`, 'POST', { name }),
+  /** A new board from `from`: its columns, labels and views, and with `cards` its cards (server/store.ts duplicateBoard). */
+  copyBoard: (ws: string, from: string, name: string, cards: boolean) => call<Board>(`/${ws}/boards`, 'POST', { name, from, cards, by: readMe() }),
   renameBoard: (ws: string, board: string, name: string) => call<object>(`/${ws}/boards/${board}`, 'PATCH', { name }),
   deleteBoard: (ws: string, board: string) => call<object>(`/${ws}/boards/${board}`, 'DELETE'),
   /**
@@ -104,11 +106,11 @@ export function showFile(ws: string, board: string, card: string, a: Attachment)
 }
 
 /**
- * A delete with its Undo still on screen (App): a card or a checklist, on the board it was on, and its name for the toast.
+ * A delete with its Undo still on screen (App): a card, a checklist or a label (off every card with it), on the board it was on, and its name for the toast.
  * Nothing is sent while it waits: the card stays whole on the disk, its files too, and Claude may still write on it. It is
  * sent when the toast's time is up, at the next change, or as the page goes or hides (keepalive); Undo just forgets it.
  */
-export type Pending = { ws: string; board: string; op: Extract<Op, { kind: 'deleteCard' | 'deleteChecklist' }>; name: string };
+export type Pending = { ws: string; board: string; op: Extract<Op, { kind: 'deleteCard' | 'deleteChecklist' | 'deleteLabel' }>; name: string };
 
 /** The board as shown while `p` waits: its delete done on a copy. The board given is never changed. */
 export function withPending(b: Board, p: Pending | null): Board {

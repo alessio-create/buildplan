@@ -81,6 +81,28 @@
   background: color-mix(in oklab, var(--a) 18%, transparent); -webkit-print-color-adjust: exact; print-color-adjust: exact;
 }
 
+/* The plan (Plan.tsx PlanView): its phases, each a numbered heading with its dates, then its activities. */
+.pd-figures { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.pd .pp-head .pp-lead { margin-top: 6px; }
+.pd-phase { display: flex; flex-direction: column; gap: 4px; padding-top: 8px; break-inside: auto; }
+.pd-phase + .pd-phase { margin-top: 18px; }
+.pd-phase h3 { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 0; padding-bottom: 10px; border-bottom: 1px solid var(--pp-line); font-size: 17px; font-weight: 650; break-after: avoid; }
+.pd-phase h3 .pp-n { font: 500 12.5px 'JetBrains Mono Variable', ui-monospace, monospace; color: var(--pp-muted); }
+.pd-phase h3 i { width: 9px; height: 9px; border-radius: 50%; background: var(--a); -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.pd-phase h3 small { margin-left: auto; font-size: 13.5px; font-weight: 500; color: var(--pp-muted); }
+.pd-acts { display: flex; flex-direction: column; }
+.pd-act { display: flex; flex-direction: column; gap: 4px; padding: 14px 0; border-bottom: 1px solid var(--pp-line); break-inside: avoid; }
+.pd-act .pd-title { font-weight: 600; }
+.pd-act .pd-text { font-size: 14px; color: var(--pp-muted); max-width: 70ch; white-space: pre-line; }
+.pd-when { font-size: 13.5px; }
+.pd-steps { display: flex; gap: 10px; margin-top: 2px; font-size: 13.5px; }
+.pd-steps > span { flex: none; font: 600 11px/20px 'JetBrains Mono Variable', ui-monospace, monospace; text-transform: uppercase; letter-spacing: 0.08em; color: var(--pp-muted); }
+.pd-steps ul { display: flex; flex-direction: column; gap: 2px; }
+.pd-steps li::before { content: '· '; color: var(--pp-muted); }
+.pd-questions { display: flex; flex-direction: column; gap: 8px; }
+.pd-questions li { padding-left: 14px; border-left: 2px solid var(--pp-line-strong); color: var(--pp-muted); }
+.pd-questions b { color: var(--pp-text); font-weight: 600; }
+
 .pp-foot { margin-top: 40px; padding-top: 16px; border-top: 1px solid var(--pp-line); font-size: 12.5px; color: var(--pp-muted); }
 
 /* A phone: one column, the figures two by two, the Gantt's label over its bar. */
@@ -97,6 +119,10 @@
   .pp-pay { grid-template-columns: 52px minmax(0, 1fr); }
   .pp-pay .pp-e { grid-column: 2; text-align: left; }
   .pp-board { grid-template-columns: minmax(0, 1fr); }
+  .pd-figures { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .pd-figures div:last-child { grid-column: 1 / -1; }
+  .pd-phase h3 small { margin-left: 0; flex-basis: 100%; }
+  .pd-steps { flex-direction: column; gap: 2px; }
   .pp-g-axis, .pp-tag, .pp-col h3 small, .pp-pay .pp-n, .pp-row .pp-n, .pp-eyebrow, .pp-figures dt, .pp-foot { font-size: 13px; }
 }
 

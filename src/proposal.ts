@@ -2,7 +2,7 @@
 // (proposal), so the money, the dates and what is left out are tested (proposal.test.ts) and the page (Proposal.tsx)
 // only draws it. The schedule and the payments are the ones of progetto-su-misura's gantt.mjs, ported: same input, same
 // numbers. Client copy, in Italian.
-import { cardsIn, type Board, type Card, type Workspace } from './model.ts';
+import { cardsIn, isDay, type Board, type Card, type Workspace } from './model.ts';
 import { euro } from './dashboard.ts';
 
 export { euro };
@@ -85,6 +85,51 @@ export function split(total: number, shares: number[]): number[] {
   });
 }
 
+// ---------- A board's schedule: what the proposal, the Gantt view and the plan document all read ----------
+
+/** The days no work is done on a board from `start`: its own holidays and Italy's national ones, four years on. */
+export const holidaysOf = (board: Board, start: string) => [...(board.holidays ?? []), ...italianHolidays(+start.slice(0, 4), +start.slice(0, 4) + 3)];
+
+/** Two first days in time order, none after any day. (localeCompare put a stand-in like '~' before the digits.) */
+export const byDay = (x?: string, y?: string) => (x === y ? 0 : x === undefined ? 1 : y === undefined ? -1 : x < y ? -1 : 1);
+
+/** When the board's work starts: its own start date, or the Monday after `today` when none is set. */
+export const startOf = (board: Board, today: string) => board.start ?? nextMonday(today);
+
+/**
+ * The board's cards with days, each with its first and last working day from `start` (schedule), in time order (board
+ * order on a tie). A card without days has no length: a dependency on it passes through to what it waits for. A
+ * dependency cycle (the app refuses one; a hand-edited file could hold it) gives no rows.
+ */
+export function boardSchedule(board: Board, start: string): { card: Card; start: string; last: string }[] {
+  const cards: Card[] = board.columns.flatMap((col) => cardsIn(board, col.id));
+  const timed = cards.filter((c) => (c.days ?? 0) > 0);
+  const ids = new Set(timed.map((c) => c.id));
+  const byId = new Map(board.cards.map((c) => [c.id, c]));
+  const via = (id: string, seen = new Set<string>()): string[] => {
+    if (ids.has(id)) return [id];
+    if (seen.has(id)) return [];
+    seen.add(id);
+    return (byId.get(id)?.dependsOn ?? []).flatMap((d) => via(d, seen));
+  };
+  try {
+    return schedule(timed.map((c) => ({ id: c.id, days: c.days!, deps: [...new Set(c.dependsOn.flatMap((d) => via(d)))], card: c })), start, holidaysOf(board, start))
+      .map((t) => ({ card: t.card, start: t.start, last: t.last }))
+      .sort((x, y) => x.start.localeCompare(y.start));
+  } catch { return []; }
+}
+
+/** How many working days from `from` to `to`, both counted (0 when `to` is before `from`): a Gantt bar dragged to a day. */
+export function workingDays(from: string, to: string, holidays: string[]): number {
+  const off = new Set(holidays);
+  let n = 0;
+  for (let t = Date.parse(`${from}T00:00:00Z`); t <= Date.parse(`${to}T00:00:00Z`); t += DAY) {
+    const d = new Date(t);
+    if (d.getUTCDay() % 6 !== 0 && !off.has(isoOf(d))) n++;
+  }
+  return n;
+}
+
 // ---------- The proposal ----------
 
 /** The Monday after `today` (YYYY-MM-DD): a proposal's default start. */
@@ -95,9 +140,14 @@ export function nextMonday(today: string): string {
 
 /** Client copy never carries an em dash (Alessio's rule): one in a title becomes a comma. */
 export const noDash = (s: string) => s.replace(/\s*\u2014\s*/g, ', ');
+/**
+ * A description's first paragraph, the one the client reads. Blank lines at the start are an empty first paragraph: what
+ * follows them stays private, never moved up.
+ */
+export const firstPara = (md: string) => md.split(/\n\s*\n/)[0].trim();
 /** A card's description as one short line: its first paragraph, markdown marks out, cut at a word near `max`. */
 export function short(md: string, max = 200): string {
-  const first = md.trim().split(/\n\s*\n/)[0] ?? '';
+  const first = firstPara(md);
   const t = noDash(first.replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/^\s*(?:[-*+>]|#+|\d+\.)\s+/gm, '').replace(/[*_`~]/g, '').replace(/\s+/g, ' ').trim());
   if (t.length <= max) return t;
   const cut = t.slice(0, max);
@@ -135,28 +185,15 @@ export function proposal(ws: Workspace, board: Board, options: ProposalOptions):
   const payments = shares.length && Math.abs(shares.reduce((a, b) => a + b, 0) - 100) < 1e-9
     ? split(total, shares).map((e, i) => ({ share: shares[i], when: shares.length === 3 ? MOMENTS[i] : `rata ${i + 1}`, euro: e }))
     : [];
-  // The Gantt: the cards with days. A card without days has no length: a dependency on it passes through to what it waits for.
-  const timed = cards.filter((c) => (c.days ?? 0) > 0);
-  const ids = new Set(timed.map((c) => c.id));
-  const byId = new Map(board.cards.map((c) => [c.id, c]));
-  const via = (id: string, seen = new Set<string>()): string[] => {
-    if (ids.has(id)) return [id];
-    if (seen.has(id)) return [];
-    seen.add(id);
-    return (byId.get(id)?.dependsOn ?? []).flatMap((d) => via(d, seen));
-  };
-  let timeline: Proposal['timeline'] = [];
-  const startOf = new Map<string, string>();
-  try {
-    timeline = schedule(timed.map((c) => ({ id: c.id, days: c.days!, deps: [...new Set(c.dependsOn.flatMap((d) => via(d)))], c })), options.start, [...(board.holidays ?? []), ...italianHolidays(+options.start.slice(0, 4), +options.start.slice(0, 4) + 3)])
-      .map((t) => { startOf.set(t.c.id, t.start); return { title: noDash(t.c.title), start: t.start, last: t.last, yours: !((t.c.hours ?? 0) > 0) }; })
-      .sort((x, y) => x.start.localeCompare(y.start)); // in time order, so the bars step down (board order on a tie)
-  } catch { /* ponytail: a dependency cycle (the app refuses one; a hand-edited file could hold it) drops the timeline */ }
+  // The Gantt: the cards with days, in time order, so the bars step down.
+  const rows = boardSchedule(board, options.start);
+  const startOf = new Map(rows.map((t) => [t.card.id, t.start]));
+  const timeline: Proposal['timeline'] = rows.map((t) => ({ title: noDash(t.card.title), start: t.start, last: t.last, yours: !((t.card.hours ?? 0) > 0) }));
   const end = timeline.reduce<string | undefined>((a, t) => (!a || t.last > a ? t.last : a), undefined);
   const labels = new Map(board.labels.map((l) => [l.id, l]));
   return {
     v: 1, client: noDash(ws.name), board: noDash(board.name), date: options.today, rate: ws.rate,
-    phases: [...billed].sort((x, y) => (startOf.get(x.id) ?? '~').localeCompare(startOf.get(y.id) ?? '~')).map((c) => ({ title: noDash(c.title), text: short(c.description), hours: c.hours!, euro: cents(c.hours! * ws.rate) })),
+    phases: [...billed].sort((x, y) => byDay(startOf.get(x.id), startOf.get(y.id))).map((c) => ({ title: noDash(c.title), text: short(c.description), hours: c.hours!, euro: cents(c.hours! * ws.rate) })),
     yours: cards.filter((c) => !((c.hours ?? 0) > 0)).map((c) => ({ title: noDash(c.title), text: short(c.description) })),
     hours, total, payments, start: options.start, end, timeline,
     columns: options.withBoard
@@ -204,13 +241,16 @@ const toBase64Url = (bytes: Uint8Array) => {
 };
 const fromBase64Url = (s: string) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
 
+/** Any page's data as the text after a link's # (#proposal=, #plan=): JSON, deflated, base64url. */
+export const packLink = async (data: unknown) => toBase64Url(await pipe(new TextEncoder().encode(JSON.stringify(data)), new CompressionStream('deflate-raw')));
 /** The proposal as the text after #proposal=, without the covers (images would make the link too long). */
 export async function encodeProposal(p: Proposal): Promise<string> {
-  const bare = { ...p, columns: p.columns?.map((c) => ({ ...c, cards: c.cards.map(({ cover: _, ...k }) => k) })) };
-  return toBase64Url(await pipe(new TextEncoder().encode(JSON.stringify(bare)), new CompressionStream('deflate-raw')));
+  return packLink({ ...p, columns: p.columns?.map((c) => ({ ...c, cards: c.cards.map(({ cover: _, ...k }) => k) })) });
 }
 /** The proposal in a link, checked: anyone can write a link, so only the fields above, of the right kind, come through. */
-export async function decodeProposal(code: string, cap = 1 << 20): Promise<Proposal> {
+export const decodeProposal = async (code: string, cap = 1 << 20): Promise<Proposal> => checkProposal(await unpackLink(code, cap));
+/** A link's data, unchecked: inflated up to `cap` bytes (a link that inflates past it is refused before it is read). */
+export async function unpackLink(code: string, cap = 1 << 20): Promise<unknown> {
   const reader = new Blob([fromBase64Url(code) as BlobPart]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader();
   const parts: Uint8Array[] = [];
   for (let n = 0; ;) {
@@ -220,14 +260,14 @@ export async function decodeProposal(code: string, cap = 1 << 20): Promise<Propo
     if (n > cap) { await reader.cancel(); throw new Error('The link is too long.'); }
     parts.push(value);
   }
-  return checkProposal(JSON.parse(await new Blob(parts as BlobPart[]).text()));
+  return JSON.parse(await new Blob(parts as BlobPart[]).text());
 }
 
-const O = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : {});
-const S = (v: unknown, max = 2000) => (typeof v === 'string' ? v.slice(0, max) : '');
-const N = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
-const A = (v: unknown) => (Array.isArray(v) ? v.slice(0, 500) : []);
-const D = (v: unknown) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : '');
+export const O = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : {});
+export const S = (v: unknown, max = 2000) => (typeof v === 'string' ? v.slice(0, max) : '');
+export const N = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+export const A = (v: unknown) => (Array.isArray(v) ? v.slice(0, 500) : []);
+export const D = (v: unknown) => (isDay(v) ? v : '');
 /** A colour goes into a style: only #rgb to #rrggbbaa. */
 const C = (v: unknown) => (typeof v === 'string' && /^#[0-9a-f]{3,8}$/i.test(v) ? v : '#8f8f8f');
 const IMG = /^data:image\/(?:png|jpeg|gif|webp);base64,[a-z0-9+/=]+$/i;

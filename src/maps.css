@@ -53,6 +53,9 @@
 .map-menu .ws-price p { margin: 0; font-size: 12px; line-height: 1.4; color: var(--muted); }
 .map-menu .ws-price p.error { color: var(--danger); }
 .map-menu .ws-price .ws-price-row { display: flex; justify-content: flex-end; gap: 6px; }
+.map-menu .ws-price label.bd-check { flex-direction: row; align-items: center; gap: 8px; font-size: 13px; color: var(--text); cursor: pointer; }
+.map-menu .ws-price label.bd-check input { height: auto; margin: 0; accent-color: #d6d6d6; }
+.map-menu .map-labels { flex: 0 0 100%; margin: 0 -6px 0 0; padding: 4px; border-top: 1px solid var(--line-strong); }
 
 /* A workspace: its name with its colour, its boards indented under it, then "New board". */
 .map-menu .ws-group { display: flex; flex-direction: column; gap: 1px; padding-bottom: 6px; }

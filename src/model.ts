@@ -19,12 +19,15 @@ export interface Board {
   labels: Label[];
   cards: Card[];
   views: View[];              // at least one Kanban view
-  start?: string;             // YYYY-MM-DD, for the Gantt and due dates
+  start?: string;             // YYYY-MM-DD: when the work starts, for the Gantt, the plan and the proposal (none: next Monday)
   holidays?: string[];
 }
 
 export interface Column { id: Id; name: string; color: string }
-export interface Label { id: Id; name: string; color: string; group: 'priority' | 'type' | 'other' }
+/** `group`: priority (one per card at most), type, phase (one per card at most: the Gantt and the plan group the work by it), other. */
+export interface Label { id: Id; name: string; color: string; group: 'priority' | 'type' | 'phase' | 'other' }
+/** The label groups a card holds one of at most. */
+export const ONE_OF: Label['group'][] = ['priority', 'phase'];
 
 export interface Card {
   id: Id;
@@ -58,8 +61,9 @@ export interface Activity { id: Id; at: string; by: string; text: string }
 export interface View {
   id: Id;
   name: string;
-  type: 'kanban' | 'list' | 'dashboard' | 'gantt';
+  type: 'kanban' | 'list' | 'dashboard' | 'gantt' | 'document';
   filter: { labelIds?: Id[]; who?: string[]; columnIds?: Id[] };
+  lang?: 'en' | 'it';         // a Document's language (none: English)
   widgets?: Widget[];         // dashboard only
 }
 
@@ -92,6 +96,15 @@ export const DEFAULT_LABELS: [string, string, Label['group']][] = [
   ['Bassa', '#3b82f6', 'priority'], ['Media', '#f59e0b', 'priority'], ['Alta', '#ef4444', 'priority'],
   ['Feature', '#0ea5e9', 'type'], ['Modifica', '#d97706', 'type'], ['Incidente', '#dc2626', 'type'], ['Ricerca', '#6b7280', 'type'],
 ];
+/**
+ * The colours a label can take: the default labels' and the columns', on the black, no purple. As a pill (the colour 20%
+ * into the card, its text 55% toward white) each reads at 6.4:1 or more on every surface it sits on.
+ */
+export const LABEL_COLORS: [hex: string, name: string][] = [
+  ['#6b7280', 'Grey'], ['#94a3b8', 'Slate'], ['#78716c', 'Stone'], ['#3b82f6', 'Blue'], ['#0ea5e9', 'Sky'], ['#14b8a6', 'Teal'],
+  ['#22c55e', 'Green'], ['#f59e0b', 'Amber'], ['#d97706', 'Orange'], ['#ef4444', 'Red'], ['#dc2626', 'Crimson'], ['#e24d8b', 'Pink'],
+];
+export const LABEL_MAX = 40;
 const WORKSPACE_COLORS = ['#3b82f6', '#22c55e', '#f59e0b', '#0ea5e9', '#ef4444', '#14b8a6', '#d97706'];
 
 export function newBoard(name: string): Board {
@@ -131,11 +144,12 @@ const cardOk = (c: unknown) => isObj(c) && isId(c.id) && isId(c.columnId) && num
   && opt(c.cover, isId);
 const widgetOk = (w: unknown) => isObj(w) && isId(w.id) && oneOf(w.kind, ['pie', 'bar', 'total', 'progress'])
   && oneOf(w.by, ['column', 'label-priority', 'label-type', 'who', 'due-week']) && oneOf(w.measure, ['cards', 'hours', 'euro']) && opt(w.title, str);
-const viewOk = (v: unknown) => isObj(v) && named(v) && oneOf(v.type, ['kanban', 'list', 'dashboard', 'gantt']) && isObj(v.filter)
+// Any kind of view in lowercase letters: one a newer Buildplan made still loads (and is kept on save); the app shows it as a Kanban.
+const viewOk = (v: unknown) => isObj(v) && named(v) && str(v.type) && /^[a-z]{1,24}$/.test(v.type as string) && isObj(v.filter) && opt(v.lang, (x) => oneOf(x, ['en', 'it']))
   && opt(v.widgets, (w) => arr(w, widgetOk));
 const boardOk = (b: unknown) => isObj(b) && named(b)
   && arr(b.columns, (c) => isObj(c) && named(c) && str(c.color))
-  && arr(b.labels, (l) => isObj(l) && named(l) && str(l.color) && oneOf(l.group, ['priority', 'type', 'other']))
+  && arr(b.labels, (l) => isObj(l) && named(l) && str(l.color) && str(l.group) && /^[a-z]{1,24}$/.test(l.group as string)) // a group a newer Buildplan made loads too
   && arr(b.cards, cardOk) && arr(b.views, viewOk) && (b.views as unknown[]).length > 0
   && opt(b.start, day) && opt(b.holidays, (h) => arr(h, day));
 
@@ -202,12 +216,20 @@ export type Op =
   | { kind: 'column'; columnId: Id; name?: string; index?: number }
   /** Only an empty column: its cards are never deleted with it, nor moved anywhere unasked. */
   | { kind: 'deleteColumn'; columnId: Id }
-  /** A view of the board: a Kanban, or a Dashboard with the default tiles (DEFAULT_TILES). */
-  | { kind: 'addView'; name: string; type: 'kanban' | 'dashboard'; id?: Id }
+  /** A view of the board: a Kanban, a Dashboard with the default tiles (DEFAULT_TILES), a Gantt, or a Document (the board as a plan). */
+  | { kind: 'addView'; name: string; type: 'kanban' | 'dashboard' | 'gantt' | 'document'; id?: Id }
   /** Rename, the filter (whole), the tiles (the whole list, a Dashboard's only). Never a card change: nothing is logged. */
-  | { kind: 'view'; viewId: Id; name?: string; filter?: View['filter']; widgets?: Widget[] }
+  | { kind: 'view'; viewId: Id; name?: string; filter?: View['filter']; widgets?: Widget[]; lang?: 'en' | 'it' }
+  /** When the work starts (YYYY-MM-DD, a day that exists); null: next Monday, as before it was set. Never logged on a card. */
+  | { kind: 'start'; start: string | null }
   /** Never the board's last Kanban view. */
-  | { kind: 'deleteView'; viewId: Id };
+  | { kind: 'deleteView'; viewId: Id }
+  /** A label of the board: a name no other label has (1 to LABEL_MAX characters), a colour of LABEL_COLORS, its group. */
+  | { kind: 'addLabel'; name: string; color: string; group: Label['group']; id?: Id }
+  /** Rename, recolour, or move to another group (to Priority only when no card would then hold two priorities). */
+  | { kind: 'label'; labelId: Id; name?: string; color?: string; group?: Label['group'] }
+  /** It leaves every card and every view's filter with it. */
+  | { kind: 'deleteLabel'; labelId: Id };
 
 /**
  * Where each change is sent, under /api/workspaces/<ws>/boards/<board>/ (server/bridge.ts and src/boards.ts both read this
@@ -223,8 +245,10 @@ export const ROUTES: Record<Op['kind'], [method: 'POST' | 'PATCH' | 'DELETE', pa
   addAttachment: ['POST', 'cards/:/attachments'], attachment: ['PATCH', 'cards/:/attachments/:'], deleteAttachment: ['DELETE', 'cards/:/attachments/:'],
   addColumn: ['POST', 'columns'], column: ['PATCH', 'columns/:'], deleteColumn: ['DELETE', 'columns/:'],
   addView: ['POST', 'views'], view: ['PATCH', 'views/:'], deleteView: ['DELETE', 'views/:'],
+  start: ['PATCH', 'start'],
+  addLabel: ['POST', 'labels'], label: ['PATCH', 'labels/:'], deleteLabel: ['DELETE', 'labels/:'],
 };
-export const ID_OF: Record<string, string> = { cards: 'cardId', columns: 'columnId', checklists: 'checklistId', items: 'itemId', comments: 'commentId', views: 'viewId', attachments: 'attachmentId' };
+export const ID_OF: Record<string, string> = { cards: 'cardId', columns: 'columnId', checklists: 'checklistId', items: 'itemId', comments: 'commentId', views: 'viewId', attachments: 'attachmentId', labels: 'labelId' };
 
 export const TITLE_MAX = 500;
 export const DESC_MAX = 20_000;
@@ -259,8 +283,9 @@ export function renumber(b: Board) {
 export function toggledLabels(b: Board, card: Card, labelId: Id): Id[] {
   if (card.labelIds.includes(labelId)) return card.labelIds.filter((l) => l !== labelId);
   const label = b.labels.find((l) => l.id === labelId);
-  const priority = new Set(b.labels.filter((l) => l.group === 'priority').map((l) => l.id));
-  return [...card.labelIds.filter((l) => !(label?.group === 'priority' && priority.has(l))), labelId];
+  // a priority replaces the other priority, a phase the other phase
+  const same = new Set(b.labels.filter((l) => label && ONE_OF.includes(label.group) && l.group === label.group).map((l) => l.id));
+  return [...card.labelIds.filter((l) => !same.has(l)), labelId];
 }
 
 const find = <T extends { id: Id }>(list: T[], id: unknown, what: string): T => {
@@ -282,13 +307,15 @@ const words = (v: unknown, max: number, what: string) => {
   return t;
 };
 const title = (v: unknown) => words(v, TITLE_MAX, 'A card title');
+/** A day that exists, YYYY-MM-DD: 2026-02-30 and 2026-99-99 are not. */
+export const isDay = (v: unknown): v is string => {
+  const t = typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? Date.parse(`${v}T00:00:00Z`) : NaN;
+  return !Number.isNaN(t) && new Date(t).toISOString().slice(0, 10) === v;
+};
 /** A day that exists, YYYY-MM-DD. null clears it, undefined leaves it. */
 const dayOk = (v: unknown) => {
   if (v === undefined || v === null) return v;
-  const t = typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? Date.parse(`${v}T00:00:00Z`) : NaN;
-  if (Number.isNaN(t) || new Date(t).toISOString().slice(0, 10) !== v) {
-    throw new Error('A date is YYYY-MM-DD, a day that exists.');
-  }
+  if (!isDay(v)) throw new Error('A date is YYYY-MM-DD, a day that exists.');
   return v;
 };
 /** Hours or days: a number from 0. null clears it. */
@@ -344,7 +371,7 @@ const place = (v: unknown, n: number) => {
 const labelsOk = (b: Board, v: unknown): Id[] => {
   if (!Array.isArray(v)) throw new Error('Labels are a list of label ids.');
   const ids = [...new Set(v)].map((id) => find(b.labels, id, 'label').id);
-  if (ids.filter((id) => b.labels.find((l) => l.id === id)!.group === 'priority').length > 1) throw new Error('A card has one priority at most.');
+  for (const g of ONE_OF) if (ids.filter((id) => b.labels.find((l) => l.id === id)!.group === g).length > 1) throw new Error(`A card has one ${g} at most.`);
   return ids;
 };
 
@@ -389,6 +416,21 @@ const tilesOk = (v: unknown): Widget[] => {
     if (n && n.length > NAME_MAX) throw new Error(`A tile title is up to ${NAME_MAX} characters.`);
     return n ? { id, kind, by, measure, title: n } : { id, kind, by, measure };
   });
+};
+
+const labelName = (b: Board, v: unknown, self?: Label) => {
+  const n = words(v, LABEL_MAX, 'A label name');
+  const twin = b.labels.find((l) => l !== self && l.name.toLowerCase() === n.toLowerCase());
+  if (twin) throw new Error(`There is a label «${twin.name}» already.`);
+  return n;
+};
+const labelColor = (v: unknown) => {
+  if (!LABEL_COLORS.some(([hex]) => hex === v)) throw new Error(`A label's colour is one of ${LABEL_COLORS.map(([, n]) => n).join(', ')}.`);
+  return v as string;
+};
+const labelGroup = (v: unknown) => {
+  if (!oneOf(v, ['priority', 'type', 'phase', 'other'])) throw new Error('A label is a priority, a type, a phase or other.');
+  return v as Label['group'];
 };
 
 const checklistOf = (b: Board, op: { cardId: Id; checklistId: Id }) => find(find(b.cards, op.cardId, 'card').checklists, op.checklistId, 'checklist');
@@ -514,10 +556,11 @@ export function applyOp(b: Board, op: Op): void {
       const card = find(b.cards, op.cardId, 'card');
       const list = find(card.checklists, op.checklistId, 'checklist');
       const item = find(list.items, op.itemId, 'item');
-      // order +0.5 puts it right under its card; renumber below makes it whole again
+      // order +0.5 puts it right under its card; renumber below makes it whole again. Where it came from is said in its
+      // activity (applyLogged), never in its description: the client's proposal shows descriptions.
       const made: Card = {
         id: freshId(b, op.id), columnId: card.columnId, order: card.order + 0.5, title: item.text,
-        description: `From the checklist «${list.title}» of «${card.title}»`, labelIds: [], dependsOn: [], checklists: [], comments: [],
+        description: '', labelIds: [], dependsOn: [], checklists: [], comments: [],
         createdAt: new Date().toISOString(),
       };
       if (item.due) made.due = item.due;
@@ -587,11 +630,11 @@ export function applyOp(b: Board, op: Op): void {
     }
     case 'addView': {
       const n = viewName(op.name);
-      if (op.type !== 'kanban' && op.type !== 'dashboard') throw new Error('A new view is a Kanban or a Dashboard.');
+      if (!oneOf(op.type, ['kanban', 'dashboard', 'gantt', 'document'])) throw new Error('A new view is a Kanban, a Dashboard, a Gantt or a Document.');
       const id = freshId(b, op.id);
       b.views.push(op.type === 'dashboard'
         ? { id, name: n, type: 'dashboard', filter: {}, widgets: DEFAULT_TILES.map((w) => ({ id: newId(), ...w })) }
-        : { id, name: n, type: 'kanban', filter: {} });
+        : { id, name: n, type: op.type, filter: {} });
       break;
     }
     case 'view': {
@@ -600,15 +643,51 @@ export function applyOp(b: Board, op: Op): void {
       const filter = op.filter === undefined ? undefined : filterOk(b, op.filter);
       if (op.widgets !== undefined && view.type !== 'dashboard') throw new Error('Only a Dashboard view has tiles.');
       const tiles = op.widgets === undefined ? undefined : tilesOk(op.widgets);
+      if (op.lang !== undefined && (view.type !== 'document' || !oneOf(op.lang, ['en', 'it']))) throw new Error('Only a Document has a language: en or it.');
+      if (tiles) view.widgets = tiles;
+      if (op.lang === 'it') view.lang = 'it'; else if (op.lang === 'en') delete view.lang;
       if (n !== undefined) view.name = n;
       if (filter) view.filter = filter;
-      if (tiles) view.widgets = tiles;
       break;
     }
     case 'deleteView': {
       const view = find(b.views, op.viewId, 'view');
       if (view.type === 'kanban' && b.views.filter((v) => v.type === 'kanban').length === 1) throw new Error('A board keeps one Kanban view at least.');
       b.views = b.views.filter((v) => v !== view);
+      break;
+    }
+    case 'addLabel': {
+      const label: Label = { id: freshId(b, op.id), name: labelName(b, op.name), color: labelColor(op.color), group: labelGroup(op.group) };
+      b.labels.push(label);
+      break;
+    }
+    case 'label': {
+      const label = find(b.labels, op.labelId, 'label');
+      const n = op.name === undefined ? undefined : labelName(b, op.name, label);
+      const color = op.color === undefined ? undefined : labelColor(op.color);
+      const group = op.group === undefined ? undefined : labelGroup(op.group);
+      if (group && ONE_OF.includes(group) && label.group !== group) {
+        const two = b.cards.filter((c) => c.labelIds.includes(label.id) && c.labelIds.some((id) => b.labels.find((l) => l.id === id)?.group === group));
+        if (two.length) throw new Error(`${two.length === 1 ? `«${short(two[0].title)}» has` : `${two.length} cards have`} a ${group} already: a card has one ${group} at most.`);
+      }
+      if (n !== undefined) label.name = n;
+      if (color !== undefined) label.color = color;
+      if (group !== undefined) label.group = group;
+      break;
+    }
+    case 'start':
+      b.start = dayOk(op.start) ?? undefined;
+      if (!b.start) delete b.start;
+      break;
+    case 'deleteLabel': {
+      const label = find(b.labels, op.labelId, 'label');
+      b.labels = b.labels.filter((l) => l !== label);
+      for (const c of b.cards) c.labelIds = c.labelIds.filter((id) => id !== label.id);
+      for (const v of b.views) {
+        if (!v.filter.labelIds) continue;
+        v.filter.labelIds = v.filter.labelIds.filter((id) => id !== label.id);
+        if (!v.filter.labelIds.length) delete v.filter.labelIds;
+      }
       break;
     }
     default:
@@ -651,9 +730,9 @@ export function describe(op: Op, before: Board): string | null {
         const label = (id: Id) => before.labels.find((l) => l.id === id);
         const added = [...new Set(op.labelIds)].filter((id) => !card.labelIds.includes(id)).map(label).filter((l) => !!l);
         const gone = card.labelIds.filter((id) => !op.labelIds!.includes(id)).map(label).filter((l) => !!l);
-        const newPriority = added.some((l) => l.group === 'priority');
-        for (const l of added) said.push(l.group === 'priority' ? `set priority ${l.name}` : `added label ${l.name}`);
-        for (const l of gone) if (!(l.group === 'priority' && newPriority)) said.push(`removed ${l.group === 'priority' ? 'priority' : 'label'} ${l.name}`);
+        const replaced = new Set(added.filter((l) => ONE_OF.includes(l.group)).map((l) => l.group));
+        for (const l of added) said.push(ONE_OF.includes(l.group) ? `set ${l.group} ${l.name}` : `added label ${l.name}`);
+        for (const l of gone) if (!replaced.has(l.group)) said.push(`removed ${ONE_OF.includes(l.group) ? l.group : 'label'} ${l.name}`);
       }
       if (op.description !== undefined && op.description !== card.description) {
         said.push(!op.description.trim() ? 'cleared the description' : card.description.trim() ? 'changed the description' : 'added a description');
@@ -719,13 +798,27 @@ export function describe(op: Op, before: Board): string | null {
       const was = card?.attachments?.find((a) => a.id === op.attachmentId)?.name;
       return was === undefined || was === fileName(op.name) ? null : `renamed attachment ${short(was)} to ${short(fileName(op.name))}`;
     }
+    case 'label': {
+      const l = before.labels.find((x) => x.id === op.labelId);
+      if (!l) return null;
+      const n = op.name?.trim() || l.name;
+      if (n !== l.name) said.push(`renamed label ${l.name} to ${n}`);
+      if (op.color !== undefined && op.color !== l.color) said.push(`made label ${n} ${(LABEL_COLORS.find(([hex]) => hex === op.color)?.[1] ?? 'another colour').toLowerCase()}`);
+      if (op.group !== undefined && op.group !== l.group) said.push(`moved label ${n} to ${op.group.charAt(0).toUpperCase()}${op.group.slice(1)}`);
+      break;
+    }
+    case 'deleteLabel': return `removed label ${before.labels.find((l) => l.id === op.labelId)?.name ?? ''}: deleted from the board`;
     case 'deleteAttachment': return `removed attachment ${short(card?.attachments?.find((a) => a.id === op.attachmentId)?.name ?? '')}`.trim();
     default: return null;
   }
   return said.length ? said.join(', ') : null;
 }
 
-/** applyOp, then one line in the card's activity for what it did (describe), by `by`: what the server runs. A refused op throws and logs nothing. */
+/**
+ * applyOp, then one line in the card's activity for what it did (describe), by `by`: what the server runs. A refused op
+ * throws and logs nothing. A label renamed, recoloured, moved or deleted is said on every card that held it; a new label
+ * is on no card yet, so it is said nowhere.
+ */
 export function applyLogged(b: Board, op: Op, by: string): void {
   const before = structuredClone(b);
   applyOp(b, op);
@@ -736,7 +829,55 @@ export function applyLogged(b: Board, op: Op, by: string): void {
     const made = b.cards.find((c) => !before.cards.some((x) => x.id === c.id));
     if (made) log(made, `made from a checklist item of «${short(card.title)}»`);
   }
-  if (text && card) log(card, text);
+  if (!text) return;
+  if (op.kind === 'label' || op.kind === 'deleteLabel') {
+    for (const c of b.cards) if (before.cards.find((x) => x.id === c.id)?.labelIds.includes(op.labelId)) log(c, text);
+  } else if (card) log(card, text);
+}
+
+/**
+ * A new board named `name` from board `from`: its columns, labels and views (with their filters and tiles) under new ids.
+ * With `cards`, its cards too, under new ids, in their columns and order, with their fields, labels and the cards they
+ * wait for; their checklists unticked (a board made from another is new work, as "Copy from…" copies a checklist);
+ * no comments, files, cover or activity: one line saying where each came from, by `by`. `from` is never changed.
+ */
+export function boardCopy(from: Board, name: string, cards: boolean, by: string): Board {
+  const ids = new Map<Id, Id>();
+  const re = (id: Id) => { if (!ids.has(id)) ids.set(id, newId()); return ids.get(id)!; };
+  const has = (list: { id: Id }[]) => (id: Id) => list.some((x) => x.id === id);
+  const at = new Date().toISOString();
+  const b: Board = {
+    id: newId(), name,
+    columns: from.columns.map((c) => ({ ...c, id: re(c.id) })),
+    labels: from.labels.map((l) => ({ ...l, id: re(l.id) })),
+    cards: [],
+    views: from.views.map((v) => {
+      const filter: View['filter'] = {};
+      if (v.filter.labelIds?.length) filter.labelIds = v.filter.labelIds.filter(has(from.labels)).map(re);
+      if (v.filter.columnIds?.length) filter.columnIds = v.filter.columnIds.filter(has(from.columns)).map(re);
+      if (v.filter.who?.length) filter.who = [...v.filter.who];
+      return { ...structuredClone(v), id: newId(), filter, ...(v.widgets && { widgets: v.widgets.map((w) => ({ ...w, id: newId() })) }) };
+    }),
+    ...(from.start && { start: from.start }),
+    ...(from.holidays && { holidays: [...from.holidays] }),
+  };
+  if (cards) {
+    b.cards = from.cards.map((c) => {
+      const card: Card = {
+        id: re(c.id), columnId: re(c.columnId), order: c.order, title: c.title, description: c.description,
+        labelIds: c.labelIds.filter(has(from.labels)).map(re), dependsOn: c.dependsOn.filter(has(from.cards)).map(re),
+        checklists: c.checklists.map((l) => ({
+          id: newId(), title: l.title,
+          items: l.items.map((i) => ({ id: newId(), text: i.text, done: false, ...(i.due && { due: i.due }), ...(i.who && { who: i.who }) })),
+        })),
+        comments: [], createdAt: at, activity: [{ id: newId(), at, by, text: `copied from «${short(from.name)}»` }],
+      };
+      for (const k of ['due', 'hours', 'days', 'who'] as const) if (c[k] !== undefined) (card as unknown as Record<string, unknown>)[k] = c[k];
+      return card;
+    });
+    renumber(b);
+  }
+  return b;
 }
 
 /** Today on this computer, YYYY-MM-DD: what an item's due date is compared with. */

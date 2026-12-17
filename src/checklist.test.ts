@@ -87,7 +87,7 @@ test('an item becomes a card right under its own, with text, who and due; both c
   assert.deepEqual(
     { ...made, createdAt: '', activity: made.activity!.map((x) => [x.by, x.text]) },
     {
-      id: 'cardnew1', columnId: card(b).columnId, order: 1, title: 'two', description: 'From the checklist «Backend» of «Card A»',
+      id: 'cardnew1', columnId: card(b).columnId, order: 1, title: 'two', description: '',
       labelIds: [], dependsOn: [], checklists: [], comments: [], createdAt: '', due: '2027-03-01', who: 'Giuseppe',
       activity: [['Alessio', 'made from a checklist item of «Card A»']],
     },
