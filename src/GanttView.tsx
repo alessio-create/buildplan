@@ -61,7 +61,9 @@ export default function GanttView({ board, perDay, title, onOp, onOpenCard }: { 
       setDrag(null);
       if (!dragged.current) return;
       const days = Math.max(1, workingDays(first, at(u.clientX), holidays));
-      if (days !== board.cards.find((c) => c.id === id)?.days) onOp({ kind: 'card', cardId: id, days });
+      // compared with its days as planned (from its hours when it has none): letting go where it was changes nothing
+      const card = board.cards.find((c) => c.id === id);
+      if (card && days !== daysOf(card, perDay)) onOp({ kind: 'card', cardId: id, days });
     };
   };
 

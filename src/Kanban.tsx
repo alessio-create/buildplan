@@ -151,24 +151,14 @@ export default function Kanban({ ws, board, view, title, open, onOp, onAskDelete
       el.toggleAttribute('data-more-left', !!first && first.left < box.left - 1);
       el.toggleAttribute('data-more-right', !!last && last.right > box.right + 1);
     };
-    // A plain mouse wheel over the board moves it sideways, unless the column under the pointer still has cards to scroll
-    // that way. A trackpad's sideways swipe and Shift + wheel are the browser's own (kanban.css lets them pass the columns).
-    const wheel = (e: WheelEvent) => {
-      if (e.ctrlKey || e.shiftKey || !e.deltaY || Math.abs(e.deltaX) >= Math.abs(e.deltaY) || el.scrollWidth <= el.clientWidth) return;
-      const at = e.target as Element;
-      if (at.closest('textarea, input, [popover]')) return;
-      const list = at.closest('.kb-cards');
-      if (list && (e.deltaY > 0 ? list.scrollTop + list.clientHeight < list.scrollHeight - 1 : list.scrollTop > 0)) return;
-      e.preventDefault();
-      el.scrollLeft += e.deltaY * (e.deltaMode === 1 ? 16 : 1);
-    };
+    // Scrolling: the wheel goes up and down only (Alessio); a trackpad's sideways swipe and Shift + wheel move the board
+    // sideways, over a card too (kanban.css lets them pass the columns). Nothing to do here.
     edges();
     el.addEventListener('scroll', edges, { passive: true });
-    el.addEventListener('wheel', wheel, { passive: false });
     const seen = new ResizeObserver(edges);
     seen.observe(el);
     for (const c of el.children) seen.observe(c);
-    return () => { el.removeEventListener('scroll', edges); el.removeEventListener('wheel', wheel); seen.disconnect(); };
+    return () => { el.removeEventListener('scroll', edges); seen.disconnect(); };
   }, [board.columns.length, matched]);
   /** A place among a column's shown cards as a place among all its cards (some hidden by the find bar): before the same card, or right after the last shown one. */
   const realIndex = (columnId: string, at: number, moving: string) => {
