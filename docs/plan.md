@@ -93,7 +93,7 @@ Default columns of a new software board (the ticket flow Alessio chose on 16/12)
 
 ## Phases
 
-Each phase is one pull request into `main`, with typecheck, tests and a look in a real browser. Alessio merges. All nine are done (17/12/2026); what 0.1.0 holds is in [CHANGELOG.md](../CHANGELOG.md).
+Each phase is one pull request into `main`, with typecheck, tests and a look in a real browser. Alessio merges. Phases 1 to 9 are 0.1.0 (17/12/2026, [CHANGELOG.md](../CHANGELOG.md)); phase 10 is for daily use, after it.
 
 | # | Phase | Done when | Status |
 |---|---|---|---|
@@ -105,7 +105,8 @@ Each phase is one pull request into `main`, with typecheck, tests and a look in 
 | 6 | **Agents work inside Buildplan**: MCP write tools (create, move and change cards, comment, checklists, a board from a plan in one call; nothing deleted), each change in the card's activity as Claude's; the open app shows them live; the chat panel works on the board on screen | an agent's card, comment and ticked item show in the open app within 2 s; the chat adds a card and comments | done, #7 |
 | 7 | **Card features like Trello**, the main ones only: checklist upgrades first, then media and attachments with a card cover | a full card with checklists and an image cover made and reopened in a browser | done, #8 and #9 |
 | 8 | **Share as a proposal**: read-only link + PDF with project, phases, timeline, price, payments, board | opens on a phone, PDF prints clean, design review passes | done, #10 |
-| 9 | **Quality pass**: impeccable critique, simplicity review, docs, release 0.1.0 | same bar as Funnelplan 0.4.0 | done, this pass; release 0.1.0 waits for Alessio |
+| 9 | **Quality pass**: impeccable critique, simplicity review, docs, release 0.1.0 | same bar as Funnelplan 0.4.0 | done, #11; 0.1.0 released |
+| 10 | **Daily use**: find and filter on the Kanban (words, labels, people, due; kept in the tab, not the file), Undo after deleting a card or a checklist (hidden until the toast goes, then sent: files kept until then), hours per person never a blank tile (Unassigned), donut shares adding to 100, checklist "on N cards" right | a filter, an Undo after a reload and with Claude writing meanwhile, the tiles, all in a browser at 1366x650 and 390; `src/undo.test.ts` fails on main | in review |
 
 Direction from Alessio on 16/12/2026: simple like kan.bn, only the kanban and task management; agents work on the boards and leave comments as they do today through the script.
 

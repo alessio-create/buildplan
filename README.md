@@ -9,9 +9,9 @@ Buildplan is free and open source, a sibling of [Funnelplan](https://github.com/
 ## What it does
 
 - **Workspaces and boards.** One workspace per client (or your own), each with its hourly rate and its payment split; boards inside it, one per deliverable. Make, rename, switch and delete them from the menu at the top left.
-- **Kanban.** The ticket columns (Ricevuto, In coda, In corso, Serve feedback, Staging, Da rilasciare, In produzione, In attesa), each with its count; cards with priority and type labels, due date, cover image and counts of comments, files and checklist items. Drag a card to move it, or use the keys. Add, rename, move and delete columns.
+- **Kanban.** The ticket columns (Ricevuto, In coda, In corso, Serve feedback, Staging, Da rilasciare, In produzione, In attesa), each with its count; cards with priority and type labels, due date, cover image and counts of comments, files and checklist items. Drag a card to move it, or use the keys. Add, rename, move and delete columns. A find bar over the columns shows only the cards you look for.
 - **Cards.** A card opens in a window over the board: title, labels, description, attachments with a cover, checklists, comments and the card's activity, and on the side its column, due date, who, hours, days and the cards it waits for.
-- **Dashboard.** A second kind of view of the same cards: tiles you choose and keep per view (cards per column as a donut, hours per person as bars, total hours, total euro, checklist progress), with label, people and column filters.
+- **Dashboard.** A second kind of view of the same cards: tiles you choose and keep per view (cards per column as a donut, hours per person as bars with the hours nobody has under Unassigned, total hours, total euro, checklist progress), with label, people and column filters.
 - **Share as a proposal.** The board on screen as a proposal for the client, in Italian: the phases with hours and price, the timeline, the payments, the board. As a PDF, a page to attach to an email, or a link.
 - **Claude.** A chat in the right panel that works on the board on screen through your own Claude Code, and an MCP server so any Claude Code session can read and change your boards. Every change Claude makes shows in the card's activity as Claude's.
 
@@ -42,8 +42,10 @@ Port 4327 sits next to Funnelplan's 4317, so both can run at once.
 
 ## The board
 
+- **Find cards**: the bar at the right of the board's name (**F** puts the cursor in it). Words typed find cards by their title or description (case and accents ignored); **Labels**, **People** (Unassigned too) and **Due** (late, this week, no date) show the cards with any of those picked, and every set must match. The count says "3 of 8 cards", each column counts its matches, **Clear** shows them all again. The search is kept for that view in this tab: a reload keeps it, a new tab or tomorrow starts with every card. It is never written in the workspace file.
 - **Move a card**: drag it, or focus it (Tab) and press Alt + arrow keys (up and down in its column, left and right across columns). A screen reader hears where it went.
-- **Enter** opens the focused card, **Shift + F10** opens its menu (Edit title, Comment, labels, Move to, Delete), **Delete** asks to delete it.
+- **Enter** opens the focused card, **Shift + F10** opens its menu (Edit title, Comment, labels, Move to, Delete), **Delete** deletes it.
+- **Undo**: a deleted card or checklist goes at once, with "Deleted … Undo" at the bottom for 8 seconds; **Undo** or **Ctrl + Z** brings it back exactly as it was, in its place, with its comments, activity, checklists and files, and anything Claude wrote on it meanwhile. Until then nothing is deleted on the disk: the delete is sent when the 8 seconds are up, at your next change, when you open another board or as the tab closes or reloads.
 - **/** opens the chat, **Escape** closes the card, a menu or the chat. **Display**, at the top right, lists these keys.
 - A column's name is renamed where it stands; its menu moves it left or right or deletes it (only when it is empty: a column with cards says so and keeps them). **Add column** is at the end of the board.
 - A checklist item past its due date turns the card's checklist count red.
@@ -125,7 +127,7 @@ The local server answers only this computer, even when started with `--host`: re
 - The Kanban and Dashboard views only; List and Gantt are in the data model but not built.
 - The proposal link opens for others only once the public copy on GitHub Pages is on; until then send the page or the PDF.
 - The proposal is in Italian and its payment steps and warranty text are fixed; the app's interface is in English.
-- Deleting a card, a board or a workspace cannot be undone (the dialog says so).
+- A deleted card or checklist comes back with Undo for 8 seconds only; deleting a board, a workspace, a column, a comment or a file cannot be undone (the dialog says so).
 - The chat needs Claude Code on this computer; a static copy of the app (no local server) shows the boards' menu but keeps no boards.
 
 ## Scripts
