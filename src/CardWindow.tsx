@@ -623,6 +623,9 @@ export default function CardWindow({ ws, board, card, commentAt, onOp, onUpload,
       onCancel={(e) => { e.preventDefault(); onClose(); }}
       onPointerDown={(e: PointerEvent) => { downOnBack.current = e.target === e.currentTarget; }}
       onClick={(e) => { if (downOnBack.current && e.target === e.currentTarget) onClose(); }}
+      // A file let go beside the card would make the browser open it and leave the app: here it does nothing.
+      onDragOver={(e) => { if (hasFiles(e)) e.preventDefault(); }}
+      onDrop={(e) => { if (hasFiles(e)) e.preventDefault(); }}
       onPaste={(e) => {
         // An image copied (a screenshot) is attached; text pasted into a field stays text.
         const files = [...e.clipboardData.files];

@@ -111,12 +111,21 @@ function change<T>(id: string, fn: (w: Workspace) => T): T {
     const out = fn(w);
     writeWorkspace(w);
     const kept = attachmentIds(w);
-    for (const a of had) if (!kept.has(a)) rmSync(fileIn(id, a), { force: true });
+    for (const a of had) if (!kept.has(a)) dropFile(fileIn(id, a));
     return out;
   });
 }
 
 // ---------- Attached files ----------
+
+/**
+ * Delete a file or folder the saved workspace no longer lists. Best effort: on Windows another process holding it (antivirus,
+ * the indexer, a download in progress) answers EPERM or EBUSY, and the change it follows is already saved, so it must not fail.
+ * ponytail: a file still held after the retries stays on disk unlisted (never served); add a sweep when that ever adds up.
+ */
+function dropFile(path: string) {
+  try { rmSync(path, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }); } catch { /* left behind, see above */ }
+}
 
 /** Where an attachment's bytes are. Both ids are checked here, where they become a path: nothing typed reaches it. */
 export const fileIn = (workspaceId: string, attachmentId: string) => {
@@ -186,7 +195,7 @@ export const renameWorkspace = (id: string, raw: unknown) => { const n = name(ra
 export function deleteWorkspace(id: string) {
   withLock(() => {
     rmSync(fileOf(id), { force: true });
-    rmSync(join(FILES, id), { recursive: true, force: true }); // fileOf checked the id
+    dropFile(join(FILES, id)); // fileOf checked the id
   });
 }
 
