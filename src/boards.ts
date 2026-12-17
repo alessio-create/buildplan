@@ -73,23 +73,23 @@ export function fileUrl(ws: string, board: string, card: string, a: Attachment):
     });
 }
 
-/** The images on screen: one object URL per file, shared by every <img> that shows it, revoked when the last one goes. */
-const shown = new Map<string, { url: Promise<string>; users: number }>();
-export function showFile(ws: string, board: string, card: string, a: Attachment): Promise<string> {
+/**
+ * The images on screen: one object URL per file, shared by every <img> that shows it, revoked when the last one goes.
+ * hide releases the entry this call took, never a newer one under the same id (after a failed fetch, say).
+ */
+type Shown = { url: Promise<string>; users: number };
+const shown = new Map<string, Shown>();
+export function showFile(ws: string, board: string, card: string, a: Attachment): { url: Promise<string>; hide: () => void } {
+  const drop = (e: Shown) => { if (shown.get(a.id) === e) shown.delete(a.id); };
   let e = shown.get(a.id);
   if (!e) {
-    e = { url: fileUrl(ws, board, card, a), users: 0 };
-    e.url.catch(() => shown.delete(a.id));
-    shown.set(a.id, e);
+    const n: Shown = { url: fileUrl(ws, board, card, a), users: 0 };
+    n.url.catch(() => drop(n));
+    shown.set(a.id, (e = n));
   }
-  e.users++;
-  return e.url;
-}
-export function hideFile(id: string) {
-  const e = shown.get(id);
-  if (!e || --e.users > 0) return;
-  shown.delete(id);
-  e.url.then(URL.revokeObjectURL, () => {});
+  const mine = e;
+  mine.users++;
+  return { url: mine.url, hide: () => { if (--mine.users > 0) return; drop(mine); mine.url.then(URL.revokeObjectURL, () => {}); } };
 }
 
 /** Your name on comments and in a card's activity, kept in this browser: 1 to 60 characters (BY_MAX), Alessio until changed. */

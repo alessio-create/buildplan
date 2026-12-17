@@ -10,7 +10,7 @@ import { ArrowDown, ArrowUp, CalendarDays, Check, Ellipsis, GripVertical, ListCh
 import { asModal } from './Bar.tsx';
 import { NameField, type Doomed } from './BoardMenu.tsx';
 import { Rich } from './Chat.tsx';
-import { fileUrl, hideFile, readMe, saveMe, showFile } from './boards.ts';
+import { fileUrl, readMe, saveMe, showFile } from './boards.ts';
 import {
   cardsIn, isImage, isLate, newId, today, toggledLabels, waitsFor,
   type Activity as ActivityLine, type Attachment, type Board, type Card, type Checklist, type Comment, type Label, type Op,
@@ -349,8 +349,9 @@ export function FileImg({ ws, board, card, a, className }: { ws: string; board: 
   const [src, setSrc] = useState<string | null>(null);
   useEffect(() => {
     let live = true;
-    showFile(ws, board, card, a).then((u) => { if (live) setSrc(u); }, () => {});
-    return () => { live = false; hideFile(a.id); };
+    const f = showFile(ws, board, card, a);
+    f.url.then((u) => { if (live) setSrc(u); }, () => {});
+    return () => { live = false; f.hide(); };
   }, [ws, board, card, a.id]); // eslint-disable-line react-hooks/exhaustive-deps
   return src ? <img className={className} src={src} alt="" draggable={false} /> : <span className={className} aria-hidden="true" />;
 }
