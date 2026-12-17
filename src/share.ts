@@ -90,12 +90,19 @@ export function buildShare(kind: ShareKind, ws: Workspace, board: Board, o: Shar
       const v = o.dashboard;
       if (!v || v.type !== 'dashboard') throw new Error('This board has no Dashboard view: add one with + View.');
       const tiles = v.widgets ?? [];
-      const counted = tiles.filter((w) => w.kind === 'progress' || w.measure === 'cards');
+      // Never people, never hours or euro: a tile by person is left out; a progress tile sends only its done and items,
+      // whatever measure or grouping it kept from before it was switched to Progress.
+      const counted = tiles.filter((w) => w.kind === 'progress' || (w.measure === 'cards' && w.by !== 'who'));
       return {
         kind, ...head, view: noDash(v.name), cards: tileData(board, ws.rate, { by: 'column', measure: 'cards' }, v.filter, o.today).cards,
         tiles: counted.map((w) => {
+          const title = noDash(w.title ?? autoTitle(w));
+          if (w.kind === 'progress') {
+            const d = tileData(board, 0, { by: 'column', measure: 'cards' }, v.filter, o.today);
+            return { title, kind: w.kind, total: 0, done: d.done, items: d.items, slices: [] };
+          }
           const d = tileData(board, 0, w, v.filter, o.today);
-          return { title: noDash(w.title ?? autoTitle(w)), kind: w.kind, total: d.total, done: d.done, items: d.items, slices: d.slices.map((s) => ({ name: noDash(s.name), color: s.color, value: s.value })) };
+          return { title, kind: w.kind, total: d.total, done: d.done, items: d.items, slices: d.slices.map((s) => ({ name: noDash(s.name), color: s.color, value: s.value })) };
         }),
         left: tiles.length - counted.length,
       };
@@ -160,8 +167,9 @@ export function checkDashboard(raw: unknown): DashboardShare {
     kind: 'dashboard', ...head(r), view: S(r.view, 200), cards: N(r.cards),
     tiles: A(r.tiles).map((x) => {
       const t = O(x);
+      const items = Math.max(0, N(t.items));
       return {
-        title: S(t.title, 200), kind: kinds.find((k) => k === t.kind) ?? 'total', total: N(t.total), done: N(t.done), items: N(t.items),
+        title: S(t.title, 200), kind: kinds.find((k) => k === t.kind) ?? 'total', total: Math.max(0, N(t.total)), done: Math.min(Math.max(0, N(t.done)), items), items,
         slices: A(t.slices).map((y) => { const s = O(y); return { name: S(s.name, 200), color: C(s.color), value: Math.max(0, N(s.value)) }; }).filter((s) => s.value > 0),
       };
     }),

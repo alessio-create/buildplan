@@ -93,6 +93,26 @@ test('the dashboard: its tiles of cards and checklist items as they are, the til
   assert.throws(() => buildShare('dashboard', ws, b, { ...opts, dashboard: undefined }), /no Dashboard view/);
 });
 
+test('the dashboard never names people or carries hours, whatever a tile was switched to; a forged link cannot overflow a meter', async () => {
+  const { ws, b, opts } = seeded();
+  const v = opts.dashboard!;
+  v.widgets = [
+    { id: 'w1', kind: 'bar', by: 'who', measure: 'cards' },        // cards per person: names the person
+    { id: 'w2', kind: 'progress', by: 'who', measure: 'hours' },   // a bar of hours per person switched to Progress
+    { id: 'w3', kind: 'pie', by: 'column', measure: 'cards' },
+  ];
+  const s = buildShare('dashboard', ws, b, opts) as DashboardShare;
+  for (const json of [JSON.stringify(s), JSON.stringify(await linked(s))]) {
+    assert.ok(!json.includes('SECRET-WHO'), 'no person in a shared dashboard');
+    assert.ok(!json.includes('7.25') && !json.includes('10.25'), 'no hours in a shared dashboard');
+  }
+  assert.equal(s.left, 1, 'the tile by person is left out and counted');
+  const progress = s.tiles.find((t) => t.kind === 'progress')!;
+  assert.deepEqual([progress.done, progress.items, progress.total, progress.slices], [1, 2, 0, []]);
+  const d = checkDashboard({ v: 1, tiles: [{ kind: 'progress', done: 5, items: 2, total: -4 }, { kind: 'progress', done: 3, items: -2 }] });
+  assert.deepEqual(d.tiles.map((t) => [t.done, t.items, t.total]), [[2, 2, 0], [0, 0, 0]]);
+});
+
 test('the older links still open: #proposal= and #plan= carry no kind, their name says it', async () => {
   const { ws, b, opts } = seeded();
   const { kind: _p, ...oldProposal } = proposal(ws, b, { start: opts.start, withBoard: true, today: opts.today });
