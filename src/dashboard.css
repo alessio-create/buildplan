@@ -56,6 +56,7 @@
 .db-tile-menu .db-field select { flex: 1; min-width: 0; height: 30px; padding: 0 6px; border-radius: 8px; border: 1px solid var(--line-strong); background: var(--raise); color: var(--text); font-size: 13px; }
 .db-tile .db-tile-body { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: center; padding-top: 10px; }
 .db-tile .db-empty { margin: 0; text-align: center; font-size: 13px; color: var(--muted); }
+.db-tile .db-note { margin: 14px 0 0; font-size: 12.5px; line-height: 1.45; color: var(--muted); }
 
 /* "+ Add tile": a quiet dashed tile at the end of the grid. */
 .db-grid .pop.db-add { min-height: 236px; }

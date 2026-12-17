@@ -3,11 +3,15 @@
 // comment box ready. Cards are added, renamed ("Edit title" in the
 // card menu edits it where it stands), labelled, moved (drag and drop, Alt + arrow keys, or "Move to" in the card menu) and
 // deleted; columns are added, renamed, moved and deleted when empty.
+// The find bar above the columns (F) shows only the cards that match the words typed, labels, people and due dates
+// picked; the counts are of those. It is kept for this view in this tab (sessionStorage), never in the workspace file.
 // Every change is an Op (src/model.ts): App applies it at once and sends it to the server, whose answer wins.
-import { useLayoutEffect, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent } from 'react';
-import { ArrowLeft, ArrowRight, Check, Ellipsis, ListChecks, MessageSquare, Paperclip, Pencil, Plus, Trash2 } from 'lucide-react';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent } from 'react';
+import { ArrowLeft, ArrowRight, Check, Ellipsis, ListChecks, MessageSquare, Paperclip, Pencil, Plus, SearchIcon, Trash2, X } from 'lucide-react';
 import { NameField, type Doomed } from './BoardMenu.tsx';
 import { FileImg } from './CardWindow.tsx';
+import { FilterPick } from './Dashboard.tsx';
+import { DUES, matches, people, searching, type Due, type Search } from './dashboard.ts';
 import { cardsIn, isLate, newId, today, toggledLabels, type Board, type Card, type Column, type Label, type Op } from './model.ts';
 import './kanban.css';
 
@@ -17,6 +21,10 @@ export const dueText = (d: string) => `Due ${new Date(`${d}T00:00:00`).toLocaleD
 type Menu = { kind: 'card' | 'column'; id: string; from: HTMLElement };
 type Drop = { columnId: string; index: number };
 const GROUPS: [Label['group'], string][] = [['priority', 'Priority'], ['type', 'Type'], ['other', 'Other']];
+
+/** The find bar of each Kanban view, kept in this tab: a reload keeps it, a new tab or tomorrow opens on every card. */
+const searchKey = (view: string) => `buildplan:find:${view}`;
+const readSearch = (view: string): Search => { try { return JSON.parse(sessionStorage.getItem(searchKey(view)) ?? '{}') ?? {}; } catch { return {}; } };
 
 /** Focus a card once the board shows it where it now is. */
 const focusCard = (id: string) => requestAnimationFrame(() => {
@@ -78,8 +86,8 @@ function AddColumn({ onAdd }: { onAdd: (name: string) => void }) {
   return <NameField value="" label="New column name" placeholder="Column name" className="kb-new-col-field" autoFocus onSave={onAdd} onDone={() => setOpen(false)} />;
 }
 
-export default function Kanban({ ws, board, title, open, onOp, onAskDelete, onOpenCard }: {
-  ws: string; board: Board; title: string; open: string | null; onOp: (op: Op) => void; onAskDelete: (what: Doomed) => void; onOpenCard: (id: string, comment?: boolean) => void;
+export default function Kanban({ ws, board, view, title, open, onOp, onAskDelete, onOpenCard }: {
+  ws: string; board: Board; view: string; title: string; open: string | null; onOp: (op: Op) => void; onAskDelete: (what: Doomed) => void; onOpenCard: (id: string, comment?: boolean) => void;
 }) {
   const [editing, setEditing] = useState<string | null>(null); // the card whose title is being edited
   const [renaming, setRenaming] = useState<string | null>(null); // the column whose name is being edited
@@ -89,9 +97,34 @@ export default function Kanban({ ws, board, title, open, onOp, onAskDelete, onOp
   const [drop, setDrop] = useState<Drop | null>(null);
   const dragId = useRef<string | null>(null); // set at once on dragstart; `dragging` follows a frame later, so the drag image is not faded
   const pop = useRef<HTMLDivElement>(null);
-  const columns = board.columns.map((col) => ({ col, cards: cardsIn(board, col.id) }));
-  const total = board.cards.length;
   const day = today();
+  // ---------- The find bar: what is on screen ----------
+  const [find, setFindRaw] = useState(() => readSearch(view));
+  const setFind = (s: Search) => {
+    setFindRaw(s);
+    try { if (searching(s)) sessionStorage.setItem(searchKey(view), JSON.stringify(s)); else sessionStorage.removeItem(searchKey(view)); } catch { /* storage blocked */ }
+  };
+  const finding = searching(find);
+  const added = useRef(new Set<string>()); // cards added here while finding: shown, though they may not match
+  const shows = (c: Card) => !finding || added.current.has(c.id) || matches(c, find, day);
+  const toggle = <K extends 'labelIds' | 'who' | 'due'>(k: K, v: string) => {
+    const list = (find[k] ?? []) as string[];
+    setFind({ ...find, [k]: list.includes(v) ? list.filter((x) => x !== v) : [...list, v] });
+  };
+  const columns = board.columns.map((col) => ({ col, cards: cardsIn(board, col.id).filter(shows) }));
+  const total = board.cards.length;
+  const matched = columns.reduce((n, c) => n + c.cards.length, 0);
+  // A new search brings the first column with a match into view: matches past the right edge are not missed.
+  const firstHit = finding ? columns.find((c) => c.cards.length)?.col.id : undefined;
+  useEffect(() => {
+    if (firstHit) document.querySelector(`[data-column="${firstHit}"]`)?.scrollIntoView({ inline: 'nearest', block: 'nearest' });
+  }, [JSON.stringify(find)]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** A place among a column's shown cards as a place among all its cards (some hidden by the find bar): before the same card, or right after the last shown one. */
+  const realIndex = (columnId: string, at: number, moving: string) => {
+    const all = cardsIn(board, columnId).filter((c) => c.id !== moving);
+    const seen = all.filter(shows);
+    return at < seen.length ? all.indexOf(seen[at]) : seen.length ? all.indexOf(seen.at(-1)!) + 1 : all.length;
+  };
 
   // ---------- The menu: one popover of the browser's own (Escape and a click outside close it), placed by its button ----------
   const shown = useRef<Menu | null>(null); // the menu last opened: a board change alone never opens it again
@@ -117,7 +150,7 @@ export default function Kanban({ ws, board, title, open, onOp, onAskDelete, onOp
   const menuCard = menu?.kind === 'card' ? board.cards.find((c) => c.id === menu.id) : undefined;
   const menuCol = menu?.kind === 'column' ? board.columns.find((c) => c.id === menu.id) : undefined;
 
-  const moveCard = (card: Card, columnId: string, index?: number) => { onOp({ kind: 'card', cardId: card.id, columnId, index }); focusCard(card.id); };
+  const moveCard = (card: Card, columnId: string, index?: number) => { onOp({ kind: 'card', cardId: card.id, columnId, index: index === undefined ? undefined : realIndex(columnId, index, card.id) }); focusCard(card.id); };
   const askDeleteColumn = (col: Column) => {
     const n = cardsIn(board, col.id).length;
     // An empty column goes at once: nothing is lost. One with cards is never deleted: the dialog says why.
@@ -129,7 +162,7 @@ export default function Kanban({ ws, board, title, open, onOp, onAskDelete, onOp
   const cardKey = (e: KeyboardEvent<HTMLElement>, card: Card) => {
     if (e.target !== e.currentTarget) return;
     const ci = board.columns.findIndex((c) => c.id === card.columnId);
-    const list = cardsIn(board, card.columnId);
+    const list = cardsIn(board, card.columnId).filter(shows);
     const i = list.indexOf(card);
     if (e.key === 'Enter') { e.preventDefault(); onOpenCard(card.id); return; }
     if (e.key === 'Delete') { e.preventDefault(); onAskDelete({ kind: 'card', card: card.id, name: card.title }); return; }
@@ -145,7 +178,7 @@ export default function Kanban({ ws, board, title, open, onOp, onAskDelete, onOp
           : e.key === 'ArrowRight' && ci < board.columns.length - 1 ? [board.columns[ci + 1].id, i] : null;
     if (!to) return;
     e.preventDefault();
-    const n = cardsIn(board, to[0] as string).filter((c) => c.id !== card.id).length + 1;
+    const n = cardsIn(board, to[0] as string).filter((c) => c.id !== card.id && shows(c)).length + 1;
     setMoved(`Moved to ${board.columns.find((c) => c.id === to[0])?.name}, ${Math.min(to[1] as number, n - 1) + 1} of ${n}`);
     moveCard(card, to[0] as string, to[1] as number);
   };
@@ -168,7 +201,7 @@ export default function Kanban({ ws, board, title, open, onOp, onAskDelete, onOp
     const card = board.cards.find((c) => c.id === dragId.current);
     if (!card) return;
     e.preventDefault();
-    const index = indexAt(e);
+    const index = realIndex(col.id, indexAt(e), card.id);
     const same = card.columnId === col.id && cardsIn(board, col.id).indexOf(card) === index;
     endDrag();
     if (!same) onOp({ kind: 'card', cardId: card.id, columnId: col.id, index });
@@ -219,8 +252,27 @@ export default function Kanban({ ws, board, title, open, onOp, onAskDelete, onOp
     <section className="kanban" aria-label={title}>
       <div className="kb-head">
         <h1 className="kb-board-title">{title}</h1>
-        <span className="kb-total">{total === 1 ? '1 card' : `${total} cards`}</span>
+        <span className="kb-total" role="status">{finding ? `${matched} of ${total} cards` : total === 1 ? '1 card' : `${total} cards`}</span>
         <span className="sr-only" role="status">{moved}</span>
+        <div className="kb-find db-filters" role="search" aria-label="Find cards">
+          <label className="kb-search">
+            <SearchIcon size={14} aria-hidden="true" />
+            <input type="search" value={find.text ?? ''} placeholder="Find cards" aria-label="Find cards: words in a title or description" aria-keyshortcuts="F"
+              onChange={(e) => setFind({ ...find, text: e.target.value })}
+              onKeyDown={(e) => {
+                if (e.key !== 'Escape') return;
+                e.preventDefault();
+                if (find.text) setFind({ ...find, text: '' }); else e.currentTarget.blur();
+              }} />
+          </label>
+          <FilterPick name="Labels" on={find.labelIds ?? []} onToggle={(id) => toggle('labelIds', id)}
+            options={board.labels.map((l) => ({ id: l.id, name: l.name, color: l.color }))} />
+          <FilterPick name="People" on={find.who ?? []} onToggle={(id) => toggle('who', id)}
+            options={[...people(board).map((p) => ({ id: p, name: p })), { id: '', name: 'Unassigned' }]} />
+          <FilterPick name="Due" on={find.due ?? []} onToggle={(id) => toggle('due', id as Due)} options={DUES.map(([id, name]) => ({ id, name }))} />
+          {/* always there, hidden when nothing is set: the bar never shifts under the pointer as a filter goes on or off */}
+          <button type="button" className="ghost small kb-clear" hidden={!finding} onClick={() => { added.current.clear(); setFind({}); }}><X size={13} /> Clear</button>
+        </div>
       </div>
       <div className="kb-cols">
         {columns.map(({ col, cards }) => {
@@ -242,7 +294,9 @@ export default function Kanban({ ws, board, title, open, onOp, onAskDelete, onOp
               </header>
               <div className="kb-cards">{cards.map((c) => cardView(c, mark(c)))}</div>
               <AddCard onAdd={(t) => {
-                onOp({ kind: 'addCard', columnId: col.id, title: t, id: newId() });
+                const id = newId();
+                if (finding) added.current.add(id);
+                onOp({ kind: 'addCard', columnId: col.id, title: t, id });
                 requestAnimationFrame(() => { const el = document.querySelector(`[data-column="${col.id}"] .kb-cards`); if (el) el.scrollTop = el.scrollHeight; });
               }} />
             </div>

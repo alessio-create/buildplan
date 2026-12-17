@@ -5,7 +5,7 @@
 // It is a dialog of the browser's own: Tab stays inside, Escape, a click beside it or the close button closes it.
 // Every change is an Op (src/model.ts): App applies it at once and sends it to the server, whose answer wins and carries
 // the activity line the server wrote for it.
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type PointerEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { ArrowDown, ArrowUp, CalendarDays, Check, Ellipsis, GripVertical, ListChecks, Paperclip, Plus, SquareArrowOutUpRight, Trash2, X } from 'lucide-react';
 import { asModal } from './Bar.tsx';
 import { NameField, type Doomed } from './BoardMenu.tsx';
@@ -334,8 +334,7 @@ function Checklists({ board, card, onOp, onAskDelete }: { board: Board; card: Ca
             </button>
             <button type="button" role="menuitem" className="cw-pick-item danger" onClick={() => {
               closeMenu();
-              if (mList.items.length) onAskDelete({ kind: 'checklist', card: card.id, checklist: mList.id, name: mList.title, items: mList.items.length });
-              else onOp({ kind: 'deleteChecklist', ...at(mList.id) });
+              onAskDelete({ kind: 'checklist', card: card.id, checklist: mList.id, name: mList.title, items: mList.items.length });
             }}><Trash2 size={14} /> Delete checklist</button>
           </>
         )}
@@ -597,9 +596,11 @@ function Activity({ card, focusAt, onOp, onAskDelete }: { card: Card; focusAt: n
   );
 }
 
-export default function CardWindow({ ws, board, card, commentAt, onOp, onUpload, onFlash, onAskDelete, onOpenCard, onClose }: {
+export default function CardWindow({ ws, board, card, commentAt, onOp, onUpload, onFlash, onAskDelete, onOpenCard, onClose, toasts }: {
   ws: string; board: Board; card: Card; commentAt: number; onOp: (op: Op) => void; onUpload: (files: File[]) => Promise<void>; onFlash: (msg: string) => void;
   onAskDelete: (what: Doomed) => void; onOpenCard: (id: string) => void; onClose: () => void;
+  /** The app's toasts (a message, Undo after a delete): shown inside this modal window, where they can be clicked. */
+  toasts?: ReactNode;
 }) {
   const [editDesc, setEditDesc] = useState(false);
   // Files on their way to the server, by name; and a file dragged over the window.
@@ -732,6 +733,7 @@ export default function CardWindow({ ws, board, card, commentAt, onOp, onUpload,
           </aside>
         </div>
       </div>
+      {toasts}
     </dialog>
   );
 }

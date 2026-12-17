@@ -8,7 +8,7 @@ import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { applyOp, newBoard, NotFound, type Board, type Card, type Widget } from './model.ts';
-import { autoTitle, euro, hours, NONE, PEOPLE, tileData, weekOf } from './dashboard.ts';
+import { autoTitle, euro, hours, matches, NONE, PEOPLE, shares, tileData, weekOf } from './dashboard.ts';
 
 process.env.BUILDPLAN_HOME = mkdtempSync(join(tmpdir(), 'bp-dashboard-'));
 const store = await import('../server/store.ts');
@@ -66,15 +66,21 @@ test('hours and euro: a card without hours counts 0, euro is hours × 55, 39 h m
   assert.equal(tileData(b, 60, { by: 'column', measure: 'euro' }, {}, TODAY).total, 2340); // the workspace's own rate
 });
 
-test('hours per person: largest first, nobody last, a person with 0 hours left out, colours by name', () => {
+test('hours per person: largest first, unassigned last, a person with 0 hours left out, colours by name', () => {
   const { b } = known();
   const d = run(b, 'who', 'hours');
-  assert.deepEqual(d.slices.map((s) => [s.name, s.value]), [['Alessio', 22.5], ['Giuseppe', 10], ['Nobody', 6.5]]);
+  assert.deepEqual(d.slices.map((s) => [s.name, s.value]), [['Alessio', 22.5], ['Giuseppe', 10], ['Unassigned', 6.5]]);
   assert.deepEqual(d.slices.map((s) => s.color), [PEOPLE[0], PEOPLE[1], NONE]);
-  assert.deepEqual(pairs(b, 'who', 'cards'), [['Alessio', 2], ['Giuseppe', 2], ['Hodaya', 1], ['Nobody', 1]]);
+  assert.deepEqual(pairs(b, 'who', 'cards'), [['Alessio', 2], ['Giuseppe', 2], ['Hodaya', 1], ['Unassigned', 1]]);
   // A filter never repaints a person: Giuseppe keeps the second colour alone on the tile.
   const g = run(b, 'who', 'hours', { who: ['Giuseppe'] });
   assert.deepEqual(g.slices.map((s) => [s.name, s.value, s.color]), [['Giuseppe', 10, PEOPLE[1]]]);
+  // Hours on cards nobody has (the boards as they come from Kan): one Unassigned bar, never an empty tile.
+  for (const c of b.cards) delete c.who;
+  assert.deepEqual(run(b, 'who', 'hours').slices.map((s) => [s.key, s.name, s.value]), [['none', 'Unassigned', 39]]);
+  // No hours on any card: nothing to draw, the tile says how to get some.
+  for (const c of b.cards) delete c.hours;
+  assert.deepEqual(run(b, 'who', 'hours').slices, []);
 });
 
 test('priority and type splits; a card with two types counts in both, once in the total', () => {
@@ -96,11 +102,42 @@ test('due weeks against today, and their euro', () => {
 });
 
 test('checklist progress: items done of all, across the filtered cards', () => {
-  const { b } = known();
+  const { b, lab } = known();
   const d = run(b, 'column', 'cards');
   assert.deepEqual([d.done, d.items], [7, 10]);
   const g = run(b, 'column', 'cards', { who: ['Giuseppe'] });
   assert.deepEqual([g.done, g.items], [4, 6]);
+  // "on N cards" counts the cards that hold the items (A, B, D, F), and that have hours (all but D): not every card.
+  assert.deepEqual([d.cards, d.itemCards, d.hourCards], [6, 4, 5]);
+  const one = run(b, 'column', 'cards', { labelIds: [lab('Bassa')] }); // D alone: 1 item on 1 card, no hours
+  assert.deepEqual([one.itemCards, one.hourCards], [1, 0]);
+});
+
+test('donut shares are whole percents that add up to 100', () => {
+  const sum = (v: number[]) => v.reduce((a, b) => a + b, 0);
+  assert.deepEqual(shares([1, 1, 1]), [34, 33, 33]);
+  // Six equal parts: rounded one by one they make 102% (the critique's donut made 103%).
+  const six = [1, 1, 1, 1, 1, 1];
+  assert.equal(sum(six.map((v) => Math.round((v / 6) * 100))), 102);
+  assert.deepEqual(shares(six), [17, 17, 17, 17, 16, 16]);
+  assert.deepEqual(shares([18.5, 12, 6.5, 2]), [47, 31, 17, 5]);
+  assert.deepEqual(shares([0, 0]), [0, 0]);
+});
+
+test('the Kanban find bar: words in a title or description, labels, people (unassigned too), due', () => {
+  const { b, lab } = known();
+  const hit = (s: Parameters<typeof matches>[1]) => b.cards.filter((c) => matches(c, s, TODAY)).map((c) => c.title).join('');
+  b.cards[0].description = 'Login con la città';
+  assert.equal(hit({}), 'ABCDEF');
+  assert.equal(hit({ text: '  ' }), 'ABCDEF');
+  assert.equal(hit({ text: 'CITTA login' }), 'A'); // every word, any case, accents ignored
+  assert.equal(hit({ text: 'citta nope' }), '');
+  assert.equal(hit({ text: 'c' }), 'AC'); // in the title "C" too
+  assert.equal(hit({ labelIds: [lab('Alta'), lab('Incidente')] }), 'ACE'); // any of the labels, as the Dashboard's filter
+  assert.equal(hit({ who: ['Giuseppe', ''] }), 'BEF'); // '' is unassigned
+  assert.equal(hit({ due: ['late'] }), 'A');
+  assert.equal(hit({ due: ['week', 'none'] }), 'BCE');
+  assert.equal(hit({ labelIds: [lab('Feature')], who: ['Alessio'], due: ['week'] }), 'C'); // each set must match
 });
 
 test('filters: labels, people, columns; each set must match, any of its list', () => {
@@ -115,7 +152,7 @@ test('filters: labels, people, columns; each set must match, any of its list', (
 
 test('an empty board: no slices, every number 0', () => {
   for (const by of ['column', 'label-priority', 'label-type', 'who', 'due-week'] as const) {
-    assert.deepEqual(tileData(newBoard('Empty'), 55, { by, measure: 'euro' }, {}, TODAY), { slices: [], total: 0, cards: 0, done: 0, items: 0 });
+    assert.deepEqual(tileData(newBoard('Empty'), 55, { by, measure: 'euro' }, {}, TODAY), { slices: [], total: 0, cards: 0, done: 0, items: 0, itemCards: 0, hourCards: 0 });
   }
 });
 

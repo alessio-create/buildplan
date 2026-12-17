@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ChevronDown, Columns3, Eye, Link2, WandSparkles } from 'lucide-react';
 import { Popover } from './Bar.tsx';
 import BoardMenu, { ConfirmDelete, type Doomed } from './BoardMenu.tsx';
-import { api, pickOpen, readOpen, saveOpen, type Open } from './boards.ts';
+import { api, pickOpen, readOpen, saveOpen, serial, withPending, type Open, type Pending } from './boards.ts';
 import { FILE_MAX, applyOp, type Board, type Op, type WorkspaceInfo } from './model.ts';
 import Kanban from './Kanban.tsx';
 import Dashboard, { ViewTabs } from './Dashboard.tsx';
@@ -21,9 +21,13 @@ const STARTERS = [
 const uid = () => crypto.randomUUID().slice(0, 8);
 /** The keys, as the Display menu lists them (README, "Let Claude Code work on your boards"). */
 const KEYS: [string, string][] = [
-  ['/', 'Open the chat'], ['Enter', 'Open the focused card'], ['Alt + arrows', 'Move the focused card'], ['Shift + F10', 'The card\'s menu'],
-  ['Delete', 'Delete the focused card'], ['Ctrl + Enter', 'Send a comment'], ['Escape', 'Close the card, a menu or the chat'],
+  ['/', 'Open the chat'], ['F', 'Find cards on the Kanban'], ['Enter', 'Open the focused card'], ['Alt + arrows', 'Move the focused card'], ['Shift + F10', 'The card\'s menu'],
+  ['Delete', 'Delete the focused card'], ['Ctrl + Z', 'Undo a delete, while it says Undo'], ['Ctrl + Enter', 'Send a comment'], ['Escape', 'Close the card, a menu or the chat'],
 ];
+/** How long a deleted card or checklist can be brought back, in ms: its delete is sent after that. */
+const UNDO_MS = 8000;
+/** The board changes and uploads sent to the server, one at a time in the order made (a delete before the change after it). */
+const inOrder = serial();
 /** The open card, kept in the address (#card=<id>) so a reload opens it again. */
 const cardInHash = () => /^#card=([a-z0-9]{4,24})$/.exec(location.hash)?.[1] ?? null;
 /** The view open on each board, kept in this browser: { <board id>: <view id> }. */
@@ -63,7 +67,10 @@ export default function App() {
   const [open, setOpenRaw] = useState<Open | null>(null);
   const [read, setBoard] = useState<Board | null>(null);
   // The board read for what is open: never shown under another board's address while the next one is being read.
-  const board = read && read.id === open?.board ? read : null;
+  const saved = read && read.id === open?.board ? read : null;
+  // A card or checklist deleted with its Undo still showing (src/boards.ts Pending): hidden on screen, whole on the disk.
+  const [pending, setPending] = useState<Pending | null>(null);
+  const board = useMemo(() => saved && withPending(saved, pending), [saved, pending]);
   const [rate, setRate] = useState(55); // the open workspace's euro an hour, for the Dashboard
   const [views, setViews] = useState(readViews);
   const pickView = (id: string) => {
@@ -108,29 +115,38 @@ export default function App() {
   };
   const deleteNow = (what: Doomed) => {
     setDoomed(null);
-    if (what.kind === 'card') return change({ kind: 'deleteCard', cardId: what.card });
+    if (what.kind === 'card' || what.kind === 'checklist') return deleteSoft(what);
     if (what.kind === 'column') return change({ kind: 'deleteColumn', columnId: what.column });
-    if (what.kind === 'checklist') return change({ kind: 'deleteChecklist', cardId: what.card, checklistId: what.checklist });
     if (what.kind === 'comment') return change({ kind: 'deleteComment', cardId: what.card, commentId: what.comment });
     if (what.kind === 'view') return change({ kind: 'deleteView', viewId: what.view });
     if (what.kind === 'attachment') {
       requestAnimationFrame(() => document.querySelector<HTMLElement>('.cw-attach')?.focus()); // its row is gone: the cursor goes to Attach
       return change({ kind: 'deleteAttachment', cardId: what.card, attachmentId: what.attachment });
     }
+    const p = pendingNow.current; // a delete waiting on that board goes with it: nothing to send
+    if (p && p.ws === what.ws && (what.kind === 'workspace' || p.board === what.board)) forget();
     act(() => (what.kind === 'workspace' ? api.deleteWorkspace(what.ws) : api.deleteBoard(what.ws, what.board)));
   };
 
   // A change on the open board shows at once; the server's answer, once every change sent is answered, wins.
   // A refusal shows in a toast and the board is read again from the disk.
   const boardNow = useRef<Board | null>(null);
-  boardNow.current = board;
+  boardNow.current = saved;
   const openNow = useRef(open);
   openNow.current = open;
   const sent = useRef(0);
-  const change = (op: Op) => {
-    const at = openNow.current;
+  /** Every change goes here: the delete waiting for its Undo is sent first, so each change lands on the board as shown. */
+  const change = (op: Op) => { commit(); send(op); };
+  /** `keepalive`: sent even as the page goes. `gone`: a "not found" answer means it was done elsewhere already, no error. */
+  const send = (op: Op, at = openNow.current, keepalive = false, gone = false) => {
     const b = boardNow.current;
-    if (!at || !b) return;
+    if (!at) return;
+    const post = () => inOrder(() => api.change(at.ws, at.board, op, undefined, keepalive));
+    const fail = (e: Error & { status?: number }) => { if (!(gone && e.status === 404)) flash(e.message); };
+    if (at.ws !== openNow.current?.ws || at.board !== openNow.current.board || !b) { // another board is open now: just send it
+      post().catch(fail);
+      return;
+    }
     const next = structuredClone(b);
     try { applyOp(next, op); } catch (e) { return flash((e as Error).message); }
     boardNow.current = next;
@@ -138,16 +154,59 @@ export default function App() {
     changes.current++;
     const here = () => openNow.current?.ws === at.ws && openNow.current?.board === at.board;
     sent.current++;
-    api.change(at.ws, at.board, op).then((saved) => {
+    post().then((saved) => {
       if (--sent.current === 0 && here()) setBoard(saved);
     }, (e) => {
       sent.current--;
-      flash((e as Error).message);
+      fail(e);
       if (here()) api.get(at.ws).then((w) => { if (here()) setBoard(w.boards.find((x) => x.id === at.board) ?? null); }, () => {});
     });
   };
+  // ---------- Undo after a delete: a card or a checklist is hidden for UNDO_MS, then deleted for good ----------
+  const pendingNow = useRef<Pending | null>(null);
+  const undoTimer = useRef(0);
+  const forget = () => { clearTimeout(undoTimer.current); pendingNow.current = null; setPending(null); };
+  /** Send the waiting delete: its Undo is over (time up, the next change, another board, the page going or hidden). */
+  const commit = (keepalive = false) => {
+    const p = pendingNow.current;
+    if (!p) return;
+    forget();
+    const b = boardNow.current;
+    if (b?.id === p.board && withPending(b, p) === b) return; // already gone (another tab, Claude): nothing to send
+    send(p.op, p, keepalive, true);
+  };
+  /** Delete a card or a checklist now on screen, with "Undo" in the toast; nothing is asked and nothing is sent yet. */
+  const deleteSoft = (what: Extract<Doomed, { kind: 'card' | 'checklist' }>) => {
+    commit();
+    const at = openNow.current;
+    if (!at) return;
+    const p: Pending = { ...at, name: what.name, op: what.kind === 'card' ? { kind: 'deleteCard', cardId: what.card } : { kind: 'deleteChecklist', cardId: what.card, checklistId: what.checklist } };
+    pendingNow.current = p;
+    setPending(p);
+    undoTimer.current = window.setTimeout(commit, UNDO_MS);
+  };
+  const undo = () => {
+    const p = pendingNow.current;
+    if (!p) return;
+    forget();
+    if (p.op.kind === 'deleteCard') { const id = p.op.cardId; requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-card="${id}"]`)?.focus()); }
+  };
+  /** What the board, a card and the menus ask to delete: a card or a checklist goes at once with Undo, the rest is asked first. */
+  const askDelete = (what: Doomed) => (what.kind === 'card' || what.kind === 'checklist' ? deleteSoft(what) : setDoomed(what));
+  // Another board opened: its delete is sent. The tab closing, reloading, kept in the back/forward cache or hidden (a phone
+  // may freeze or kill a background tab with no pagehide): sent too, on a request that outlives the page, and the toast goes.
+  useEffect(() => { if (pendingNow.current && (pendingNow.current.ws !== open?.ws || pendingNow.current.board !== open?.board)) commit(); }, [open?.ws, open?.board]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    // ponytail: queued behind a change still on its way, the delete is lost if the page dies first (the card stays, nothing lost).
+    const away = (e: Event) => { if (e.type === 'pagehide' || document.visibilityState === 'hidden') commit(true); };
+    addEventListener('pagehide', away);
+    document.addEventListener('visibilitychange', away);
+    return () => { removeEventListener('pagehide', away); document.removeEventListener('visibilitychange', away); };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
   /** Attach files to a card of the open board, one after the other: the server keeps the bytes and answers the board. */
   const upload = async (cardId: string, files: File[]) => {
+    commit();
     const at = openNow.current;
     if (!at) return;
     const here = () => openNow.current?.ws === at.ws && openNow.current?.board === at.board;
@@ -156,7 +215,7 @@ export default function App() {
       sent.current++;
       changes.current++;
       try {
-        const saved = await api.upload(at.ws, at.board, cardId, f);
+        const saved = await inOrder(() => api.upload(at.ws, at.board, cardId, f));
         if (--sent.current === 0 && here()) setBoard(saved);
       } catch (e) { sent.current--; flash((e as Error).message); }
     }
@@ -293,9 +352,13 @@ export default function App() {
   // Keys: / opens the chat, Escape closes it. Typing in a field, or a key in a dialog (the open card, a delete), is never a key for the app.
   const keyRef = useRef<(e: KeyboardEvent) => void>(() => {});
   keyRef.current = (e: KeyboardEvent) => {
-    if ((e.target as HTMLElement).closest('input, textarea, select, [contenteditable="true"], dialog')) return;
+    const t = e.target as HTMLElement;
+    // Ctrl + Z brings back what was just deleted, in the open card too; in a field it stays the field's own undo.
+    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z' && pendingNow.current && !t.closest('input, textarea, select, [contenteditable="true"]')) { e.preventDefault(); undo(); return; }
+    if (t.closest('input, textarea, select, [contenteditable="true"], dialog')) return;
     if (e.ctrlKey || e.metaKey || e.altKey || doomed || card || sharing) return;
     if (e.key === '/') { e.preventDefault(); openChat(); }
+    else if (e.key.toLowerCase() === 'f' && document.querySelector('.kb-search input')) { e.preventDefault(); document.querySelector<HTMLInputElement>('.kb-search input')!.focus(); }
     else if (e.key === 'Escape' && side) setSide(false);
   };
   useEffect(() => {
@@ -303,6 +366,20 @@ export default function App() {
     window.addEventListener('keydown', on);
     return () => window.removeEventListener('keydown', on);
   }, []);
+
+  // The toasts: a message, and Undo after a delete. Inside the open card's window when there is one: a modal dialog
+  // leaves everything outside it unclickable.
+  const toasts: ReactNode = (pending || toast) && (
+    <div className="toasts">
+      {pending && pending.board === open?.board && (
+        <div className="toast undo" role="status">
+          <span className="toast-text">Deleted <b>{pending.name}</b></span>
+          <button type="button" className="toast-undo" aria-keyshortcuts="Control+Z" onClick={undo}>Undo</button>
+        </div>
+      )}
+      {toast && <div className="toast" role="status">{toast}</div>}
+    </div>
+  );
 
   return (
     <AiConnected.Provider value={claudeOn && !!claude?.connected}>
@@ -321,11 +398,11 @@ export default function App() {
                   onRenameWorkspace={(ws, name) => act(() => api.renameWorkspace(ws, name))}
                   onPriceWorkspace={(ws, rate, payments) => act(async () => { await api.priceWorkspace(ws, rate, payments); if (ws === open?.ws) setRate(rate); })}
                   onRenameBoard={(ws, b, name) => act(() => api.renameBoard(ws, b, name))}
-                  onNewWorkspace={newWorkspace} onNewBoard={newBoard} onAskDelete={setDoomed} />
+                  onNewWorkspace={newWorkspace} onNewBoard={newBoard} onAskDelete={askDelete} />
               )}
             </Popover>
           </div>
-          {started && board && view && openInfo ? <ViewTabs board={board} current={view} onPick={pickView} onOp={change} onAskDelete={setDoomed} /> : <span />}
+          {started && board && view && openInfo ? <ViewTabs board={board} current={view} onPick={pickView} onOp={change} onAskDelete={askDelete} /> : <span />}
           <div className="bar-right">
             <Popover align="right" className="display-menu" label={<><Eye size={15} /> Display <ChevronDown size={13} /></>}>
               {() => (<>
@@ -349,7 +426,7 @@ export default function App() {
           <div className="canvas board">
             {started && board && openInfo && view?.type === 'dashboard' && <Dashboard board={board} rate={rate} view={view} title={openInfo.name} onOp={change} />}
             {started && board && openInfo && view?.type !== 'dashboard' && (
-              <Kanban ws={open!.ws} board={board} title={openInfo.name} open={card ? cardId : null} onOp={change} onAskDelete={setDoomed} onOpenCard={openCard} />
+              <Kanban key={view?.id} ws={open!.ws} board={board} view={view!.id} title={openInfo.name} open={card ? cardId : null} onOp={change} onAskDelete={askDelete} onOpenCard={openCard} />
             )}
             {started && !open && list && (
               <div className="board-empty">
@@ -388,11 +465,11 @@ export default function App() {
           </div>
         )}
         {card && board && (
-          <CardWindow key={card.id} ws={open!.ws} board={board} card={card} onUpload={(files) => upload(card.id, files)} onFlash={flash} commentAt={commentAt} onOp={change} onAskDelete={setDoomed} onOpenCard={(id) => openCard(id)} onClose={closeCard} />
+          <CardWindow key={card.id} ws={open!.ws} board={board} card={card} onUpload={(files) => upload(card.id, files)} onFlash={flash} commentAt={commentAt} onOp={change} onAskDelete={askDelete} onOpenCard={(id) => openCard(id)} onClose={closeCard} toasts={toasts} />
         )}
         {sharing && board && open && <ShareDialog ws={open.ws} board={board} onClose={() => setSharing(false)} />}
         {doomed && <ConfirmDelete what={doomed} onDelete={() => deleteNow(doomed)} onClose={() => setDoomed(null)} />}
-        {toast && <div className="toast" role="status">{toast}</div>}
+        {!(card && board) && toasts}
       </div>
     </AiConnected.Provider>
   );

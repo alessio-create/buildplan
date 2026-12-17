@@ -8,7 +8,7 @@ import { useState, type ReactNode } from 'react';
 import { ChartBar, ChartPie, Check, Ellipsis, ListChecks, Pencil, Plus, Sigma, Trash2, X } from 'lucide-react';
 import { Popover } from './Bar.tsx';
 import { NameField, type Doomed } from './BoardMenu.tsx';
-import { BYS, KINDS, MEASURES, autoTitle, euro, measured, people, tileData, type TileData } from './dashboard.ts';
+import { BYS, KINDS, MEASURES, autoTitle, euro, measured, people, shares, tileData, type TileData } from './dashboard.ts';
 import { newId, type Board, type Op, type View, type Widget } from './model.ts';
 import './dashboard.css';
 
@@ -116,8 +116,8 @@ export default function Dashboard({ board, rate, view, title, onOp }: { board: B
   );
 }
 
-/** One filter: a menu of checkboxes; its button says how many are on. */
-function FilterPick({ name, options, on, onToggle }: { name: string; options: { id: string; name: string; color?: string }[]; on: string[]; onToggle: (id: string) => void }) {
+/** One filter: a menu of checkboxes; its button says how many are on. The Kanban's search uses it too. */
+export function FilterPick({ name, options, on, onToggle }: { name: string; options: { id: string; name: string; color?: string }[]; on: string[]; onToggle: (id: string) => void }) {
   return (
     <Popover className={`db-filter${on.length ? ' set' : ''}`} label={<>{name}{on.length > 0 && <span className="db-n">{on.length}</span>}</>}>
       {() => (
@@ -194,7 +194,7 @@ function body(w: Widget, d: TileData, rate: number) {
         <div className="db-meter" role="meter" aria-valuemin={0} aria-valuemax={d.items} aria-valuenow={d.done} aria-label="Checklist items done">
           <i style={{ width: `${(d.done / d.items) * 100}%` }} />
         </div>
-        <span className="db-caption">{d.done} of {d.items} items done, on {cards(d.cards)}</span>
+        <span className="db-caption">{d.done} of {d.items} items done, on {cards(d.itemCards)}</span>
       </div>
     );
   }
@@ -204,13 +204,16 @@ function body(w: Widget, d: TileData, rate: number) {
       <div className="db-figure">
         <b className="db-big">{measured(d.total, w.measure)}</b>
         <span className="db-caption">
-          {w.measure === 'cards' ? (d.cards === 1 ? 'card' : 'cards') : w.measure === 'hours' ? `on ${cards(d.cards)}` : `${measured(rate ? hrs : 0, 'hours')} at ${euro(rate)} an hour`}
+          {w.measure === 'cards' ? (d.cards === 1 ? 'card' : 'cards') : w.measure === 'hours' ? `on ${cards(d.hourCards)}` : `${measured(rate ? hrs : 0, 'hours')} at ${euro(rate)} an hour`}
         </span>
       </div>
     );
   }
-  if (!d.slices.length) return empty(!d.cards ? 'No cards here yet.' : w.measure === 'cards' ? 'Nothing to count here.' : 'No hours on these cards yet.');
-  return w.kind === 'pie' ? <Donut d={d} measure={w.measure} /> : <Bars d={d} measure={w.measure} />;
+  if (!d.slices.length) return empty(!d.cards ? 'No cards here yet.' : w.measure === 'cards' ? 'Nothing to count here.' : 'No card has hours yet. Open a card and set its Hours: they add up here.');
+  const chart = w.kind === 'pie' ? <Donut d={d} measure={w.measure} /> : <Bars d={d} measure={w.measure} />;
+  // Hours on cards nobody has yet are all under Unassigned: say how to split them.
+  if (w.by !== 'who' || d.slices.some((s) => s.key !== 'none')) return chart;
+  return <>{chart}<p className="db-note">No card has a person yet. Set Who on a card to see its hours under that name.</p></>;
 }
 
 /** The donut: one ring, a slice per part in its own colour, 2px of tile between slices; the legend gives every value and share. */
@@ -221,18 +224,19 @@ function Donut({ d, measure }: { d: TileData; measure: Widget['measure'] }) {
   const gap = d.slices.length > 1 ? 2 : 0;
   let at = 0;
   const big = measured(d.total, measure);
+  const pct = shares(d.slices.map((s) => s.value));
   return (
     <div className="db-donut">
       <svg viewBox="0 0 136 136" width="136" height="136" role="img" aria-label={d.slices.map((s) => `${s.name} ${measured(s.value, measure)}`).join(', ')}>
         <g transform="rotate(-90 68 68)">
-          {d.slices.map((s) => {
+          {d.slices.map((s, i) => {
             const len = (s.value / sum) * C;
             const dash = Math.max(len - gap, 0.5);
             const el = (
               <circle key={s.key} cx="68" cy="68" r={R} fill="none" stroke={s.color} strokeWidth={W}
                 strokeDasharray={`${dash} ${C - dash}`} strokeDashoffset={-at} opacity={hot && hot !== s.key ? 0.3 : 1}
                 onPointerEnter={() => setHot(s.key)} onPointerLeave={() => setHot(null)}>
-                <title>{`${s.name}: ${measured(s.value, measure)} (${share(s.value, sum)})`}</title>
+                <title>{`${s.name}: ${measured(s.value, measure)} (${pct[i]}%)`}</title>
               </circle>
             );
             at += len;
@@ -242,17 +246,16 @@ function Donut({ d, measure }: { d: TileData; measure: Widget['measure'] }) {
         <text x="68" y="68" textAnchor="middle" dominantBaseline="central" className={`db-donut-total${big.length > 10 ? ' long' : ''}`}>{big}</text>
       </svg>
       <ul className="db-legend">
-        {d.slices.map((s) => (
+        {d.slices.map((s, i) => (
           <li key={s.key} className={hot === s.key ? 'hot' : ''} onPointerEnter={() => setHot(s.key)} onPointerLeave={() => setHot(null)}>
             <i style={{ background: s.color }} aria-hidden="true" /><span className="db-name" title={s.name}>{s.name}</span>
-            <span className="db-val">{measured(s.value, measure)}</span><span className="db-share">{share(s.value, sum)}</span>
+            <span className="db-val">{measured(s.value, measure)}</span><span className="db-share">{pct[i]}%</span>
           </li>
         ))}
       </ul>
     </div>
   );
 }
-const share = (v: number, sum: number) => `${Math.round((v / sum) * 100)}%`;
 
 /** Horizontal bars from one baseline, longest = the tile's width, the value at the tip. */
 function Bars({ d, measure }: { d: TileData; measure: Widget['measure'] }) {
