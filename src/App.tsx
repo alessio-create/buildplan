@@ -82,7 +82,7 @@ export default function App() {
     try { localStorage.setItem(VIEWS_KEY, JSON.stringify(next)); } catch { /* storage blocked */ }
   };
   const [doomed, setDoomed] = useState<Doomed | null>(null);
-  const [sharing, setSharing] = useState(false); // the Share dialog: the board as a proposal (Proposal.tsx)
+  const [sharing, setSharing] = useState(false); // the Share dialog: any view, or the proposal (Proposal.tsx)
   const setOpen = (o: Open | null) => { setOpenRaw(o); saveOpen(o); if (o) setStarted(true); };
   /** Read the list again; `want`: the board to show, if it is still there (else the remembered one, else the first). */
   const refresh = async (want: Open | null = open ?? readOpen()) => {
@@ -429,7 +429,7 @@ export default function App() {
                 </div>
               </>)}
             </Popover>
-            <button className="ghost" disabled={!board || !open} title={!board ? 'Open a board first' : view?.type === 'document' ? 'This plan for the client: a PDF, a page, a link' : 'This board as a proposal: a PDF, a page, a link'} onClick={() => setSharing(true)}><Link2 size={15} /> Share</button>
+            <button className="ghost" disabled={!board || !open} title={!board ? 'Open a board first' : 'Send this view, or the proposal: a PDF, a page, a link'} onClick={() => setSharing(true)}><Link2 size={15} /> Share</button>
           </div>
         </header>
 
@@ -438,7 +438,7 @@ export default function App() {
             {started && board && openInfo && view?.type === 'dashboard' && <Dashboard board={board} rate={rate} view={view} title={openInfo.name} onOp={change} />}
             {started && board && openInfo && view?.type === 'gantt' && <GanttView board={board} title={openInfo.name} onOp={change} onOpenCard={openCard} />}
             {started && board && openInfo && view?.type === 'document' && (
-              <DocumentView board={board} client={openWs!.name} view={view} onOp={change} onOpenCard={openCard} onShare={() => setSharing(true)} />
+              <DocumentView board={board} client={openWs!.name} view={view} onOp={change} onOpenCard={openCard} />
             )}
             {started && board && openInfo && !['dashboard', 'gantt', 'document'].includes(view?.type ?? '') && (
               <Kanban key={view?.id} ws={open!.ws} board={board} view={view!.id} title={openInfo.name} open={card ? cardId : null} onOp={change} onAskDelete={askDelete} onOpenCard={openCard} />
@@ -483,8 +483,7 @@ export default function App() {
           <CardWindow key={card.id} ws={open!.ws} board={board} card={card} onUpload={(files) => upload(card.id, files)} onFlash={flash} commentAt={commentAt} onOp={change} onAskDelete={askDelete} onOpenCard={(id) => openCard(id)} onClose={closeCard} toasts={toasts} />
         )}
         {sharing && board && open && (
-          <ShareDialog ws={open.ws} board={board} onOp={change} onClose={() => setSharing(false)}
-            plan={view?.type === 'document' ? view.lang ?? 'en' : undefined} onLang={(lang) => view && change({ kind: 'view', viewId: view.id, lang })} />
+          <ShareDialog ws={open.ws} board={board} view={view ?? undefined} onOp={change} onClose={() => setSharing(false)} />
         )}
         {doomed && <ConfirmDelete what={doomed} onDelete={() => deleteNow(doomed)} onClose={() => setDoomed(null)} />}
         {!(card && board) && toasts}

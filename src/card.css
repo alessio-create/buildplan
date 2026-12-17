@@ -39,10 +39,7 @@
 }
 .cw .cw-title:focus-visible { outline: 1px solid var(--muted); outline-offset: 3px; }
 .cw .cw-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; margin-top: -12px; }
-.cw .cw-tag {
-  max-width: 100%; height: 24px; display: inline-flex; align-items: center; padding: 0 10px; border-radius: 999px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-  font-size: 12px; font-weight: 550; background: color-mix(in oklab, var(--a) 20%, var(--surface)); color: color-mix(in oklab, var(--a) 55%, white);
-}
+.cw .cw-tag { max-width: 100%; height: 24px; padding: 0 9px 0 8px; font-size: 12.5px; } /* the app's chip (styles.css .chip), a size up */
 .cw .cw-tag-add {
   flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 5px; width: 24px; height: 24px; padding: 0; border-radius: 999px;
   border: 1px dashed var(--line-strong); background: none; color: var(--muted); font-size: 12px;

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Info } from 'lucide-react';
 import { isDay, type Op } from './model.ts';
 
 /**
@@ -19,7 +20,7 @@ export function StartDate({ label, className, start, isSet, onOp }: { label: str
   const [draft, setDraft] = useState<string | null>(null);
   return (
     <>
-      <label className={className}>{label}<input type="date" value={draft ?? start} onBlur={() => setDraft(null)}
+      <label className={className}><span className="date-label">{label}</span><input type="date" value={draft ?? start} onBlur={() => setDraft(null)}
         onChange={(e) => { const v = e.target.value; setDraft(v); if (isDay(v) && v >= '2000') onOp({ kind: 'start', start: v }); }} /></label>
       {isSet && <button type="button" className="ghost small date-clear" onClick={() => onOp({ kind: 'start', start: null })}>Clear</button>}
     </>
@@ -45,5 +46,19 @@ export function Popover({ label, children, align = 'left', className = '' }: {
       <button className={`ghost pop-trigger${open ? ' on' : ''}`} aria-expanded={open} onClick={() => setOpen(!open)}>{label}</button>
       {open && <div className={`pop-panel ${align}`}>{children(() => setOpen(false))}</div>}
     </div>
+  );
+}
+
+/** "Fri 29 Jan": a day as the Gantt and the Document bars say it. */
+export const words = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+/** What the Gantt's and the Document's bars say beside the title: "next Monday · delivery Fri 29 Jan". */
+export const deliveryMeta = (isSet: boolean, end?: string) => `${isSet ? '' : 'next Monday · '}${end ? `delivery ${words(end)}` : 'no card has days yet'}`;
+
+/** How a view works, behind an info button at the end of its bar: never a sentence in the bar. */
+export function ViewTip({ children }: { children: ReactNode }) {
+  return (
+    <Popover className="view-tip" align="right" label={<Info size={15} aria-label="How this view works" />}>
+      {() => <div className="pop-section"><p className="view-tip-text">{children}</p></div>}
+    </Popover>
   );
 }

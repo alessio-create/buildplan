@@ -5,8 +5,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { applyOp, newBoard, newWorkspace, type Board } from './model.ts';
 import {
-  MOMENTS, article, italianHolidays, checkProposal, longDate, decodeProposal, encodeProposal, euro, fileSlug, nextMonday, noDash, proposal, schedule, short, split,
+  MOMENTS, article, italianHolidays, checkProposal, longDate, euro, nextMonday, noDash, proposal, schedule, short, split,
 } from './proposal.ts';
+import { decodeShare, encodeShare, shareSlug } from './share.ts';
 
 // gantt.mjs --test: T01 4 h 2 d, T02 6,5 h 3 d after T01, T03 5 h 1 d after T02, T04 the client's, 2 d after T01 and T03.
 const gantt = [
@@ -111,7 +112,7 @@ test('proposal copy: no em dash, a short description, a file name', () => {
   const { ws, b } = testBoard();
   b.name = 'App \u2014 Più bella!';
   assert.ok(!JSON.stringify(proposal(ws, b, opts)).includes('\u2014'));
-  assert.equal(fileSlug(proposal(ws, b, opts)), 'proposta-app-piu-bella');
+  assert.equal(shareSlug(proposal(ws, b, opts)), 'proposta-app-piu-bella');
   // Italian dates: "il 21", "l'8", "Dall'11", "1° marzo"
   assert.equal(`${article('2027-01-08', 'il')}${longDate('2027-01-08')}`, "l'8 gennaio 2027");
   assert.equal(`${article('2027-01-11', 'Dal')}${longDate('2027-01-11')}`, "Dall'11 gennaio 2027");
@@ -124,9 +125,9 @@ test('link: the proposal round-trips through #proposal=, covers left out; a forg
   const first = b.cards[0].id;
   const p = proposal(ws, b, { ...opts, covers: { [first]: 'data:image/png;base64,iVBORw0KGgo=' } });
   assert.ok(p.columns!.some((c) => c.cards.some((k) => k.cover)));
-  const code = await encodeProposal(p);
+  const code = await encodeShare(p);
   assert.match(code, /^[A-Za-z0-9_-]+$/);
-  const back = await decodeProposal(code);
+  const back = await decodeShare(`#share=${code}`);
   const bare = structuredClone(p);
   for (const c of bare.columns!) for (const k of c.cards) delete k.cover;
   assert.deepEqual(back, bare);
@@ -140,7 +141,7 @@ test('link: the proposal round-trips through #proposal=, covers left out; a forg
   assert.equal(forged.columns![0].cards[0].cover, undefined);
   assert.ok(!('extra' in forged));
   assert.throws(() => checkProposal({ v: 2 }), /Not a Buildplan proposal/);
-  await assert.rejects(decodeProposal('not-a-proposal'));
+  await assert.rejects(decodeShare('#proposal=not-a-proposal'));
 });
 
 test('timeline: a dependency on a card without days passes through to what that card waits for', () => {
@@ -164,7 +165,7 @@ test('timeline: a dependency on a card without days passes through to what that 
 test('link: one that inflates past the cap is refused before it is read', async () => {
   const big = { v: 1, client: 'x'.repeat(5000) };
   const code = toB64(await deflate(JSON.stringify(big)));
-  await assert.rejects(decodeProposal(code, 1000), /too long/);
+  await assert.rejects(decodeShare(`#proposal=${code}`, 1000), /too long/);
 });
 const deflate = async (t: string) => new Uint8Array(await new Response(new Blob([t]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer());
 const toB64 = (u: Uint8Array) => btoa(String.fromCharCode(...u)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');

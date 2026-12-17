@@ -105,6 +105,10 @@ export const LABEL_COLORS: [hex: string, name: string][] = [
   ['#22c55e', 'Green'], ['#f59e0b', 'Amber'], ['#d97706', 'Orange'], ['#ef4444', 'Red'], ['#dc2626', 'Crimson'], ['#e24d8b', 'Pink'],
 ];
 export const LABEL_MAX = 40;
+/** The order a card's labels show in everywhere (the board, the card window, the shared pages): phase, priority, type, other. */
+export const LABEL_ORDER: Label['group'][] = ['phase', 'priority', 'type', 'other'];
+/** The labels of `ids` on board `b`, in LABEL_ORDER, each group in the board's order. */
+export const labelsOf = (b: Board, ids: Id[]) => LABEL_ORDER.flatMap((g) => b.labels.filter((l) => l.group === g && ids.includes(l.id)));
 const WORKSPACE_COLORS = ['#3b82f6', '#22c55e', '#f59e0b', '#0ea5e9', '#ef4444', '#14b8a6', '#d97706'];
 
 export function newBoard(name: string): Board {
@@ -219,7 +223,7 @@ export type Op =
   /** A view of the board: a Kanban, a Dashboard with the default tiles (DEFAULT_TILES), a Gantt, or a Document (the board as a plan). */
   | { kind: 'addView'; name: string; type: 'kanban' | 'dashboard' | 'gantt' | 'document'; id?: Id }
   /** Rename, the filter (whole), the tiles (the whole list, a Dashboard's only). Never a card change: nothing is logged. */
-  | { kind: 'view'; viewId: Id; name?: string; filter?: View['filter']; widgets?: Widget[]; lang?: 'en' | 'it' }
+  | { kind: 'view'; viewId: Id; name?: string; filter?: View['filter']; widgets?: Widget[]; lang?: 'en' | 'it'; index?: number }
   /** When the work starts (YYYY-MM-DD, a day that exists); null: next Monday, as before it was set. Never logged on a card. */
   | { kind: 'start'; start: string | null }
   /** Never the board's last Kanban view. */
@@ -646,8 +650,10 @@ export function applyOp(b: Board, op: Op): void {
       if (op.lang !== undefined && (view.type !== 'document' || !oneOf(op.lang, ['en', 'it']))) throw new Error('Only a Document has a language: en or it.');
       if (tiles) view.widgets = tiles;
       if (op.lang === 'it') view.lang = 'it'; else if (op.lang === 'en') delete view.lang;
+      const at = op.index === undefined ? undefined : place(op.index, b.views.length - 1);
       if (n !== undefined) view.name = n;
       if (filter) view.filter = filter;
+      if (at !== undefined) { b.views = b.views.filter((v) => v !== view); b.views.splice(at, 0, view); }
       break;
     }
     case 'deleteView': {

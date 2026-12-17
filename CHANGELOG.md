@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+Phase 12 of [docs/plan.md](docs/plan.md), part A: one Share, any view, the same bar in every view:
+
+- **One Share** for every view: the top bar's (the Document's own "Share with the client" is gone). It opens on the view on screen's share: Document the plan, Gantt the Gantt, Kanban the board, Dashboard its tiles; the proposal from any view.
+- **The Share dialog picks what to send**: Plan, Proposal, Gantt, Board or Dashboard, with the page the client gets beside it and the same PDF, page and link for each. One `Share` with a `kind` (`src/share.ts`), built once; one encoder and decoder; a sanitizer per kind. New links are `#share=`; `#proposal=` and `#plan=` links still open. Hours and prices only in the proposal (a Dashboard's tiles of hours or euro stay out); never comments, activity, files or notes past a description's first paragraph. Test: `src/share.test.ts`.
+- **Who can open it**, in the dialog: anyone with the link, said plainly; choosing people waits for the online sharing.
+- **The same bar in every view**: one row under the top bar, same height and padding: the board's name and a count or the delivery at the left, the view's controls at the right (the Dashboard's filters move up into it). The hint sentences went behind an (i).
+- **Views**: a × on a tab (hover or keyboard) deletes it, asked first; "…" is Manage views (rename, move, delete; the way on a phone); "+ View" is a box as tall as the tabs and adds a Kanban too; a new tab opens with its name in a field. The `view` change takes an `index`.
+- **Labels**: one chip everywhere (a dot of its colour, the name in the text ink, AA on every tint), in the order phase, priority, type, other.
+- A board printed from Share no longer leaves its first page empty.
+
 Phase 11 of [docs/plan.md](docs/plan.md), the plan and the labels:
 
 - **Labels you manage**: from a card's label picker or the board menu (Labels), make, rename, recolour (12 colours, no purple) and move a label between groups; delete it off every card with Undo for 8 seconds. A new **Phase** group (one per card, like Priority). Each change is said in the activity of the cards that have the label. MCP: `create_label`.

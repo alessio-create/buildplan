@@ -2,12 +2,13 @@
 // (proposal), so the money, the dates and what is left out are tested (proposal.test.ts) and the page (Proposal.tsx)
 // only draws it. The schedule and the payments are the ones of progetto-su-misura's gantt.mjs, ported: same input, same
 // numbers. Client copy, in Italian.
-import { cardsIn, isDay, type Board, type Card, type Workspace } from './model.ts';
+import { cardsIn, isDay, labelsOf, type Board, type Card, type Workspace } from './model.ts';
 import { euro } from './dashboard.ts';
 
 export { euro };
 
 export interface Proposal {
+  kind: 'proposal';            // one of the shares (src/share.ts Share)
   v: 1;
   client: string;              // the workspace's name
   board: string;
@@ -190,9 +191,8 @@ export function proposal(ws: Workspace, board: Board, options: ProposalOptions):
   const startOf = new Map(rows.map((t) => [t.card.id, t.start]));
   const timeline: Proposal['timeline'] = rows.map((t) => ({ title: noDash(t.card.title), start: t.start, last: t.last, yours: !((t.card.hours ?? 0) > 0) }));
   const end = timeline.reduce<string | undefined>((a, t) => (!a || t.last > a ? t.last : a), undefined);
-  const labels = new Map(board.labels.map((l) => [l.id, l]));
   return {
-    v: 1, client: noDash(ws.name), board: noDash(board.name), date: options.today, rate: ws.rate,
+    kind: 'proposal', v: 1, client: noDash(ws.name), board: noDash(board.name), date: options.today, rate: ws.rate,
     phases: [...billed].sort((x, y) => byDay(startOf.get(x.id), startOf.get(y.id))).map((c) => ({ title: noDash(c.title), text: short(c.description), hours: c.hours!, euro: cents(c.hours! * ws.rate) })),
     yours: cards.filter((c) => !((c.hours ?? 0) > 0)).map((c) => ({ title: noDash(c.title), text: short(c.description) })),
     hours, total, payments, start: options.start, end, timeline,
@@ -203,7 +203,7 @@ export function proposal(ws: Workspace, board: Board, options: ProposalOptions):
           const cover = options.covers?.[c.id];
           return {
             title: noDash(c.title),
-            labels: c.labelIds.flatMap((id) => { const l = labels.get(id); return l ? [{ name: noDash(l.name), color: l.color }] : []; }),
+            labels: labelsOf(board, c.labelIds).map((l) => ({ name: noDash(l.name), color: l.color })),
             ...(cover ? { cover } : {}),
           };
         }),
@@ -225,10 +225,10 @@ export const article = (iso: string, word: 'il' | 'Dal') => {
 /** "10,5" */
 export const num = (n: number) => n.toLocaleString('it-IT', { maximumFractionDigits: 2 });
 
-// ---------- The link: the proposal packed into the address (#proposal=...) ----------
+// ---------- A share in a link: its data packed into the address (src/share.ts encodeShare, decodeShare) ----------
 
-/** Where a proposal link opens: the public copy of the app, once Alessio turns it on (GitHub Pages; not on yet). */
-export const PROPOSAL_BASE = 'https://alessio-create.github.io/buildplan/';
+/** Where a share link opens: the public copy of the app, once Alessio turns it on (GitHub Pages; not on yet). */
+export const SHARE_BASE = 'https://alessio-create.github.io/buildplan/';
 
 async function pipe(bytes: Uint8Array, stream: CompressionStream | DecompressionStream) {
   const out = new Blob([bytes as BlobPart]).stream().pipeThrough(stream);
@@ -241,14 +241,8 @@ const toBase64Url = (bytes: Uint8Array) => {
 };
 const fromBase64Url = (s: string) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
 
-/** Any page's data as the text after a link's # (#proposal=, #plan=): JSON, deflated, base64url. */
+/** Any page's data as the text after a link's # (#share=, and the older #proposal= and #plan=): JSON, deflated, base64url. */
 export const packLink = async (data: unknown) => toBase64Url(await pipe(new TextEncoder().encode(JSON.stringify(data)), new CompressionStream('deflate-raw')));
-/** The proposal as the text after #proposal=, without the covers (images would make the link too long). */
-export async function encodeProposal(p: Proposal): Promise<string> {
-  return packLink({ ...p, columns: p.columns?.map((c) => ({ ...c, cards: c.cards.map(({ cover: _, ...k }) => k) })) });
-}
-/** The proposal in a link, checked: anyone can write a link, so only the fields above, of the right kind, come through. */
-export const decodeProposal = async (code: string, cap = 1 << 20): Promise<Proposal> => checkProposal(await unpackLink(code, cap));
 /** A link's data, unchecked: inflated up to `cap` bytes (a link that inflates past it is refused before it is read). */
 export async function unpackLink(code: string, cap = 1 << 20): Promise<unknown> {
   const reader = new Blob([fromBase64Url(code) as BlobPart]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader();
@@ -269,14 +263,15 @@ export const N = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? 
 export const A = (v: unknown) => (Array.isArray(v) ? v.slice(0, 500) : []);
 export const D = (v: unknown) => (isDay(v) ? v : '');
 /** A colour goes into a style: only #rgb to #rrggbbaa. */
-const C = (v: unknown) => (typeof v === 'string' && /^#[0-9a-f]{3,8}$/i.test(v) ? v : '#8f8f8f');
+export const C = (v: unknown) => (typeof v === 'string' && /^#[0-9a-f]{3,8}$/i.test(v) ? v : '#8f8f8f');
 const IMG = /^data:image\/(?:png|jpeg|gif|webp);base64,[a-z0-9+/=]+$/i;
 
+/** A proposal from a link, checked: anyone can write a link, so only the fields above, of the right kind, come through. */
 export function checkProposal(raw: unknown): Proposal {
   const r = O(raw);
   if (r.v !== 1 || !D(r.start)) throw new Error('Not a Buildplan proposal.');
   return {
-    v: 1, client: S(r.client, 200), board: S(r.board, 200), date: D(r.date), rate: N(r.rate),
+    kind: 'proposal', v: 1, client: S(r.client, 200), board: S(r.board, 200), date: D(r.date), rate: N(r.rate),
     phases: A(r.phases).map((x) => { const o = O(x); return { title: S(o.title, 500), text: S(o.text, 400), hours: N(o.hours), euro: N(o.euro) }; }),
     yours: A(r.yours).map((x) => { const o = O(x); return { title: S(o.title, 500), text: S(o.text, 400) }; }),
     hours: N(r.hours), total: N(r.total),
@@ -299,6 +294,3 @@ export function checkProposal(raw: unknown): Proposal {
     } : {}),
   };
 }
-
-/** The page's file name: "proposta-<board>.html". */
-export const fileSlug = (p: Proposal) => `proposta-${(p.board || 'buildplan').normalize('NFD').replace(/[^\w\s-]/g, '').trim().toLowerCase().replace(/[\s_-]+/g, '-').slice(0, 60) || 'buildplan'}`;

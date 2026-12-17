@@ -1,0 +1,205 @@
+// Share any view (docs/plan.md, phase 12): what goes to the client, built once from the board as a Share, then sent
+// by one of the outputs (Proposal.tsx ShareDialog: PDF, page, link). A Share is one of five kinds, each worked out here
+// or beside its view in one pure function, each checked on the way back in from a link by its own sanitizer: anyone can
+// write a link. Never in any kind: comments, activity, attachments (a proposal's covers apart, never in a link), notes
+// after a description's first paragraph. Hours and prices only in the proposal. Tested in share.test.ts.
+import { cardsIn, labelsOf, type Board, type View, type Workspace } from './model.ts';
+import { A, C, D, N, O, S, boardSchedule, checkProposal, noDash, packLink, proposal, unpackLink, type Proposal } from './proposal.ts';
+import { checkPlan, phasesOf, plan, type Lang, type Plan } from './plan.ts';
+import { autoTitle, tileData } from './dashboard.ts';
+
+export type ShareKind = Share['kind'];
+
+/** What every shared page starts with: whose, what, made when (YYYY-MM-DD). */
+interface Head { v: 1; client: string; board: string; date: string }
+
+/** The Gantt: the cards with days as bars, by phase in the order the work happens. No hours, no people. */
+export interface GanttShare extends Head {
+  kind: 'gantt';
+  start: string;               // when the work starts
+  end?: string;                // the last working day of the last bar
+  phases: { name: string; color?: string; bars: { title: string; start: string; last: string; days: number; yours: boolean }[] }[];
+  /** How many cards have no days: not drawn. */
+  undated: number;
+}
+
+/** The Kanban: columns with their cards' titles, labels, due dates and checklist counts. Nothing else of a card. */
+export interface BoardShare extends Head {
+  kind: 'board';
+  columns: { name: string; color: string; cards: { title: string; labels: { name: string; color: string }[]; due?: string; done?: number; items?: number }[] }[];
+}
+
+/**
+ * A Dashboard view's tiles as they are now (its filter on). Only the tiles that count cards or checklist items: a tile
+ * of hours or euro stays out (`left` says how many), as hours and prices go only in a proposal.
+ */
+export interface DashboardShare extends Head {
+  kind: 'dashboard';
+  view: string;                // the view's name
+  cards: number;               // the cards its filter lets through
+  tiles: { title: string; kind: 'pie' | 'bar' | 'total' | 'progress'; total: number; done: number; items: number; slices: { name: string; color: string; value: number }[] }[];
+  left: number;
+}
+
+/** What a share sends: one of these, told apart by `kind`. Built once (buildShare); every output reads the same one. */
+export type Share = Plan | Proposal | GanttShare | BoardShare | DashboardShare;
+
+export interface ShareOptions {
+  today: string;               // YYYY-MM-DD
+  start: string;               // the board's start (proposal.ts startOf)
+  lang: Lang;                  // the plan's
+  withBoard: boolean;          // the proposal's board section
+  covers?: Record<string, string>; // the proposal's card covers, as data URLs
+  dashboard?: View;            // the Dashboard view whose tiles go
+}
+
+/** The share of `kind` for `board` of `ws`. */
+export function buildShare(kind: ShareKind, ws: Workspace, board: Board, o: ShareOptions): Share {
+  const head = { v: 1 as const, client: noDash(ws.name), board: noDash(board.name), date: o.today };
+  const cards = board.columns.flatMap((col) => cardsIn(board, col.id));
+  switch (kind) {
+    case 'plan': return plan(ws, board, { today: o.today, lang: o.lang });
+    case 'proposal': return proposal(ws, board, { start: o.start, withBoard: o.withBoard, today: o.today, covers: o.covers });
+    case 'gantt': {
+      const rows = boardSchedule(board, o.start);
+      const when = new Map(rows.map((r) => [r.card.id, r]));
+      const groups = phasesOf(board, rows.map((r) => r.card), when);
+      return {
+        kind, ...head, start: o.start, ...(rows.length > 0 && { end: rows.reduce((a, r) => (r.last > a ? r.last : a), rows[0].last) }),
+        phases: groups.map((g) => ({
+          name: g.label ? noDash(g.label.name) : groups.length > 1 ? 'No phase' : 'Activities', ...(g.label && { color: g.label.color }),
+          bars: g.cards.map((c) => ({ title: noDash(c.title), start: when.get(c.id)!.start, last: when.get(c.id)!.last, days: c.days!, yours: !((c.hours ?? 0) > 0) })),
+        })),
+        undated: cards.filter((c) => !((c.days ?? 0) > 0)).length,
+      };
+    }
+    case 'board': return {
+      kind, ...head,
+      columns: board.columns.map((col) => ({
+        name: noDash(col.name), color: col.color,
+        cards: cardsIn(board, col.id).map((c) => {
+          const items = c.checklists.flatMap((l) => l.items);
+          return {
+            title: noDash(c.title), labels: labelsOf(board, c.labelIds).map((l) => ({ name: noDash(l.name), color: l.color })),
+            ...(c.due && { due: c.due }), ...(items.length > 0 && { done: items.filter((i) => i.done).length, items: items.length }),
+          };
+        }),
+      })),
+    };
+    case 'dashboard': {
+      const v = o.dashboard;
+      if (!v || v.type !== 'dashboard') throw new Error('This board has no Dashboard view: add one with + View.');
+      const tiles = v.widgets ?? [];
+      // Never people, never hours or euro: a tile by person is left out; a progress tile sends only its done and items,
+      // whatever measure or grouping it kept from before it was switched to Progress.
+      const counted = tiles.filter((w) => w.kind === 'progress' || (w.measure === 'cards' && w.by !== 'who'));
+      return {
+        kind, ...head, view: noDash(v.name), cards: tileData(board, ws.rate, { by: 'column', measure: 'cards' }, v.filter, o.today).cards,
+        tiles: counted.map((w) => {
+          const title = noDash(w.title ?? autoTitle(w));
+          if (w.kind === 'progress') {
+            const d = tileData(board, 0, { by: 'column', measure: 'cards' }, v.filter, o.today);
+            return { title, kind: w.kind, total: 0, done: d.done, items: d.items, slices: [] };
+          }
+          const d = tileData(board, 0, w, v.filter, o.today);
+          return { title, kind: w.kind, total: d.total, done: d.done, items: d.items, slices: d.slices.map((s) => ({ name: noDash(s.name), color: s.color, value: s.value })) };
+        }),
+        left: tiles.length - counted.length,
+      };
+    }
+  }
+}
+
+// ---------- The link: #share=<the share, packed>; the older #proposal= and #plan= still open ----------
+
+/** The share as the text after #share=: a proposal without its covers (images make a link too long), a plan without ids. */
+export function encodeShare(s: Share): Promise<string> {
+  if (s.kind === 'proposal') return packLink({ ...s, columns: s.columns?.map((c) => ({ ...c, cards: c.cards.map(({ cover: _, ...k }) => k) })) });
+  if (s.kind === 'plan') return packLink({ ...s, phases: s.phases.map(({ labelId: _, ...f }) => ({ ...f, activities: f.activities.map(({ id: _, ...a }) => a) })), yours: s.yours.map(({ id: _, ...a }) => a) });
+  return packLink(s);
+}
+
+const head = (r: Record<string, unknown>) => ({ v: 1 as const, client: S(r.client, 200), board: S(r.board, 200), date: D(r.date) });
+const label = (x: unknown) => { const l = O(x); return { name: S(l.name, 120), color: C(l.color) }; };
+
+export function checkGantt(raw: unknown): GanttShare {
+  const r = O(raw);
+  if (r.v !== 1 || !D(r.start)) throw new Error('Not a Buildplan timeline.');
+  return {
+    kind: 'gantt', ...head(r), start: D(r.start), ...(D(r.end) >= D(r.start) && { end: D(r.end) }),
+    phases: A(r.phases).map((x) => {
+      const o = O(x);
+      const color = typeof o.color === 'string' && /^#[0-9a-f]{3,8}$/i.test(o.color) ? o.color : undefined;
+      return {
+        name: S(o.name, 200), ...(color && { color }),
+        bars: A(o.bars).map((y) => { const b = O(y); return { title: S(b.title, 500), start: D(b.start), last: D(b.last), days: N(b.days), yours: b.yours === true }; })
+          .filter((b) => b.start && b.last && b.start <= b.last),
+      };
+    }),
+    undated: N(r.undated),
+  };
+}
+
+export function checkBoard(raw: unknown): BoardShare {
+  const r = O(raw);
+  if (r.v !== 1) throw new Error('Not a Buildplan board.');
+  return {
+    kind: 'board', ...head(r),
+    columns: A(r.columns).map((x) => {
+      const o = O(x);
+      return {
+        name: S(o.name, 200), color: C(o.color),
+        cards: A(o.cards).map((y) => {
+          const k = O(y);
+          const items = N(k.items), done = Math.min(N(k.done), items);
+          return { title: S(k.title, 500), labels: A(k.labels).map(label), ...(D(k.due) && { due: D(k.due) }), ...(items > 0 && { done, items }) };
+        }),
+      };
+    }),
+  };
+}
+
+export function checkDashboard(raw: unknown): DashboardShare {
+  const r = O(raw);
+  if (r.v !== 1) throw new Error('Not a Buildplan dashboard.');
+  const kinds = ['pie', 'bar', 'total', 'progress'] as const;
+  return {
+    kind: 'dashboard', ...head(r), view: S(r.view, 200), cards: N(r.cards),
+    tiles: A(r.tiles).map((x) => {
+      const t = O(x);
+      const items = Math.max(0, N(t.items));
+      return {
+        title: S(t.title, 200), kind: kinds.find((k) => k === t.kind) ?? 'total', total: Math.max(0, N(t.total)), done: Math.min(Math.max(0, N(t.done)), items), items,
+        slices: A(t.slices).map((y) => { const s = O(y); return { name: S(s.name, 200), color: C(s.color), value: Math.max(0, N(s.value)) }; }).filter((s) => s.value > 0),
+      };
+    }),
+    left: N(r.left),
+  };
+}
+
+/** One sanitizer per kind: only its fields, of the right type, come through. */
+const CHECK: Record<ShareKind, (raw: unknown) => Share> = { plan: checkPlan, proposal: checkProposal, gantt: checkGantt, board: checkBoard, dashboard: checkDashboard };
+
+/** Is this address's hash a share link: #share=, or an older #proposal= or #plan=? */
+export const isShareLink = (hash: string) => /^#(share|proposal|plan)=/.test(hash);
+
+/** The share in a link's hash, checked. An older #proposal= or #plan= link carries no kind: its name says it. */
+export async function decodeShare(hash: string, cap = 1 << 20): Promise<Share> {
+  const m = /^#(share|proposal|plan)=([A-Za-z0-9_-]*)$/.exec(hash);
+  if (!m) throw new Error('Not a Buildplan link.');
+  const raw = await unpackLink(m[2], cap);
+  const kind = m[1] === 'share' ? O(raw).kind : m[1];
+  if (typeof kind !== 'string' || !Object.hasOwn(CHECK, kind)) throw new Error('Not a Buildplan link.');
+  return CHECK[kind as ShareKind](raw);
+}
+
+// ---------- Its page: language, title, file name ----------
+
+/** The page's language: the proposal is Italian, the plan its own, the rest English. */
+export const shareLang = (s: Share): Lang => (s.kind === 'proposal' ? 'it' : s.kind === 'plan' ? s.lang : 'en');
+/** What the page is called, as its eyebrow says it. */
+export const shareName = (s: Share) => ({ proposal: 'Proposta', plan: s.kind === 'plan' && s.lang === 'it' ? 'Piano di lavoro' : 'Plan', gantt: 'Timeline', board: 'Board', dashboard: 'Dashboard' })[s.kind];
+/** The page's title: "Timeline · App prenotazioni · Studio Rossi". */
+export const shareTitle = (s: Share) => `${shareName(s)} · ${s.board} · ${s.client}`;
+/** The page's file name: "proposta-<board>", "plan-<board>" or "piano-<board>", "timeline-", "board-", "dashboard-". */
+export const shareSlug = (s: Share) => `${s.kind === 'proposal' ? 'proposta' : s.kind === 'plan' ? (s.lang === 'it' ? 'piano' : 'plan') : s.kind === 'gantt' ? 'timeline' : s.kind}-${(s.board || 'buildplan').normalize('NFD').replace(/[^\w\s-]/g, '').trim().toLowerCase().replace(/[\s_-]+/g, '-').slice(0, 60) || 'buildplan'}`;

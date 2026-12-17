@@ -1,11 +1,11 @@
 // The board's views and the Dashboard view.
-// ViewTabs, in the middle of the top bar: the board's saved views as tabs, "+ View" adds a Dashboard, a Gantt or a Document; the open view's
-// menu renames or deletes it (never the board's last Kanban view, src/model.ts).
+// ViewTabs, in the middle of the top bar: the board's saved views as tabs, each with a × to delete it; "…" renames, moves or deletes any
+// of them; "+ View" adds a Kanban, a Dashboard, a Gantt or a Plan (never deleting the board's last Kanban view, src/model.ts).
 // Dashboard: tiles over the dot grid, like an Airtable interface. Each tile's numbers come from tileData (src/dashboard.ts);
 // here they are only drawn, in plain SVG and CSS. The filter row above the tiles scopes every tile; it is saved in the view.
 // Every change is an Op ({ kind: 'view' }), applied at once by App and saved by the server.
 import { useState, type ReactNode } from 'react';
-import { ChartBar, ChartGantt, FileText, ChartPie, Check, Ellipsis, ListChecks, Pencil, Plus, Sigma, Trash2, X } from 'lucide-react';
+import { ChartBar, ChartGantt, ChartPie, Check, ChevronDown, ChevronUp, Ellipsis, FileText, ListChecks, Pencil, Plus, Sigma, Trash2, X } from 'lucide-react';
 import { Popover } from './Bar.tsx';
 import { NameField, type Doomed } from './BoardMenu.tsx';
 import { BYS, KINDS, MEASURES, autoTitle, euro, measured, people, shares, tileData, type TileData } from './dashboard.ts';
@@ -22,37 +22,68 @@ const NEW_TILE: Record<Widget['kind'], Omit<Widget, 'id' | 'kind'>> = {
 
 // ---------- The views, in the top bar ----------
 
+/** Each kind of view: its icon, the name a new one gets, what it is in a line ("+ View" lists them). */
+const VIEW_KINDS: [Exclude<View['type'], 'list'>, string, string][] = [
+  ['kanban', 'Kanban', 'cards in columns'], ['dashboard', 'Dashboard', 'tiles of numbers'],
+  ['gantt', 'Gantt', 'cards over working days'], ['document', 'Plan', 'the document for the client'],
+];
+const viewIcon = (type: View['type'], size = 14) => (type === 'dashboard' ? <ChartPie size={size} /> : type === 'gantt' ? <ChartGantt size={size} /> : type === 'document' ? <FileText size={size} /> : <ColumnsIcon />);
+
+/**
+ * The board's views as tabs. A tab shows a × on hover or keyboard focus to delete it (asked first); "…" lists every
+ * view to rename, move or delete, the way on a phone; "+ View" adds one of the four kinds, opens it and puts its name in
+ * a field. The board's last Kanban stays (src/model.ts): it has no ×, and its Delete is off.
+ */
 export function ViewTabs({ board, current, onPick, onOp, onAskDelete }: {
   board: Board; current: View; onPick: (id: string) => void; onOp: (op: Op) => void; onAskDelete: (what: Doomed) => void;
 }) {
-  const [renaming, setRenaming] = useState(false);
-  const lastKanban = current.type === 'kanban' && board.views.filter((v) => v.type === 'kanban').length === 1;
-  const add = (type: 'dashboard' | 'gantt' | 'document') => {
+  const [renaming, setRenaming] = useState<string | null>(null); // the tab whose name is in a field
+  const [listRenaming, setListRenaming] = useState<string | null>(null); // the row of "…" whose name is in a field
+  const kept = (v: View) => v.type === 'kanban' && board.views.filter((x) => x.type === 'kanban').length === 1;
+  const add = (type: Exclude<View['type'], 'list'>) => {
     const id = newId();
-    const name = type === 'dashboard' ? 'Dashboard' : type === 'gantt' ? 'Gantt' : 'Plan';
+    const name = VIEW_KINDS.find(([t]) => t === type)![1];
     const n = board.views.filter((v) => v.type === type).length;
     onOp({ kind: 'addView', name: n ? `${name} ${n + 1}` : name, type, id });
     onPick(id);
+    setRenaming(id);
   };
+  const ask = (v: View) => onAskDelete({ kind: 'view', view: v.id, name: v.name });
   return (
     <nav className="view-tabs" aria-label="Views">
       <div className="seg views" role="tablist">
-        {board.views.map((v) => (v.id === current.id && renaming
+        {board.views.map((v) => (v.id === renaming
           ? <NameField key={v.id} value={v.name} label="View name" className="view-name-field" autoFocus
-            onSave={(name) => onOp({ kind: 'view', viewId: v.id, name })} onDone={() => setRenaming(false)} />
+            onSave={(name) => onOp({ kind: 'view', viewId: v.id, name })} onDone={() => setRenaming(null)} />
           : (
-            <button key={v.id} type="button" role="tab" aria-selected={v.id === current.id} className={v.id === current.id ? 'on' : ''}
-              title={v.name} onClick={() => onPick(v.id)} onDoubleClick={() => { onPick(v.id); setRenaming(true); }}>
-              {v.type === 'dashboard' ? <ChartPie size={14} /> : v.type === 'gantt' ? <ChartGantt size={14} /> : v.type === 'document' ? <FileText size={14} /> : <ColumnsIcon />}<span>{v.name}</span>
-            </button>
+            <div key={v.id} className={`view-tab${v.id === current.id ? ' on' : ''}`}>
+              <button type="button" role="tab" aria-selected={v.id === current.id} className={v.id === current.id ? 'on' : ''}
+                title={`${v.name}: double-click to rename`} onClick={() => onPick(v.id)} onDoubleClick={() => { onPick(v.id); setRenaming(v.id); }}>
+                {viewIcon(v.type)}<span>{v.name}</span>
+              </button>
+              {!kept(v) && <button type="button" className="view-x" aria-label={`Delete view ${v.name}`} title={`Delete ${v.name}`} onClick={() => ask(v)}><X size={12} /></button>}
+            </div>
           )))}
       </div>
-      <Popover className="view-menu" align="right" label={<Ellipsis size={15} aria-label={`${current.name} view menu`} />}>
-        {(close) => (
+      <Popover className="view-menu" align="right" label={<Ellipsis size={15} aria-label="Manage views" />}>
+        {() => (
           <div className="pop-section">
-            <button type="button" className="pop-item compact" onClick={() => { close(); setRenaming(true); }}><Pencil size={14} /> Rename {current.name}</button>
-            <button type="button" className="pop-item compact danger" disabled={lastKanban} title={lastKanban ? 'A board keeps one Kanban view at least' : undefined}
-              onClick={() => { close(); onAskDelete({ kind: 'view', view: current.id, name: current.name }); }}><Trash2 size={14} /> Delete view</button>
+            <div className="pop-label">Manage views</div>
+            <ul className="vm-list">
+              {board.views.map((v, i) => (
+                <li key={v.id} className={`vm-row${v.id === current.id ? ' on' : ''}`}>
+                  {viewIcon(v.type)}
+                  {listRenaming === v.id
+                    ? <NameField value={v.name} label="View name" className="vm-field" autoFocus onSave={(name) => onOp({ kind: 'view', viewId: v.id, name })} onDone={() => setListRenaming(null)} />
+                    : <button type="button" className="vm-name" title={`Open ${v.name}`} onClick={() => onPick(v.id)}>{v.name}</button>}
+                  <button type="button" className="ghost icon small" aria-label={`Rename ${v.name}`} title="Rename" onClick={() => setListRenaming(v.id)}><Pencil size={13} /></button>
+                  <button type="button" className="ghost icon small" aria-label={`Move ${v.name} left`} title="Move left" disabled={i === 0} onClick={() => onOp({ kind: 'view', viewId: v.id, index: i - 1 })}><ChevronUp size={14} /></button>
+                  <button type="button" className="ghost icon small" aria-label={`Move ${v.name} right`} title="Move right" disabled={i === board.views.length - 1} onClick={() => onOp({ kind: 'view', viewId: v.id, index: i + 1 })}><ChevronDown size={14} /></button>
+                  <button type="button" className="ghost icon small danger" aria-label={`Delete ${v.name}`} disabled={kept(v)}
+                    title={kept(v) ? 'A board keeps one Kanban view at least' : 'Delete'} onClick={() => ask(v)}><Trash2 size={13} /></button>
+                </li>
+              ))}
+            </ul>
           </div>
         )}
       </Popover>
@@ -60,9 +91,9 @@ export function ViewTabs({ board, current, onPick, onOp, onAskDelete }: {
         {(close) => (
           <div className="pop-section">
             <div className="pop-label">Add a view of this board</div>
-            <button type="button" className="pop-item compact" onClick={() => { close(); add('dashboard'); }}><ChartPie size={14} /> Dashboard<small>tiles of numbers</small></button>
-            <button type="button" className="pop-item compact" onClick={() => { close(); add('gantt'); }}><ChartGantt size={14} /> Gantt<small>cards over working days</small></button>
-            <button type="button" className="pop-item compact" onClick={() => { close(); add('document'); }}><FileText size={14} /> Document<small>the plan, for the client</small></button>
+            {VIEW_KINDS.map(([type, name, what]) => (
+              <button key={type} type="button" className="pop-item compact" onClick={() => { close(); add(type); }}>{viewIcon(type, 15)} {name}<small>{what}</small></button>
+            ))}
           </div>
         )}
       </Popover>
@@ -90,18 +121,18 @@ export default function Dashboard({ board, rate, view, title, onOp }: { board: B
   };
   return (
     <section className="dashboard" aria-label={`${title}, ${view.name}`}>
-      <div className="db-head">
-        <h1 className="db-title">{title}</h1>
-        <span className="db-total">{shown === 1 ? '1 card' : `${shown} cards`}{filtering && ` of ${board.cards.length}`}</span>
-      </div>
-      <div className="db-filters" role="toolbar" aria-label="Filter the tiles">
-        <FilterPick name="Labels" on={f.labelIds ?? []} onToggle={(id) => toggle('labelIds', id)}
-          options={board.labels.map((l) => ({ id: l.id, name: l.name, color: l.color }))} />
-        <FilterPick name="People" on={f.who ?? []} onToggle={(id) => toggle('who', id)}
-          options={[...new Set([...people(board), ...(f.who ?? [])])].map((p) => ({ id: p, name: p }))} />
-        <FilterPick name="Columns" on={f.columnIds ?? []} onToggle={(id) => toggle('columnIds', id)}
-          options={board.columns.map((c) => ({ id: c.id, name: c.name, color: c.color }))} />
-        {filtering && <button type="button" className="ghost small" onClick={() => setFilter({})}><X size={13} /> Clear filters</button>}
+      <div className="db-head view-bar">
+        <h1 className="db-title view-title">{title}</h1>
+        <span className="db-total view-meta">{shown === 1 ? '1 card' : `${shown} cards`}{filtering && ` of ${board.cards.length}`}</span>
+        <div className="db-filters view-tools" role="toolbar" aria-label="Filter the tiles">
+          <FilterPick name="Labels" on={f.labelIds ?? []} onToggle={(id) => toggle('labelIds', id)}
+            options={board.labels.map((l) => ({ id: l.id, name: l.name, color: l.color }))} />
+          <FilterPick name="People" on={f.who ?? []} onToggle={(id) => toggle('who', id)}
+            options={[...new Set([...people(board), ...(f.who ?? [])])].map((p) => ({ id: p, name: p }))} />
+          <FilterPick name="Columns" on={f.columnIds ?? []} onToggle={(id) => toggle('columnIds', id)}
+            options={board.columns.map((c) => ({ id: c.id, name: c.name, color: c.color }))} />
+          {filtering && <button type="button" className="ghost small" onClick={() => setFilter({})}><X size={13} /> Clear filters</button>}
+        </div>
       </div>
       <div className="db-grid">
         {tiles.map((w) => (

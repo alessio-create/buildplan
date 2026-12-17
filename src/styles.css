@@ -77,6 +77,17 @@ textarea::-webkit-resizer { background: transparent; }
 .switch:checked::after { transform: translateX(14px); background: var(--bg); }
 .switch:disabled { opacity: 0.45; cursor: default; }
 kbd { display: inline-grid; place-items: center; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 6px; border: 1px solid var(--line-strong); border-bottom-width: 2px; background: var(--raise); font: 500 11px 'JetBrains Mono Variable', monospace; color: var(--text); }
+/*
+ * A label, wherever it shows (a card on the board, the card window; the shared pages draw the same on the sheet): a dot in
+ * its colour, the name in the text ink (AA on every tint), on a faint tint of its colour with a hairline of it. Square-ish,
+ * so it never reads as a button. The order on a card: phase, priority, type, other (model.ts labelsOf).
+ */
+.chip {
+  display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 8px 0 7px; border-radius: 6px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+  font-size: 12px; font-weight: 550; line-height: 1; color: var(--text);
+  background: color-mix(in oklab, var(--a) 14%, var(--surface)); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--a) 32%, transparent);
+}
+.chip::before { content: ''; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--a); }
 
 /* ---------- Top bar: the board (left), the views (centre), Display and Share (right) ---------- */
 .bar {
@@ -117,6 +128,37 @@ kbd { display: inline-grid; place-items: center; min-width: 22px; height: 22px; 
 @media (max-width: 640px) {
   :where(.ghost, .primary, .seg button, .tabs button, .chat-starter, .send, .pop-item.compact, .claude-toggle) { position: relative; }
   :is(.ghost, .primary, .seg button, .tabs button, .chat-starter, .send, .pop-item.compact, .claude-toggle)::after { content: ''; position: absolute; left: 50%; top: 50%; width: max(100%, 40px); height: max(100%, 40px); transform: translate(-50%, -50%); }
+}
+
+/*
+ * ---------- A view's bar: one row under the top bar, the same in every view ----------
+ * The board's name and a mono count or date at the left; the view's own controls at the right, 28px high; how the view
+ * works behind an info button (ViewTip), never a sentence in the bar. Under 720px the controls take their own row.
+ */
+.view-bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-width: 0; min-height: 56px; padding: 10px 24px; border-bottom: 1px solid var(--line); background: var(--bg); }
+.view-bar .view-title { margin: 0; min-width: 0; flex: 0 1 auto; font-size: 18px; font-weight: 650; letter-spacing: -0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.view-bar .view-meta { flex: none; font: 500 11.5px 'JetBrains Mono Variable', ui-monospace, monospace; color: var(--muted); white-space: nowrap; }
+.view-bar .view-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; margin-left: auto; min-width: 0; }
+.view-tools .db-filter .pop-panel { left: auto; right: 0; }
+.view-tools .view-date { display: flex; align-items: center; gap: 8px; margin-right: 2px; font-size: 12.5px; color: var(--muted); }
+.view-tools .view-date input { height: 28px; padding: 0 8px; border-radius: 8px; border: 1px solid var(--line-strong); background: var(--raise); color: var(--text); font-size: 12.5px; }
+.view-tools .date-clear { height: 28px; }
+.view-tools .seg { padding: 2px; border-radius: 9px; }
+.view-tools .seg button { height: 22px; padding: 0 10px; font-size: 12px; }
+.view-tools .view-tip .pop-trigger { width: 28px; height: 28px; padding: 0; justify-content: center; color: var(--muted); }
+.view-tools .view-tip .pop-trigger:hover, .view-tools .view-tip .pop-trigger.on { color: var(--text); }
+.view-tip .pop-panel { width: 280px; }
+.view-tip .view-tip-text { margin: 0; padding: 4px 6px; font-size: 13px; line-height: 1.5; color: var(--text); }
+@media (max-width: 720px) {
+  .view-bar { min-height: 0; padding: 10px 16px; }
+  .view-bar .view-tools { flex: 1 1 100%; justify-content: flex-start; margin-left: 0; }
+  .view-tools .db-filter .pop-panel { left: 0; right: auto; }
+  .view-tools .view-tip { margin-left: auto; }
+  .view-tools .seg button { padding: 0 8px; }
+  .view-tools .date-clear { padding: 0 6px; }
+  /* one row on a phone: the date field speaks for itself, its word kept for a screen reader */
+  .view-tools .date-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .view-tools .view-tip .pop-panel { right: 0; left: auto; width: min(280px, calc(100vw - 32px)); }
 }
 
 /* ---------- Menus ---------- */
@@ -318,36 +360,64 @@ span.studio-icon { display: inline-flex; }
   .chat-thread > *, .chat-queued, .chat-text.live > :last-child::after, .chat-text.live li::after, .chat-dots::after { animation: none !important; }
 }
 
-/* ---------- Share as a proposal (Proposal.tsx): the choices on the left, the proposal as the client will read it on the right ---------- */
+/* ---------- Share (Proposal.tsx): what to send, its options, who can open it, the outputs on the left; the page as the client reads it on the right ---------- */
 dialog.share-back { background: rgba(0, 0, 0, 0.62); }
 .share {
-  width: min(1240px, calc(100% - 32px)); height: calc(100dvh - 32px); display: grid; grid-template-columns: 300px minmax(0, 1fr); overflow: hidden;
+  width: min(1240px, calc(100% - 32px)); height: calc(100dvh - 32px); display: grid; grid-template-columns: 320px minmax(0, 1fr); overflow: hidden;
   border-radius: 16px; border: 1px solid var(--line-strong); background: var(--surface); box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
 }
-.share-side { display: flex; flex-direction: column; gap: 14px; min-height: 0; overflow-y: auto; padding: 16px 18px 20px; border-right: 1px solid var(--line); }
+.share-side { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--line); }
+.share-scroll { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; padding: 16px 18px 18px; }
 .share-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .share-head h2 { margin: 0; font-size: 17px; }
-.share-hint, .share-warn { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--muted); }
-.share-warn { padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line-strong); color: var(--text); }
-.share-warn a { display: inline-flex; align-items: center; gap: 4px; color: var(--text); }
+.share-label { margin: 0 0 6px; padding: 0; font: 600 11px 'JetBrains Mono Variable', ui-monospace, monospace; letter-spacing: 0.07em; text-transform: uppercase; color: var(--muted); }
+/* What to send: five rows, one picked; a radio of the browser's own (arrow keys move it), drawn as the row. */
+.share-kinds { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0; border: 0; min-width: 0; }
+.share-kind { position: relative; display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 6px 10px; border-radius: 9px; border: 1px solid transparent; cursor: pointer; color: var(--muted); }
+.share-kind input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: inherit; }
+.share-kind svg { flex: none; }
+.share-kind span { display: flex; flex-direction: column; min-width: 0; }
+.share-kind b { font-size: 13.5px; font-weight: 600; color: var(--text); }
+.share-kind small { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.share-kind:hover:not(.off) { background: var(--hover); }
+.share-kind.on { background: var(--raise); border-color: var(--line-strong); color: var(--text); }
+.share-kind.on small { color: var(--muted); }
+.share-kind:has(input:focus-visible) { outline: 2px solid #e6e6e6; outline-offset: 2px; }
+.share-kind.off { opacity: 0.5; cursor: default; }
+.share-hint { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--muted); }
+.share-hint a { display: inline-flex; align-items: center; gap: 4px; color: var(--text); }
 .share-field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--muted); }
-.share-field input { height: 34px; padding: 0 10px; border-radius: 9px; border: 1px solid var(--line-strong); background: var(--raise); color-scheme: dark; }
+.share-field :is(input, select) { height: 34px; padding: 0 10px; border-radius: 9px; border: 1px solid var(--line-strong); background: var(--raise); color: var(--text); color-scheme: dark; }
 .share-check { display: flex; align-items: center; gap: 8px; font-size: 13.5px; }
 .share-check input { width: 16px; height: 16px; margin: 0; accent-color: var(--text); }
+.share-lang { align-self: flex-start; }
 .share-notes { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 10px 12px 10px 26px; border-radius: 10px; background: var(--raise); font-size: 12.5px; line-height: 1.45; color: var(--muted); }
-.share-actions { display: flex; flex-direction: column; gap: 8px; }
-.share-actions button { justify-content: center; height: 36px; }
+/* Who can open it: one choice today, said plainly; room for choosing people once shared pages live online. */
+.share-who { display: flex; flex-direction: column; gap: 8px; padding-top: 14px; border-top: 1px solid var(--line); }
+.share-who .share-label { margin: 0; }
+.share-access { display: flex; align-items: flex-start; gap: 10px; margin: 0; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line-strong); }
+.share-access svg { flex: none; margin-top: 2px; color: var(--muted); }
+.share-access span { display: flex; flex-direction: column; gap: 2px; }
+.share-access b { font-size: 13.5px; font-weight: 600; }
+.share-access small { font-size: 12.5px; line-height: 1.45; color: var(--muted); }
+/* The outputs, always in sight at the foot of the column. */
+.share-actions { flex: none; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 14px 18px 16px; border-top: 1px solid var(--line); background: var(--surface); }
+.share-actions button { justify-content: center; height: 36px; padding: 0 8px; white-space: nowrap; }
+.share-actions .primary { grid-column: 1 / -1; }
 .share-actions .ghost { border-color: var(--line-strong); }
+.share-offline { grid-column: 1 / -1; margin: -2px 0 0; font-size: 12px; color: var(--muted); }
 .share-said { margin: -4px 0 0; font-size: 12.5px; color: var(--ok); }
 .share-preview { min-height: 0; overflow-y: auto; background: #0f0f0f; }
 .pp-foot { display: flex; align-items: center; gap: 8px; }
 .pp-foot .ghost { flex: none; }
 @media (max-width: 760px) {
   .share { grid-template-columns: minmax(0, 1fr); grid-auto-rows: max-content; overflow-y: auto; }
-  .share-side { overflow: visible; border-right: 0; border-bottom: 1px solid var(--line); }
+  .share-side { border-right: 0; border-bottom: 1px solid var(--line); }
+  .share-scroll { overflow: visible; }
+  .share-actions { position: sticky; bottom: 0; z-index: 1; }
   .share-preview { overflow: visible; }
 }
-/* The page a #proposal= link opens: the proposal on the page's own scroll, a print button above it. */
+/* The page a share link opens (#share=, and the older #proposal= and #plan=): the share on the page's own scroll, a print button above it. */
 .pp-page { min-height: 100%; background: #0f0f0f; }
 .pp-bar {
   position: sticky; top: 0; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; max-width: 880px; margin: 0 auto; padding: 12px 16px;

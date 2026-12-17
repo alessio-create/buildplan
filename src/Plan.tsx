@@ -1,12 +1,12 @@
 // The board as a plan the client reads (src/plan.ts). PlanView draws it on the proposal's sheet (proposal.css): read-only
-// in Share's preview, the PDF, the downloaded page and the #plan= link page (PlanPage); editable in the Document view,
+// in Share's preview, the PDF, the downloaded page and a link's page (Proposal.tsx SharePage); editable in the Document view,
 // where each activity's title, first paragraph, hours and days are written to its card (the same ops and checks as the
 // card window), and "Add activity" makes a card in a phase. The view changes as the board does, Claude's edits included.
-import { useEffect, useState, type CSSProperties, type KeyboardEvent, type Ref } from 'react';
-import { FileText, Link2, Plus } from 'lucide-react';
-import { StartDate } from './Bar.tsx';
+import { useState, type CSSProperties, type KeyboardEvent, type Ref } from 'react';
+import { Plus } from 'lucide-react';
+import { StartDate, ViewTip, deliveryMeta } from './Bar.tsx';
 import { today, type Board, type Op, type View } from './model.ts';
-import { PLAN_TEXT, activityOps, dayText, decodePlan, plan, withFirst, type Lang, type Plan, type PlanActivity } from './plan.ts';
+import { PLAN_TEXT, activityOps, dayText, plan, withFirst, type Lang, type Plan, type PlanActivity } from './plan.ts';
 import { firstPara, startOf } from './proposal.ts';
 import './proposal.css';
 import './plan.css';
@@ -167,46 +167,28 @@ export function PlanView({ p, ref, edit }: { p: Plan; ref?: Ref<HTMLElement>; ed
   );
 }
 
-/** The Document view: the plan, edited where it stands; its start date, its language, and Share with the client. */
-export function DocumentView({ board, client, view, onOp, onOpenCard, onShare }: {
-  board: Board; client: string; view: View; onOp: (op: Op) => void; onOpenCard: (id: string) => void; onShare: () => void;
+/** The Document view: the plan, edited where it stands, under its bar: start date and language. Share is the top bar's. */
+export function DocumentView({ board, client, view, onOp, onOpenCard }: {
+  board: Board; client: string; view: View; onOp: (op: Op) => void; onOpenCard: (id: string) => void;
 }) {
   const lang: Lang = view.lang ?? 'en';
   const p = plan({ name: client }, board, { today: today(), lang });
   return (
     <section className="doc-view" aria-label={`${board.name}, plan document`}>
-      <div className="doc-bar">
-        <StartDate label="Start" className="doc-field" start={startOf(board, today())} isSet={!!board.start} onOp={onOp} />
-        {!board.start && <span className="doc-hint">Next Monday, until you set it</span>}
-        <div className="seg doc-lang" role="group" aria-label="Language of the plan">
-          {(['en', 'it'] as const).map((l) => (
-            <button key={l} type="button" className={lang === l ? 'on' : ''} aria-pressed={lang === l} onClick={() => onOp({ kind: 'view', viewId: view.id, lang: l })}>{l === 'en' ? 'English' : 'Italiano'}</button>
-          ))}
+      <div className="doc-bar view-bar">
+        <h1 className="view-title">{board.name}</h1>
+        <span className="view-meta">{deliveryMeta(!!board.start, p.end)}</span>
+        <div className="view-tools">
+          <StartDate label="Start" className="doc-field view-date" start={startOf(board, today())} isSet={!!board.start} onOp={onOp} />
+          <div className="seg doc-lang" role="group" aria-label="Language of the plan">
+            {(['en', 'it'] as const).map((l) => (
+              <button key={l} type="button" className={lang === l ? 'on' : ''} aria-pressed={lang === l} onClick={() => onOp({ kind: 'view', viewId: view.id, lang: l })}>{l === 'en' ? 'English' : 'Italiano'}</button>
+            ))}
+          </div>
+          <ViewTip>The plan the client reads, written from the board. Titles, texts, hours and days are edited where they stand. Hours stay here: Share sends the plan with no prices.</ViewTip>
         </div>
-        <span className="spacer" />
-        <span className="doc-hint">Hours stay here: the client gets the plan as Share shows it, with no prices.</span>
-        <button type="button" className="ghost doc-share" onClick={onShare}><Link2 size={15} /> Share with the client</button>
       </div>
       <div className="doc-sheet"><PlanView p={p} edit={{ board, onOp, onOpenCard }} /></div>
     </section>
-  );
-}
-
-/** The page a #plan= link opens: the plan alone, with a button to print it. Nothing is read from this computer. */
-export function PlanPage({ code }: { code: string }) {
-  const [p, setP] = useState<Plan | 'bad' | null>(null);
-  useEffect(() => { decodePlan(code).then(setP, () => setP('bad')); }, [code]);
-  useEffect(() => {
-    if (!p || p === 'bad') return;
-    document.documentElement.lang = p.lang;
-    document.title = `${PLAN_TEXT[p.lang].eyebrow} · ${p.board} · ${p.client}`;
-  }, [p]);
-  if (p === 'bad') return <div className="pp-page"><p className="pp-broken">{PLAN_TEXT[navigator.language.startsWith('it') ? 'it' : 'en'].bad}</p></div>;
-  if (!p) return null;
-  return (
-    <div className="pp-page">
-      <div className="pp-bar pp-noprint"><button onClick={() => window.print()}><FileText size={15} /> {PLAN_TEXT[p.lang].print}</button></div>
-      <PlanView p={p} />
-    </div>
   );
 }

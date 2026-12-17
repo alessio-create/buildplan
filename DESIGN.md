@@ -70,7 +70,7 @@ components:
   segmented-views-on: { backgroundColor: "{colors.hover-graphite}", textColor: "{colors.chalk}" }
   kanban-column: { backgroundColor: "{colors.panel-black}", rounded: "{rounded.xl}", padding: "4px 6px 8px", width: "280px" }
   kanban-card: { backgroundColor: "{colors.card-charcoal}", textColor: "{colors.chalk}", typography: "{typography.card-title}", rounded: "{rounded.lg}", padding: "12px 12px 12px 13px" }
-  label-pill: { rounded: "{rounded.full}", padding: "0 8px", height: "21px" }
+  label-chip: { rounded: "6px", padding: "0 8px 0 7px", height: "22px" }
   count-pill: { backgroundColor: "{colors.hover-graphite}", textColor: "{colors.ink-muted}", rounded: "{rounded.full}", height: "20px" }
   input-field: { backgroundColor: "{colors.raised-graphite}", textColor: "{colors.chalk}", rounded: "{rounded.sm}", height: "34px", padding: "0 10px" }
   popover: { backgroundColor: "{colors.card-charcoal}", rounded: "{rounded.xl}", padding: "10px", width: "360px" }
@@ -164,7 +164,8 @@ A full-height shell: a 54px top bar on a three-column grid (board menu left, vie
 - **Kanban:** a head (board title and mono total, 18px 24px 2px), then columns side by side, 16px apart, 24px from the edges, scrolling sideways; each column scrolls its own cards, 8px apart. On a phone columns snap.
 - **Dashboard:** the head, a row of filter chips, then a grid of tiles at least 340px wide, 236px tall, 16px apart, with 96px clear at the foot for the Chat pill. Under 520px, one column.
 - **Card window:** up to 1000px wide, 48px off the window edges; a main column (padding 20px 28px 32px 24px, sections 24px apart) and a 272px properties column on Panel Black. Under 760px the properties come right under the title.
-- **Share:** up to 1240px, full height less 32px; a 300px column of choices, then the proposal as the client sees it. Under 760px, stacked.
+- **Share:** up to 1240px, full height less 32px; a 320px column (what to send, its options, who can open it, the outputs pinned at its foot), then the page as the client sees it. Under 760px, stacked, the outputs sticky at the bottom.
+- **A view's bar:** one row under the top bar in every view, at least 56px, 10px 24px, a hairline under it: the board's name (18px 650) and a mono count or delivery at the left, the view's controls (28px) at the right, an (i) for how the view works. Under 720px the controls take their own row.
 
 Spacing runs on small steps: 2px inside segmented tracks, 6 to 8px between chips and buttons, 10 to 12px inside cards and lists, 14 to 16px between columns, tiles and panel sections, 24px at the board's sides.
 
@@ -183,7 +184,7 @@ Flat and tonal. Surfaces step up by shade and are separated by hairlines. Column
 
 ## Shapes
 
-Softly rounded rectangles, tighter as things get smaller: 6px on keys and tiny badges, 7px on segments and small icon buttons, 8px on buttons, inputs and menu rows, 10px on segmented tracks, text fields, comments and the toast, 12px on cards, checklists, menus and the proposal's boxes, 14px on columns, tiles and popovers, 16px on the card window, dialogs and Share. Label pills, count pills, the Chat pill, avatars and switches are fully round. Column and label dots are 8px circles; a workspace dot is a 9px square with 3px corners.
+Softly rounded rectangles, tighter as things get smaller: 6px on keys, tiny badges and label chips, 7px on segments and small icon buttons, 8px on buttons, inputs and menu rows, 10px on segmented tracks, text fields, comments and the toast, 12px on cards, checklists, menus and the proposal's boxes, 14px on columns, tiles and popovers, 16px on the card window, dialogs and Share. Count pills, the Chat pill, avatars and switches are fully round. Column and label dots are 8px circles; a workspace dot is a 9px square with 3px corners.
 
 Borders are 1px hairlines. Dashed means "not yet" or "add here": the new column button, the add-tile tile, the tag "+", the add-item field, an empty column a card is dragged over, a queued chat message, the person's own phases in the proposal's Gantt.
 
@@ -202,7 +203,7 @@ A Raised Graphite track with a hairline and a 3px inset; the active segment fill
 34 x 20px, Hairline Strong track, a 14px Chalk knob; on, the track is Switch Green and the knob Canvas Black.
 
 ### Top bar
-Left: the 32px brand mark, then the board menu trigger reading "workspace / board" (workspace in Ink Muted, the slash Ink Faint), ellipsed when long. Centre: the view tabs, with a "more" menu (rename, delete) and an add button. Right: **Display** (a popover holding the keys as `kbd` chips beside their action in Ink Muted) and **Share** (a ghost button with a link icon, disabled until a board is open).
+Left: the 32px brand mark, then the board menu trigger reading "workspace / board" (workspace in Ink Muted, the slash Ink Faint), ellipsed when long. Centre: the view tabs (a tab shows a 20px × at its right end on hover or keyboard focus, in a place kept for it; none on a touch screen), then "…" (Manage views: a row per view with rename, move, delete) and "+ View", both boxes as tall as the tabs' track in its Raised Graphite. Right: **Display** (a popover holding the keys as `kbd` chips beside their action in Ink Muted) and **Share** (a ghost button with a link icon, disabled until a board is open).
 
 ### Board menu
 A 360px popover. Workspaces as groups: a 9px colour square and the name in mono caps Ink Muted, its boards indented 17px under it, then "New board" in Ink Muted. A row is 13.5px 600; the open board's row is Hover Graphite with an inset Hairline Strong ring and a mono "OPEN" tag. Each row ends in a 28px "more" button whose menu opens inside the row under a hairline (rename, price, delete in Danger Rose). A workspace's price opens the same way: two 32px fields, what the payments make, Cancel and Save. Names edit where they stand. The list scrolls inside the menu with a soft fade at the edge that has more.
@@ -214,7 +215,7 @@ A 360px popover. Workspaces as groups: a 9px colour square and the name in mono 
 Card Charcoal, 1px Hairline (Hairline Strong on hover), 12px radius, padding 12px 12px 12px 13px, rows 8px apart, fills its fixed column width. Top to bottom, a row with nothing to say is not drawn:
 1. **Cover:** the card's chosen image across the top, 132px high, cropped to fit, rounded 11px at the top.
 2. **Title:** Card Title, three lines at most, 24px clear on the right for the "more" button, which shows on hover or focus (always on touch).
-3. **Labels:** 21px pills, 11.5px 550, tinted by their colour, 5px apart.
+3. **Labels:** 22px chips (24px in the card window), 6px radius, 12px 550 in Chalk (AA on every tint), a 6px dot of the colour, the colour at 14% for the fill and 32% for a hairline; phase, priority, type, other; 5px apart. The shared pages draw the same chip on their sheet.
 4. **Due:** 12px Ink Muted.
 5. **Counts:** mono 11.5px Ink Muted, icon and figure, 12px apart: checklist done / total (OK Green when all done, Danger Rose when an item is late), comments, attachments.
 
@@ -237,7 +238,7 @@ The label picker (256px) and the board menu's Labels list: groups in Menu Label 
 A head (board title, Start date field, the delivery in mono Ink Muted, the drag hint, the "N without days" chip), then a sticky mono date axis (Mondays) and rows: a 260px title column and the track. Phase headers in Column Label caps with their dot and dates. Bars are 18px, 5px radius, the phase colour mixed 15% toward white (Chalk with no phase); the client's cards (no hours) are a dashed Ink Muted outline. Weekends are a 2.5% white wash; Today is a dashed Ink Muted line with a Chalk "Today" pill in the axis. Dragging a bar's right end (12px grip, ew-resize) shows a Chalk readout pill "7 days". Under 640px: no chart, a list of titles with their dates in mono.
 
 ### Document (Plan.tsx)
-The plan is drawn on the proposal's sheet (`.pp`, proposal.css) as `.pd`: head with three figures (Start, Delivery, Activities) and an intro line; phases as numbered 17px headings with their dot and dates; activities as rows (title 600, the description's first paragraph in muted, "N working days, from … to …", steps under a mono STEPS label); the client's activities and the open questions after. In the app a bar above it holds Start, English / Italiano (segmented) and Share with the client; titles, texts, hours and days are quiet fields that show a box on hover and the focus ring on focus; "Add activity" is a dashed 30px button opening a row of fields. Printed and downloaded, it is the proposal's black on white, with no field.
+The plan is drawn on the proposal's sheet (`.pp`, proposal.css) as `.pd`: head with three figures (Start, Delivery, Activities) and an intro line; phases as numbered 17px headings with their dot and dates; activities as rows (title 600, the description's first paragraph in muted, "N working days, from … to …", steps under a mono STEPS label); the client's activities and the open questions after. In the app the view's bar above it holds Start and English / Italiano (segmented); titles, texts, hours and days are quiet fields that show a box on hover and the focus ring on focus; "Add activity" is a dashed 30px button opening a row of fields. Printed and downloaded, it is the proposal's black on white, with no field.
 
 ### Dashboard
 - **Filter chips:** 28px popover triggers on Panel Black with a Column Edge border, Ink Muted; set, Chalk with a Hairline Strong border and a mono count badge. Their 240px panel lists checkboxes with colour dots.

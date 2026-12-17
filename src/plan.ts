@@ -4,13 +4,14 @@
 // is in PLAN_TEXT, in English and Italian. No prices, comments, activity, attachments or notes past a description's
 // first paragraph: the proposal's rule.
 import { applyOp, cardsIn, newId, type Board, type Card, type Label, type Op } from './model.ts';
-import { A, D, N, O, S, boardSchedule, byDay, longDate, noDash, packLink, short, startOf, unpackLink } from './proposal.ts';
+import { A, D, N, O, S, boardSchedule, byDay, longDate, noDash, short, startOf } from './proposal.ts';
 
 export type Lang = 'en' | 'it';
 
 /** One activity: a card. `id` only in the app (to edit it), never in what is shared. */
 export interface PlanActivity { id?: string; title: string; text: string; steps: string[]; days?: number; start?: string; last?: string; who?: string }
 export interface Plan {
+  kind: 'plan';                // one of the shares (src/share.ts Share)
   v: 1;
   lang: Lang;
   client: string;              // the workspace's name
@@ -102,7 +103,7 @@ export function plan(ws: { name: string }, board: Board, options: { today: strin
   });
   const billed = cards.filter((c) => (c.hours ?? 0) > 0);
   return {
-    v: 1, lang: options.lang, client: noDash(ws.name), board: noDash(board.name), date: options.today, start,
+    kind: 'plan', v: 1, lang: options.lang, client: noDash(ws.name), board: noDash(board.name), date: options.today, start,
     end: rows.reduce<string | undefined>((a, t) => (!a || t.last > a ? t.last : a), undefined),
     phases: phasesOf(board, billed, when).map((g) => ({
       name: g.label ? noDash(g.label.name) : T.other, ...(g.label && { labelId: g.label.id, color: g.label.color }), ...(g.start && { start: g.start, last: g.last }), activities: g.cards.map(activity),
@@ -113,10 +114,8 @@ export function plan(ws: { name: string }, board: Board, options: { today: strin
   };
 }
 
-// ---------- The link: the plan packed into the address (#plan=...), as the proposal's ----------
+// ---------- The plan from a link (src/share.ts decodeShare) ----------
 
-/** The plan as the text after #plan=: no card or label ids. */
-export const encodePlan = (p: Plan) => packLink({ ...p, phases: p.phases.map(({ labelId: _, ...f }) => ({ ...f, activities: f.activities.map(({ id: _, ...a }) => a) })), yours: p.yours.map(({ id: _, ...a }) => a) });
 const C = (v: unknown) => (typeof v === 'string' && /^#[0-9a-f]{3,8}$/i.test(v) ? v : undefined);
 const act = (x: unknown): PlanActivity => {
   const o = O(x);
@@ -131,7 +130,7 @@ export function checkPlan(raw: unknown): Plan {
   const r = O(raw);
   if (r.v !== 1 || !D(r.start)) throw new Error('Not a Buildplan plan.');
   return {
-    v: 1, lang: r.lang === 'it' ? 'it' : 'en', client: S(r.client, 200), board: S(r.board, 200), date: D(r.date), start: D(r.start), ...(D(r.end) >= D(r.start) && { end: D(r.end) }),
+    kind: 'plan', v: 1, lang: r.lang === 'it' ? 'it' : 'en', client: S(r.client, 200), board: S(r.board, 200), date: D(r.date), start: D(r.start), ...(D(r.end) >= D(r.start) && { end: D(r.end) }),
     phases: A(r.phases).map((x) => {
       const o = O(x);
       const color = C(o.color), start = D(o.start), last = D(o.last);
@@ -141,9 +140,6 @@ export function checkPlan(raw: unknown): Plan {
     questions: A(r.questions).map((x) => { const o = O(x); return { title: S(o.title, 500), why: o.why === 'research' ? 'research' as const : 'days' as const }; }),
   };
 }
-export const decodePlan = async (code: string, cap = 1 << 20) => checkPlan(await unpackLink(code, cap));
-/** The page's file name: "plan-<board>.html", "piano-<board>.html". */
-export const planSlug = (p: Plan) => `${p.lang === 'it' ? 'piano' : 'plan'}-${(p.board || 'buildplan').normalize('NFD').replace(/[^\w\s-]/g, '').trim().toLowerCase().replace(/[\s_-]+/g, '-').slice(0, 60) || 'buildplan'}`;
 
 // ---------- Editing the plan in the Document view (Plan.tsx) ----------
 

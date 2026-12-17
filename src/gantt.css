@@ -4,12 +4,6 @@
  * Loaded before styles.css, so every rule here carries two classes or more.
  */
 .canvas.board .gantt { position: absolute; inset: 0; display: flex; flex-direction: column; }
-.gantt .gt-head { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 18px 24px 10px; }
-.gantt .gt-title { margin: 0; min-width: 0; font-size: 18px; font-weight: 650; letter-spacing: -0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.gantt .gt-start { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--muted); }
-.gantt .gt-start input { height: 28px; padding: 0 8px; border-radius: 8px; border: 1px solid var(--line-strong); background: var(--raise); color: var(--text); font-size: 12.5px; }
-.gantt .gt-meta, .gantt .gt-hint { font: 500 11.5px 'JetBrains Mono Variable', ui-monospace, monospace; color: var(--muted); }
-.gantt .gt-head .spacer { flex: 1; }
 .gt-nodays .pop-trigger { height: 28px; padding: 0 10px; border: 1px solid #1c1c1c; background: #131313; font-size: 12.5px; color: var(--muted); }
 .gt-nodays.some .pop-trigger { color: var(--text); border-color: var(--line-strong); }
 .gt-nodays .pop-panel { width: 300px; max-height: min(420px, calc(100dvh - 160px)); overflow-y: auto; }
@@ -58,7 +52,6 @@
 
 /* A phone: no chart squeezed to 300px, but each card with its dates in words. */
 @media (max-width: 640px) {
-  .gantt .gt-hint { display: none; }
   .gantt .gt-chart { padding: 0 16px 96px; }
   .gantt .gt-axisrow, .gantt .gt-bg, .gantt .gt-track { display: none; }
   .gantt .gt-row { grid-template-columns: minmax(0, 1fr); padding: 6px 0; }
