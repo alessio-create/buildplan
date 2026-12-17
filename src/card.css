@@ -50,7 +50,7 @@
 .cw .cw-tag-add.empty { width: auto; padding: 0 10px 0 8px; }
 .cw .cw-tag-add:hover, .cw .cw-tag-add[aria-expanded='true'] { border-style: solid; color: var(--text); background: var(--hover); }
 /* The picker: a popover of the browser's own, placed under its "+" (CardWindow.tsx). */
-.cw-tags .cw-pick {
+.cw-tags .cw-pick, .cw .cd-menu.cw-pick {
   position: fixed; inset: auto; margin: 0; width: 224px; max-height: calc(100dvh - 16px); overflow-y: auto; padding: 6px;
   border-radius: 12px; border: 1px solid var(--line-strong); background: var(--surface); color: var(--text); box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
 }
@@ -118,7 +118,7 @@
 .cw .cd-bar { height: 4px; margin: 0 2px 2px; border-radius: 2px; background: var(--hover); overflow: hidden; }
 .cw .cd-bar i { display: block; height: 100%; border-radius: 2px; background: var(--ok); transition: width 0.2s; }
 .cw .cd-items { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
-.cw .cd-item { display: grid; grid-template-columns: 18px minmax(0, 1fr) 24px 24px; align-items: start; column-gap: 6px; padding: 3px 2px; border-radius: 8px; }
+.cw .cd-item { position: relative; display: grid; grid-template-columns: 12px 18px minmax(0, 1fr) 24px 24px; align-items: start; column-gap: 6px; padding: 3px 2px; border-radius: 8px; }
 .cw .cd-item:hover { background: var(--raise); }
 .cw .cd-item .cd-tick { width: 15px; height: 15px; margin: 6px 0 0 2px; accent-color: var(--ok); }
 .cw .cd-item .cd-item-text {
@@ -131,14 +131,54 @@
 .cw .cd-item:hover .ghost.icon.small, .cw .cd-item:focus-within .ghost.icon.small, .cw .cd-item .cd-item-more.on { opacity: 1; }
 @media (hover: none) { .cw .cd-item .ghost.icon.small { opacity: 1; } }
 .cw .cd-item .cd-item-more.on { color: var(--text); }
-.cw .cd-item-meta { grid-column: 2 / -1; display: flex; gap: 6px; padding: 2px 0 4px; min-width: 0; }
+.cw .cd-item-meta { grid-column: 3 / -1; display: flex; align-items: center; gap: 6px; padding: 2px 0 4px; min-width: 0; }
 .cw .cd-item-meta input { height: 28px; padding: 0 8px; border-radius: 7px; border: 1px solid var(--line); background: var(--raise); font-size: 12px; }
 .cw .cd-item-meta .cd-date { flex: 0 0 136px; }
 .cw .cd-item-meta .cd-who-small { flex: 1; }
+/* A late item (past its due date, not done): its date and the calendar button in the warning colour. */
+.cw .cd-item.late .cd-item-meta .cd-date { border-color: color-mix(in oklab, var(--danger) 55%, var(--line)); color: var(--danger); }
+.cw .cd-list .cd-item.late .cd-item-more { color: var(--danger); }
+.cw .cd-item-meta .cd-late { flex: none; font: 600 10.5px 'JetBrains Mono Variable', ui-monospace, monospace; text-transform: uppercase; letter-spacing: 0.07em; color: var(--danger); }
+
+/* Dragging: a grip shown on hover (the row is the drag image), the dragged one faded, a line where it lands. */
+.cw .cd-grip { display: grid; place-items: center; align-self: start; height: 26px; color: var(--faint); cursor: grab; opacity: 0; }
+.cw .cd-item:hover > .cd-grip, .cw .cd-list-head:hover > .cd-grip { opacity: 1; }
+.cw .cd-grip:hover { color: var(--text); }
+@media (hover: none) { .cw .cd-grip { display: none; } }
+.cw .cd-list-head .cd-grip { width: 12px; height: 28px; margin: 0 -4px 0 -2px; }
+.cw .cd-item.dragging, .cw .cd-list.dragging { opacity: 0.35; }
+.cw .cd-lists { display: flex; flex-direction: column; gap: 10px; }
+.cw .cd-item.drop-before::before, .cw .cd-item.drop-after::after, .cw .cd-list.drop-before::before, .cw .cd-list.drop-after::after {
+  content: ''; position: absolute; left: 2px; right: 2px; height: 2px; border-radius: 1px; background: var(--text); pointer-events: none;
+}
+.cw .cd-item.drop-before::before { top: -1px; }
+.cw .cd-item.drop-after::after { bottom: -1px; }
+.cw .cd-list { position: relative; }
+.cw .cd-list.drop-empty .cd-add-item { border: 1.5px dashed var(--text); }
+.cw .cd-list.drop-before::before { top: -6px; }
+.cw .cd-list.drop-after::after { bottom: -6px; }
+
+/* Hide or show the checked items; the checklist and item menu; adding and copying a checklist. */
+.cw .cd-list-head .cd-hide { flex: none; height: 24px; padding: 0 7px; white-space: nowrap; }
+.cw .cd-all-hidden { margin: 0; padding: 2px 6px 4px; font-size: 12.5px; color: var(--muted); }
+.cw .cd-add-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.cw .cd-add-row .cd-copy {
+  max-width: 100%; height: 26px; padding: 0 8px; border-radius: 8px; border: 1px solid var(--line); background: none; font-size: 12px; color: var(--muted);
+}
+.cw .cd-add-row .cd-copy:hover, .cw .cd-add-row .cd-copy:focus { color: var(--text); border-color: var(--line-strong); }
+.cw-pick.cd-menu { width: 232px; }
+.cw-pick .cw-pick-item svg { flex: none; color: var(--muted); }
+.cw-pick .cw-pick-item:disabled { color: var(--faint); }
+.cw-pick .cw-pick-item:disabled:hover { background: none; }
+.cw-pick .cw-pick-item.danger, .cw-pick .cw-pick-item.danger svg { color: var(--danger); }
+.cw-pick .cd-menu-move { display: flex; flex-direction: column; gap: 6px; margin-bottom: 4px; padding: 6px 9px 10px; border-bottom: 1px solid var(--line); font-size: 12px; color: var(--muted); }
+.cw-pick .cd-menu-move select {
+  width: 100%; height: 30px; padding: 0 6px; border-radius: 8px; border: 1px solid var(--line-strong); background: var(--raise); color: var(--text); font-size: 13px; color-scheme: dark;
+}
 .cw .cd-list .cd-add-item { height: 32px; padding: 0 8px; border: 1px dashed var(--line); border-radius: 8px; background: none; font-size: 13px; }
 .cw .cd-list .cd-add-item:focus { border-style: solid; border-color: var(--line-strong); background: var(--raise); }
 .cw .cd-list .cd-add-item::placeholder { color: var(--faint); }
-.cw .cw-main section > .cd-add { align-self: flex-start; color: var(--text); border: 1px solid var(--line); }
+.cw .cd-add-row > .cd-add { align-self: flex-start; color: var(--text); border: 1px solid var(--line); }
 
 /* Activity: the comment box first, then comments (boxed, with their author) and changes (one muted line) in one timeline. */
 .cw .cw-act-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 12px; }

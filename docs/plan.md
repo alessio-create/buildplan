@@ -62,7 +62,7 @@ interface Card {
   activity?: Activity[];      // each change in a sentence, written by the server; the last 200
 }
 
-interface Checklist { id: Id; title: string; items: ChecklistItem[] }
+interface Checklist { id: Id; title: string; items: ChecklistItem[]; hideDone?: boolean }   // hideDone: ticked items folded away
 interface ChecklistItem { id: Id; text: string; done: boolean; due?: string; who?: string }
 interface Comment { id: Id; author: string; text: string; at: string; edited?: string }
 interface Activity { id: Id; at: string; by: string; text: string }   // "moved from In coda to In corso", by whom, when

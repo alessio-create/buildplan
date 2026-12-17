@@ -45,8 +45,11 @@ function trusted(req: Connect.IncomingMessage) {
  *   PATCH  .../cards/<cardId> { title?, labelIds?, columnId?, index?, description?, due?, hours?, days?, who?, dependsOn? }
  *          change or move it; null clears due, hours, days, who
  *   DELETE .../cards/<cardId>
- *   POST   .../cards/<cardId>/checklists { title, id? }     PATCH, DELETE .../checklists/<checklistId> { title }
- *   POST   .../checklists/<checklistId>/items { text, id? }  PATCH .../items/<itemId> { text?, done?, due?, who?, index? }  DELETE
+ *   POST   .../cards/<cardId>/checklists { title, id? } or { from: { cardId, checklistId }, title?, id? } (a copy, unticked)
+ *   PATCH  .../checklists/<checklistId> { title?, hideDone?, index? }   DELETE .../checklists/<checklistId>
+ *   POST   .../checklists/<checklistId>/items { text, id? }
+ *   PATCH  .../items/<itemId> { text?, done?, due?, who?, index?, toChecklistId? }   DELETE .../items/<itemId>
+ *   POST   .../items/<itemId>/card { id? }                   the item becomes a card right under its own
  *   POST   .../cards/<cardId>/comments { author, text, id? } PATCH .../comments/<commentId> { author, text } (its author's only)
  *   DELETE .../comments/<commentId>
  *   POST   .../boards/<boardId>/columns { name, id? }                   a column at the end
