@@ -137,7 +137,8 @@ What this costs and where its limits are, said plainly:
 
 - Free: a public repo and GitHub Pages. A private repo would need a paid plan.
 - **Updates go out only while Buildplan runs on this computer** and it is online. A push that fails is kept as the share's error and tried again every minute.
-- A new version shows about one to two minutes after the change: at most one push a minute (each is a Pages build, about 30 to 90 seconds on GitHub's side), and the page asks past the CDN's 10-minute cache. A brand-new share takes the same minute or two before its link opens.
+- A new version shows about a minute after the change (measured on the real site: 57 to 65 s from the board's change, 39 to 43 s from the push): at most one push a minute, each a Pages build of 30 to 90 seconds on GitHub's side, and the page asks past the CDN's 10-minute cache. A brand-new share takes about the same before its link opens (38 to 53 s), and a stopped one 45 to 80 s before its link says so.
+- GitHub Pages has a soft limit of 10 builds an hour for a site built from a branch. A long editing session with a share open can pass it: GitHub may then build less often, and the next build still carries the latest version.
 - Anyone who has the link can read the share, as with any link; forwarding it forwards access. To cut everyone off, Stop sharing (and share again for a new link).
 - Stopping deletes the file, but older encrypted versions stay in the repo's git history: unreadable without the key, which only the links hold.
 - The keys are kept in `~/.buildplan/shares.json`, beside the workspaces and never inside them, never online; the clone of the repo is `~/.buildplan/shares-repo`. Pushes use the git credentials already on this computer.
