@@ -1,17 +1,35 @@
 # Buildplan
 
-The board for building software for a client, from the requirements document to delivery. Workspaces per client, kanban boards with checklists, a dashboard view, Claude in the side panel, and a share link that works as a proposal with the price. Runs on your computer.
+Boards for building software for a client, from the requirements document to delivery. A workspace for each client, a kanban board for each thing you deliver, cards with checklists, hours and dates, a dashboard, and a share link that turns the board into a proposal with the price. Claude works beside it. It runs on your computer.
 
-A sibling of [Funnelplan](https://github.com/alessio-create/funnelplan). Work in progress: see [docs/plan.md](docs/plan.md).
+![A board in Buildplan](docs/board.png)
+
+Buildplan is free and open source, a sibling of [Funnelplan](https://github.com/alessio-create/funnelplan) in the same black. It is simple on purpose, like kan.bn: the kanban and the task management, and agents that work on the boards and leave comments the way a person does.
+
+## What it does
+
+- **Workspaces and boards.** One workspace per client (or your own), each with its hourly rate and its payment split; boards inside it, one per deliverable. Make, rename, switch and delete them from the menu at the top left.
+- **Kanban.** The ticket columns (Ricevuto, In coda, In corso, Serve feedback, Staging, Da rilasciare, In produzione, In attesa), each with its count; cards with priority and type labels, due date, cover image and counts of comments, files and checklist items. Drag a card to move it, or use the keys. Add, rename, move and delete columns.
+- **Cards.** A card opens in a window over the board: title, labels, description, attachments with a cover, checklists, comments and the card's activity, and on the side its column, due date, who, hours, days and the cards it waits for.
+- **Dashboard.** A second kind of view of the same cards: tiles you choose and keep per view (cards per column as a donut, hours per person as bars, total hours, total euro, checklist progress), with label, people and column filters.
+- **Share as a proposal.** The board on screen as a proposal for the client, in Italian: the phases with hours and price, the timeline, the payments, the board. As a PDF, a page to attach to an email, or a link.
+- **Claude.** A chat in the right panel that works on the board on screen through your own Claude Code, and an MCP server so any Claude Code session can read and change your boards. Every change Claude makes shows in the card's activity as Claude's.
+
+## Requirements
+
+- Node 22.18 or newer.
+- For Claude (the chat and the MCP server): [Claude Code](https://code.claude.com/docs/en/overview) installed and signed in once with `claude`. Buildplan uses your Claude subscription through it: no API key.
 
 ## Run it
 
-Needs Node 22.18 or newer. For the chat, [Claude Code](https://code.claude.com/docs/en/overview) installed and signed in once with `claude`.
-
 ```bash
+git clone https://github.com/alessio-create/buildplan.git
+cd buildplan
 npm install
 npm run dev        # http://localhost:4327
 ```
+
+The first screen offers **Open an empty board** (a workspace and a board with the ticket columns) or **Plan it with Claude** (the chat). After that the app opens on the board you had open.
 
 ```bash
 npx tsc            # type check
@@ -20,9 +38,59 @@ npm run build      # type check + static build in dist/
 npm run preview    # serve the build on 4327, Claude included
 ```
 
-Files are kept in `~/.buildplan` (or the folder in `BUILDPLAN_HOME`).
+Port 4327 sits next to Funnelplan's 4317, so both can run at once.
 
-## Let Claude Code work on your boards
+## The board
+
+- **Move a card**: drag it, or focus it (Tab) and press Alt + arrow keys (up and down in its column, left and right across columns). A screen reader hears where it went.
+- **Enter** opens the focused card, **Shift + F10** opens its menu (Edit title, Comment, labels, Move to, Delete), **Delete** asks to delete it.
+- **/** opens the chat, **Escape** closes the card, a menu or the chat. **Display**, at the top right, lists these keys.
+- A column's name is renamed where it stands; its menu moves it left or right or deletes it (only when it is empty: a column with cards says so and keeps them). **Add column** is at the end of the board.
+- A checklist item past its due date turns the card's checklist count red.
+
+## A card
+
+A click on a card (or Enter) opens it in a window over the board, like a card page in Trello or Kan. The open card is in the address (`#card=<id>`), so a reload opens it again. Escape, a click beside it or the close button closes it.
+
+- **Labels**: the "+" next to the title picks a priority and any types.
+- **Description**: plain text; `**bold**`, lists and short labels read formatted.
+- **Checklists**, several per card, each with its progress. Enter adds the next item. Drag an item by its grip inside its checklist or into another (or Alt + up and down); drag a checklist by its grip, or Move up and Move down in its menu. **Hide checked items** folds the ticked ones. An item has a due date and a person (the calendar button); past its date it shows **Late**. An item's menu moves it to another checklist, makes it a card right under this one, or deletes it. **Copy from…** copies a checklist of another card, unticked.
+- **Attachments**: **Attach** picks files, or drop files on the open card, or paste an image (a screenshot); up to 10 MB each. Each shows its thumbnail when it is an image, its size, when and by whom; Download, Rename, Remove, and **Make cover** puts a PNG, JPEG, GIF or WebP on top of the card on the board. An SVG, a web page or any other file only downloads: it never opens inside Buildplan.
+- **Activity**: a comment box (Ctrl + Enter sends), then the comments and every change made to the card ("moved from In coda to In corso", "ticked Slots table"), newest first; **Comments only** hides the changes. You edit and delete your own comments. Your name on comments and changes is kept in this browser: click it under the comment box to change it.
+- **On the side**: column, due date, who, hours (billable; empty means not billed) and days (working days), the cards it waits for, when it was made, Delete card.
+
+On a phone the card's fields come right under its title, before the description, files, checklists and activity.
+
+## The Dashboard
+
+**+ View** in the top bar adds a Dashboard view of the board (rename or delete a view from the "…" next to the tabs; a board always keeps one Kanban). Each tile is a donut, bars, a total or a progress bar, of cards, hours or euro, by column, priority, type, person or due week; pick them in the tile's menu, rename a tile with a double click, add one with **Add tile**. The filters above the tiles (labels, people, columns) scope every tile. Euro are hours times the workspace's rate.
+
+## Share a board as a proposal
+
+**Share**, at the top right, turns the board on screen into a proposal for the client, in Italian, read-only:
+
+- the project (the workspace and board names, the date);
+- the phases: the cards with hours, in the order the work happens (the timeline's; cards without days after, in board order), with hours and euro at the workspace's rate;
+- the cards without hours apart, as «A cura vostra», with no price (the dialog counts them, so a forgotten estimate does not slip through);
+- a timeline from the start date you pick (next Monday by default): working days, each card's days after the cards it waits for, also through a card without days; weekends and Italy's national holidays skipped;
+- the price (hours × rate) and the payments (the workspace's split, e.g. 30 / 40 / 30, the last one taking the rounding cents), and the warranty;
+- if you keep it in, the board's columns with their cards' titles, labels and covers.
+
+Comments, activity, checklists, people and other attachments never go in. The dialog shows the proposal as the client will see it.
+
+**Rate and payments** are the workspace's: set them in the board menu, from the workspace's "…" (euro an hour, and payment shares that add up to 100; none means paid in one go). A new workspace starts at 55 € an hour, paid 30 / 40 / 30.
+
+- **Download PDF** opens the print window on the proposal alone: A4, black on white, a page per section. Pick «Save as PDF».
+- **Download page** saves one `.html` file to attach to an email: the proposal with its styles, its fonts (Inter and JetBrains Mono, about 120 KB) and its covers inside, no script, nothing loaded from the network, so it opens offline, on a phone too, and looks as it does in the app.
+- **Copy link** packs the proposal (without covers) into the link's address, after `#proposal=`; nothing is stored anywhere. The link opens a page with the proposal and a «Scarica PDF» button. It points at a public copy of Buildplan (`PROPOSAL_BASE` in `src/proposal.ts`, GitHub Pages), which is not on yet: until it is, the link opens for no one else, so send the page or the PDF. The dialog says so next to the button. «Open it here» opens it in this Buildplan.
+
+The money and the dates follow the same rules as the planning script Buildplan's proposals come from (`gantt.mjs`), tested on its own numbers in `src/proposal.test.ts`.
+
+## Claude in the app
+
+The chat, in the right panel (the **Chat** pill or **/**), talks through a build with Claude: the phases, the tasks, the hours. It works on the board on screen: ask it to add a card, move one, comment or tick a checklist item. It runs through Claude Code on this computer, signed in with your subscription, and gets only Buildplan's board tools: no shell, no files, nothing deleted. If Claude Code is not found, the chat says how to connect it; the switch under the field turns Claude off. Messages written while Claude works wait in a queue and go in order. The chat is kept in this browser.
+
+## Claude Code and other MCP clients
 
 Give Claude Code the Buildplan MCP server, once, in a terminal:
 
@@ -30,22 +98,50 @@ Give Claude Code the Buildplan MCP server, once, in a terminal:
 claude mcp add buildplan -- node <path to this repo>/server/mcp.ts
 ```
 
-(The repo's `.mcp.json` does it when Claude Code is opened in the clone.) Then any session can read your boards and work on them: `find_board`, `find_card`, `get_board`, `get_card` to read; `create_card`, `update_card` (move, rename, labels, due, hours, who), `add_comment`, `add_checklist`, `add_checklist_item`, `set_item_done`, `move_checklist_item`, `item_to_card`; `create_board` and `create_cards` to turn a plan into a board in one call; `attach_file` puts a file from this computer on a card (proof of the work: a screenshot, a report), and `remove_attachment` takes off one an agent attached. Columns and labels go by name; a change to a card needs its id (`find_card` gives it). Each change shows in the card's activity as Claude's, and the open app shows it within a couple of seconds. Nothing else can be deleted through these tools.
+The repo's `.mcp.json` does it when Claude Code is opened in the clone. Then any session can read your boards and work on them:
 
-The chat in the right panel uses the same tools on the board on screen: ask it to add a card, move one, comment, or tick an item. It gets only those tools, without `attach_file` and `remove_attachment`: no shell, no files.
+- to read: `list_workspaces`, `find_board`, `get_board`, `find_card`, `get_card`;
+- to change: `create_card`, `update_card` (move, rename, description, labels, due, hours, days, who), `add_comment`, `add_checklist`, `add_checklist_item`, `set_item_done`, `move_checklist_item`, `item_to_card`;
+- to turn a plan into a board in one call: `create_board` and `create_cards`;
+- files: `attach_file` puts a file from this computer on a card (proof of the work: a screenshot, a report), `remove_attachment` takes off one an agent attached.
 
-On the Kanban, drag a card to move it, or focus it (Tab) and use the keys: Enter opens it, Alt + arrow keys move it (up and down in its column, left and right across columns), Shift + F10 opens its menu (Edit title, Comment, labels, Move to, Delete), Delete asks to delete it.
+Columns and labels go by name; a change to a card needs its id (`find_card` gives it). Each change shows in the card's activity as Claude's (or the name passed as `by`), and the open app shows it within about two seconds. Nothing else can be deleted through these tools.
 
-A click on a card (or Enter) opens it in a window over the board, like a card page in Kan or Trello. On the left: the title, its labels as tags (the "+" picks a priority and types), a description, checklists (Enter adds the next item; drag an item by its grip inside its checklist or into another, or Alt + up and down; drag a checklist by its grip or Move up and down in its menu; "Hide checked items"; an item's menu moves it to another checklist, makes it a card right under this one, or deletes it; "Copy from…" copies a checklist of another card, unticked; an item past its due date shows Late in red, and the card's checklist count on the board turns red too), and the activity: a comment box (Ctrl + Enter sends), then the comments and every change made to the card ("moved from In coda to In corso", "ticked Slots table"), newest first, with "Comments only" to hide the changes. You edit and delete your own comments. On the right: column, due date, who, hours and days, the cards it waits for, when it was made, Delete. Attachments, like Trello's: "Attach" picks files, or drop files on the open card, or paste an image (a screenshot) while it is open; up to 10 MB each. Each shows its thumbnail when it is an image, its size, when and who; Download, Rename, Remove, and "Make cover" puts a PNG, JPEG, GIF or WebP on top of the card on the board (a paperclip there counts the files). Files are kept beside the boards in `files/<workspace id>/`, never inside them, and go from the disk with their attachment, card, board or workspace; an SVG, a page or any other file only downloads, it never opens in Buildplan. Escape, a click beside it or the close button closes it; the open card is in the address (`#card=<id>`), so a reload opens it again. "Comment" in a card's menu on the board opens it with the comment box ready. The chat stays in the right panel.
+## Where your boards live
 
-## Share a board as a proposal
+- Each workspace is one JSON file, `~/.buildplan/workspaces/<id>.json`, with its boards and cards; set `BUILDPLAN_HOME` to keep them somewhere else. Every save writes the whole file atomically, under a lock shared with the MCP server.
+- Attached files are kept beside them in `~/.buildplan/files/<workspace id>/`, never inside the JSON, and go from the disk with their attachment, card, board or workspace.
+- This browser keeps only small things: the board and view on screen, your name on comments, the chat, the Claude switch.
+- Nothing is sent anywhere but Claude's requests, through your Claude Code. A share link carries the whole proposal in its address: anyone who has it can read it.
 
-Share, at the top right, turns the board on screen into a proposal for the client, in Italian, read-only: the project (workspace and board names, the date), the phases (the cards with hours, in the order the work happens (the timeline's; cards without days after, in board order), with hours and € at the workspace's rate), the cards without hours apart as «A cura vostra» with no price, a timeline from the start date you pick (next Monday by default; working days, each card's days after the cards it waits for, also through a card without days; weekends and Italy's national holidays skipped), the price (hours × rate), the payments (the workspace's split, e.g. 30 / 40 / 30, the last one taking the rounding cents), the warranty, and, if you keep it in, the board's columns with their cards' titles, labels and covers. Comments, activity, checklists, people and other attachments never go in. The dialog shows the proposal as the client will see it.
+## Security
 
-- **Download PDF** opens the print window on the proposal alone: A4, black on white, a page per section. Pick «Save as PDF».
-- **Download page** saves one `.html` file to attach to an email: the proposal with its styles and covers inside, no script, nothing loaded from the network, so it opens offline, on a phone too.
-- **Copy link** packs the proposal (without covers) into the link's address, after `#proposal=`; nothing is stored anywhere. The link opens a page with the proposal and a «Scarica PDF» button. It points at a public copy of Buildplan (`PROPOSAL_BASE` in `src/proposal.ts`, GitHub Pages), which is not on yet: until it is, the link opens for no one else, so send the page or the PDF. «Open it here» opens it in this Buildplan.
+The local server answers only this computer, even when started with `--host`: requests must come from the app's own page (same origin plus a custom header that a page elsewhere cannot send without a preflight the server never answers). Ids that become file names are checked before any file is touched. An attachment is served with the type it was kept with, never sniffed; only PNG, JPEG, GIF and WebP show inline, and nothing attached runs on the app's page. The downloaded proposal page has no script and a policy that loads nothing from the network.
 
-The money and the dates follow the same rules as the planning script Buildplan's proposals come from (`gantt.mjs`), tested on its own numbers in `src/proposal.test.ts`.
+## Limits, said plainly
 
-Licence: GNU AGPL 3.0.
+- One person per computer: no accounts, no live editing by several people. Clients get read-only proposals, not logins.
+- Boards are not synced between computers: copy the `~/.buildplan` folder to move them.
+- The Kanban and Dashboard views only; List and Gantt are in the data model but not built.
+- The proposal link opens for others only once the public copy on GitHub Pages is on; until then send the page or the PDF.
+- The proposal is in Italian and its payment steps and warranty text are fixed; the app's interface is in English.
+- Deleting a card, a board or a workspace cannot be undone (the dialog says so).
+- The chat needs Claude Code on this computer; a static copy of the app (no local server) shows the boards' menu but keeps no boards.
+
+## Scripts
+
+```bash
+npm run dev        # the app with Claude, http://localhost:4327
+npm run check      # tests (node --test)
+npm run build      # type check + static build in dist/
+npm run preview    # serve the build, Claude included
+node server/mcp.ts # the MCP server over stdio (Claude Code starts it for you)
+```
+
+## Credits
+
+[React](https://react.dev) (MIT), [Vite](https://vite.dev) (MIT), [Lucide](https://lucide.dev) icons (ISC), [MCP TypeScript SDK](https://github.com/modelcontextprotocol/typescript-sdk) (Apache-2.0), [Zod](https://zod.dev) (MIT), Inter and JetBrains Mono (SIL Open Font License). Claude and its mark belong to Anthropic.
+
+## License
+
+GNU AGPL 3.0: anyone who shares a changed copy, or runs one for others as a website or service, must publish its full source under the same license. Made by Alessio D'Aleo.

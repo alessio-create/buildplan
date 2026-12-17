@@ -6,7 +6,7 @@ import { McpServer } from '@modelcontextprotocol/server';
 import { StdioServerTransport } from '@modelcontextprotocol/server/stdio';
 import { TOOLS, callTool } from './tools.ts';
 
-const server = new McpServer({ name: 'buildplan', version: '0.0.1' });
+const server = new McpServer({ name: 'buildplan', version: '0.1.0' });
 
 for (const [name, t] of Object.entries(TOOLS)) {
   server.registerTool(name, {

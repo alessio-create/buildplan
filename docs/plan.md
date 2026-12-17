@@ -93,19 +93,19 @@ Default columns of a new software board (the ticket flow Alessio chose on 16/12)
 
 ## Phases
 
-Each phase is one pull request into `main`, with typecheck, tests and a look in a real browser. Alessio merges.
+Each phase is one pull request into `main`, with typecheck, tests and a look in a real browser. Alessio merges. All nine are done (17/12/2026); what 0.1.0 holds is in [CHANGELOG.md](../CHANGELOG.md).
 
-| # | Phase | Done when |
-|---|---|---|
-| 1 | **Shell** from Funnelplan under the new name: top bar, menu, Display, Share, right panel, start screen, local server, MCP stub; funnel-only code removed | the app opens with an empty board, typecheck and tests green |
-| 2 | **Model and storage**: workspaces and boards in the menu (create, rename, delete, switch) | survives a restart; store tests |
-| 3 | **Kanban**: columns, cards, drag and drop, labels, add card / column, column count | drag and reorder checked in a browser |
-| 4 | **Card detail**: description, checklists with progress, sub-tasks, due, hours, who, comments | a full card made and reopened in a browser |
-| 5 | **Dashboard view**: choose tiles, saved per view | tile numbers equal a board with known answers (test) |
-| 6 | **Agents work inside Buildplan**: MCP write tools (create, move and change cards, comment, checklists, a board from a plan in one call; nothing deleted), each change in the card's activity as Claude's; the open app shows them live; the chat panel works on the board on screen | an agent's card, comment and ticked item show in the open app within 2 s; the chat adds a card and comments |
-| 7 | **Card features like Trello**, the main ones only: checklist upgrades first, then media and attachments with a card cover | a full card with checklists and an image cover made and reopened in a browser |
-| 8 | **Share as a proposal**: read-only link + PDF with project, phases, timeline, price, payments, board | opens on a phone, PDF prints clean, design review passes |
-| 9 | **Quality pass**: impeccable critique, simplicity review, docs, release 0.1.0 | same bar as Funnelplan 0.4.0 |
+| # | Phase | Done when | Status |
+|---|---|---|---|
+| 1 | **Shell** from Funnelplan under the new name: top bar, menu, Display, Share, right panel, start screen, local server, MCP stub; funnel-only code removed | the app opens with an empty board, typecheck and tests green | done, #1 |
+| 2 | **Model and storage**: workspaces and boards in the menu (create, rename, delete, switch) | survives a restart; store tests | done, #2 |
+| 3 | **Kanban**: columns, cards, drag and drop, labels, add card / column, column count | drag and reorder checked in a browser | done, #3 |
+| 4 | **Card detail**: description, checklists with progress, sub-tasks, due, hours, who, comments | a full card made and reopened in a browser | done, #4 and #5 |
+| 5 | **Dashboard view**: choose tiles, saved per view | tile numbers equal a board with known answers (test) | done, #6 |
+| 6 | **Agents work inside Buildplan**: MCP write tools (create, move and change cards, comment, checklists, a board from a plan in one call; nothing deleted), each change in the card's activity as Claude's; the open app shows them live; the chat panel works on the board on screen | an agent's card, comment and ticked item show in the open app within 2 s; the chat adds a card and comments | done, #7 |
+| 7 | **Card features like Trello**, the main ones only: checklist upgrades first, then media and attachments with a card cover | a full card with checklists and an image cover made and reopened in a browser | done, #8 and #9 |
+| 8 | **Share as a proposal**: read-only link + PDF with project, phases, timeline, price, payments, board | opens on a phone, PDF prints clean, design review passes | done, #10 |
+| 9 | **Quality pass**: impeccable critique, simplicity review, docs, release 0.1.0 | same bar as Funnelplan 0.4.0 | done, this pass; release 0.1.0 waits for Alessio |
 
 Direction from Alessio on 16/12/2026: simple like kan.bn, only the kanban and task management; agents work on the boards and leave comments as they do today through the script.
 

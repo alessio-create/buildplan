@@ -5,12 +5,14 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type Ref } fr
 import { Download, ExternalLink, FileText, Link2, X } from 'lucide-react';
 import { asModal } from './Bar.tsx';
 import { api, fileUrl } from './boards.ts';
-import { isImage, type Board, type Workspace } from './model.ts';
+import { isImage, type Attachment, type Board, type Workspace } from './model.ts';
 import {
   PROPOSAL_BASE, WARRANTY, article, decodeProposal, encodeProposal, euro, fileSlug, longDate, nextMonday, num, proposal, type Proposal,
 } from './proposal.ts';
 import './proposal.css';
 import css from './proposal.css?inline';
+import interUrl from '@fontsource-variable/inter/files/inter-latin-wght-normal.woff2?url';
+import monoUrl from '@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2?url';
 
 const DAY = 86400000;
 const dayN = (iso: string) => Date.parse(`${iso}T00:00:00Z`) / DAY;
@@ -144,13 +146,26 @@ export function ProposalView({ p, ref }: { p: Proposal; ref?: Ref<HTMLElement> }
   );
 }
 
+/**
+ * The app's two fonts, their Latin part (Inter 48 KB, JetBrains Mono 40 KB), as @font-face rules with data URLs: the
+ * downloaded page and the PDF read in the same type as the app and the link. Read once, when Share opens; '' when they
+ * cannot be read, and the page falls back to the system's sans.
+ */
+const asData = async (url: string) => {
+  const blob = await (await fetch(url)).blob();
+  return new Promise<string>((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result as string); r.onerror = no; r.readAsDataURL(blob); });
+};
+const fontFaces = () => Promise.all([asData(interUrl), asData(monoUrl)]).then(([inter, mono]) =>
+  `@font-face{font-family:'Inter Variable';font-weight:100 900;src:url(${inter}) format('woff2')}`
+  + `@font-face{font-family:'JetBrains Mono Variable';font-weight:100 800;src:url(${mono}) format('woff2')}`, () => '');
+
 const escapeHtml = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 /** A page of its own: the view's HTML and its CSS, no script; its policy lets nothing load from the network. */
-export const pageHtml = (p: Proposal, body: string) => `<!doctype html>
+const pageHtml = (p: Proposal, body: string, fonts: string) => `<!doctype html>
 <html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'">
 <title>${escapeHtml(`Proposta · ${p.board} · ${p.client}`)}</title>
-<style>html,body{margin:0;background:#0f0f0f}@media print{html,body{background:#fff}}${css}</style>
+<style>${fonts}html,body{margin:0;background:#0f0f0f}@media print{html,body{background:#fff}}${css}</style>
 </head><body>${body}</body></html>`;
 
 /** Print a page from a hidden frame: the print dialog shows the proposal alone, whatever is on screen. */
@@ -193,16 +208,19 @@ export function ShareDialog({ ws, board, onClose }: { ws: string; board: Board; 
   const [covers, setCovers] = useState<Record<string, string> | null>(withCover.length ? null : {});
   useEffect(() => {
     if (!withCover.length) return;
-    Promise.all(withCover.map(async ({ c, a }) => [c.id, await shrink(await fileUrl(ws, board.id, c.id, a)).catch(() => '')] as const))
+    const small = async (c: Board['cards'][number], a: Attachment) => { const u = await fileUrl(ws, board.id, c.id, a); try { return await shrink(u); } finally { URL.revokeObjectURL(u); } };
+    Promise.all(withCover.map(async ({ c, a }) => [c.id, await small(c, a).catch(() => '')] as const))
       .then((all) => setCovers(Object.fromEntries(all.filter(([, u]) => u))), () => setCovers({}));
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const p = useMemo(() => (w ? proposal(w, board, { start, withBoard, today, covers: withCovers && covers ? covers : undefined }) : null), [w, board, start, withBoard, withCovers, covers, today]);
   const view = useRef<HTMLElement>(null);
   const [link, setLink] = useState('');
   useEffect(() => { setLink(''); setSaid(''); }, [p]);
-  const ready = !!p && covers !== null;
+  const [fonts, setFonts] = useState<string | null>(null);
+  useEffect(() => { fontFaces().then(setFonts); }, []);
+  const ready = !!p && covers !== null && fonts !== null;
 
-  const html = () => pageHtml(p!, view.current!.outerHTML);
+  const html = () => pageHtml(p!, view.current!.outerHTML, fonts!);
   const download = () => {
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([html()], { type: 'text/html' }));
@@ -214,7 +232,7 @@ export function ShareDialog({ ws, board, onClose }: { ws: string; board: Board; 
     const code = await encodeProposal(p!);
     setLink(code);
     const url = `${PROPOSAL_BASE}#proposal=${code}`;
-    try { await navigator.clipboard.writeText(url); setSaid('Link copied: it holds the whole proposal, without the covers.'); } catch { prompt('Copy this link', url); }
+    try { await navigator.clipboard.writeText(url); setSaid('Link copied. It opens for others only once the public page is on: until then, send the page or the PDF.'); } catch { prompt('Copy this link', url); }
   };
   const noDays = board.cards.filter((c) => !((c.days ?? 0) > 0)).length;
   const sum = w?.payments.reduce((a, b) => a + b, 0) ?? 100;
@@ -236,9 +254,10 @@ export function ShareDialog({ ws, board, onClose }: { ws: string; board: Board; 
           {w && (
             <ul className="share-notes">
               {!p?.phases.length && <li>No card has hours yet: the price is 0 €.</li>}
+              {p && p.yours.length > 0 && <li>{p.yours.length === 1 ? '1 card has' : `${p.yours.length} cards have`} no hours: listed as «A cura vostra», the client's own tasks, with no price.</li>}
               {noDays > 0 && <li>{noDays === 1 ? '1 card has' : `${noDays} cards have`} no days: not on the timeline.</li>}
               {w.payments.length > 0 && Math.abs(sum - 100) > 1e-9 && <li>This workspace's payments add up to {sum}, not 100: no payment rows.</li>}
-              <li>Price at {euro(w.rate)} an hour, paid {w.payments.join(' / ') || 'in one go'}.</li>
+              <li>Price at {euro(w.rate)} an hour, paid {w.payments.join(' / ') || 'in one go'}: set in the board menu, the workspace's Rate and payments.</li>
             </ul>
           )}
           <div className="share-actions">
@@ -246,13 +265,13 @@ export function ShareDialog({ ws, board, onClose }: { ws: string; board: Board; 
             <button className="ghost" disabled={!ready} onClick={download}><Download size={15} /> Download page</button>
             <button className="ghost" disabled={!ready} onClick={copyLink}><Link2 size={15} /> Copy link</button>
           </div>
-          {said && <p className="share-said" role="status">{said}</p>}
-          <p className="share-hint">
-            PDF: pick "Save as PDF" in the print window. The page is one .html file to attach to an email: it opens offline, on a phone too.
-          </p>
           <p className="share-warn">
             The link opens for others only once the public page is on (a copy of Buildplan on GitHub Pages, not turned on yet). Until then, send the page or the PDF.
             {link && <> <a href={`${location.origin}${location.pathname}#proposal=${link}`} target="_blank" rel="noopener">Open it here <ExternalLink size={12} /></a></>}
+          </p>
+          {said && <p className="share-said" role="status">{said}</p>}
+          <p className="share-hint">
+            PDF: pick "Save as PDF" in the print window. The page is one .html file to attach to an email: it opens offline, on a phone too.
           </p>
         </div>
         <div className="share-preview" aria-label="Preview">

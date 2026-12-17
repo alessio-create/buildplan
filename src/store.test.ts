@@ -33,6 +33,13 @@ test('a workspace is made, renamed and deleted; a bad name is refused', () => {
   assert.throws(() => store.renameWorkspace(w.id, '   '), /1 to 120/);
   assert.throws(() => store.createWorkspace('x'.repeat(121)), /1 to 120/);
   assert.throws(() => store.renameWorkspace('nothere1', 'A'), store.NotFound);
+  store.priceWorkspace(w.id, 60, [50, 50]);
+  assert.deepEqual([store.readWorkspace(w.id)!.rate, store.readWorkspace(w.id)!.payments], [60, [50, 50]]);
+  store.priceWorkspace(w.id, 60, []); // paid in one go
+  for (const [rate, pay] of [[-1, [100]], [Number.NaN, [100]], ['55', [100]], [55, [30, 30]], [55, [0, 100]], [55, [10, 10, 10, 10, 10, 10, 40]], [55, '30/70']]) {
+    assert.throws(() => store.priceWorkspace(w.id, rate, pay), /rate|Payments/);
+  }
+  assert.deepEqual(store.readWorkspace(w.id)!.payments, []);
   assert.throws(() => store.readWorkspace('../x'), /Not a workspace id/);
   store.deleteWorkspace(w.id);
   assert.equal(store.readWorkspace(w.id), null);

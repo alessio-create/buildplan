@@ -10,7 +10,7 @@ import { ArrowDown, ArrowUp, CalendarDays, Check, Ellipsis, GripVertical, ListCh
 import { asModal } from './Bar.tsx';
 import { NameField, type Doomed } from './BoardMenu.tsx';
 import { Rich } from './Chat.tsx';
-import { fileUrl, readMe, saveMe } from './boards.ts';
+import { fileUrl, readMe, saveMe, showFile } from './boards.ts';
 import {
   cardsIn, isImage, isLate, newId, today, toggledLabels, waitsFor,
   type Activity as ActivityLine, type Attachment, type Board, type Card, type Checklist, type Comment, type Label, type Op,
@@ -344,13 +344,14 @@ function Checklists({ board, card, onOp, onAskDelete }: { board: Board; card: Ca
   );
 }
 
-/** An image attachment, fetched with the app's header (boards.ts fileUrl); an empty block of the same size until it is there. */
+/** An image attachment, fetched with the app's header (boards.ts showFile); an empty block of the same size until it is there. */
 export function FileImg({ ws, board, card, a, className }: { ws: string; board: string; card: string; a: Attachment; className: string }) {
   const [src, setSrc] = useState<string | null>(null);
   useEffect(() => {
     let live = true;
-    fileUrl(ws, board, card, a).then((u) => { if (live) setSrc(u); }, () => {});
-    return () => { live = false; };
+    const f = showFile(ws, board, card, a);
+    f.url.then((u) => { if (live) setSrc(u); }, () => {});
+    return () => { live = false; f.hide(); };
   }, [ws, board, card, a.id]); // eslint-disable-line react-hooks/exhaustive-deps
   return src ? <img className={className} src={src} alt="" draggable={false} /> : <span className={className} aria-hidden="true" />;
 }
@@ -377,6 +378,7 @@ function Attachments({ ws, board, card, pending, onPick, onOp, onAskDelete, onFl
       link.href = u;
       if (download) link.download = a.name; else { link.target = '_blank'; link.rel = 'noopener'; }
       link.click();
+      setTimeout(() => URL.revokeObjectURL(u), 60_000); // the new tab or the download has it by then
     } catch (e) { onFlash((e as Error).message); }
   };
   return (

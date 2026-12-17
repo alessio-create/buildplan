@@ -46,6 +46,14 @@
 .map-menu .map-none { margin: 0; padding: 10px 8px; font-size: 12.5px; line-height: 1.45; color: var(--muted); }
 .map-menu .map-none.error { color: var(--danger); }
 
+/* A workspace's price, in its row: two fields, what the payments make, Cancel and Save. */
+.map-menu .ws-price { flex: 0 0 100%; display: flex; flex-direction: column; gap: 8px; margin: 0 -6px 0 0; padding: 8px 6px 6px 2px; border-top: 1px solid var(--line-strong); }
+.map-menu .ws-price label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+.map-menu .ws-price input { height: 32px; padding: 0 9px; border-radius: 8px; border: 1px solid var(--line-strong); background: var(--raise); color: var(--text); font-size: 13px; }
+.map-menu .ws-price p { margin: 0; font-size: 12px; line-height: 1.4; color: var(--muted); }
+.map-menu .ws-price p.error { color: var(--danger); }
+.map-menu .ws-price .ws-price-row { display: flex; justify-content: flex-end; gap: 6px; }
+
 /* A workspace: its name with its colour, its boards indented under it, then "New board". */
 .map-menu .ws-group { display: flex; flex-direction: column; gap: 1px; padding-bottom: 6px; }
 .map-menu .ws-group + .ws-group { padding-top: 6px; border-top: 1px solid var(--line); }

@@ -1,7 +1,7 @@
 // The board menu, under the board's name in the top bar: every workspace with its
 // boards; open one, rename either where it stands, add a board or a workspace, delete (asked in a dialog, ConfirmDelete).
 import { useEffect, useRef, useState } from 'react';
-import { Ellipsis, Pencil, Plus, Trash2, TriangleAlert } from 'lucide-react';
+import { Ellipsis, Euro, Pencil, Plus, Trash2, TriangleAlert } from 'lucide-react';
 import { asModal } from './Bar.tsx';
 import type { Open } from './boards.ts';
 import type { WorkspaceInfo } from './model.ts';
@@ -86,15 +86,42 @@ export function ConfirmDelete({ what, onDelete, onClose }: { what: Doomed; onDel
   );
 }
 
+/**
+ * A workspace's price, in its row: euro an hour and the payment shares ("30 / 40 / 30", adding up to 100; empty = paid in
+ * one go). Save or Enter keeps it, Escape leaves it as it was. The server checks it again (server/store.ts priceWorkspace).
+ */
+function PriceFields({ w, onSave, onDone }: { w: WorkspaceInfo; onSave: (rate: number, payments: number[]) => void; onDone: () => void }) {
+  const [rate, setRate] = useState(String(w.rate));
+  const [pay, setPay] = useState(w.payments.join(' / '));
+  const shares = pay.split(/[\s/,;%]+/).filter(Boolean).map(Number);
+  const sum = shares.reduce((a, b) => a + b, 0);
+  const rateOk = rate.trim() !== '' && Number(rate) >= 0 && Number(rate) <= 10_000;
+  const payOk = shares.length <= 6 && shares.every((n) => n > 0) && (!shares.length || Math.abs(sum - 100) < 1e-9);
+  return (
+    <form className="ws-price" aria-label={`Price of ${w.name}`}
+      onSubmit={(e) => { e.preventDefault(); if (rateOk && payOk) { onSave(Number(rate), shares); onDone(); } }}
+      onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); onDone(); } }}>
+      <label>Euro an hour<input type="number" min={0} max={10000} step="any" value={rate} autoFocus onChange={(e) => setRate(e.target.value)} /></label>
+      <label>Payments, % of the total<input value={pay} placeholder="30 / 40 / 30" onChange={(e) => setPay(e.target.value)} /></label>
+      <p className={payOk ? '' : 'error'}>{!payOk ? `They add up to ${sum}%. Use up to 6 shares that make 100, like 30 / 40 / 30.` : shares.length ? `${shares.length} payment${shares.length === 1 ? '' : 's'}, as a shared proposal lists them.` : 'Paid in one go.'}</p>
+      <div className="ws-price-row">
+        <button type="button" className="ghost small" onClick={onDone}>Cancel</button>
+        <button type="submit" className="primary small" disabled={!rateOk || !payOk}>Save</button>
+      </div>
+    </form>
+  );
+}
+
 type Act =
-  | { kind: 'ws' | 'board'; id: string; mode: 'more' | 'rename' }
+  | { kind: 'ws'; id: string; mode: 'more' | 'rename' | 'price' }
+  | { kind: 'board'; id: string; mode: 'more' | 'rename' }
   | { kind: 'new-board'; ws: string }
   | { kind: 'new-ws' }
   | null;
 
 export default function BoardMenu(p: {
   close: () => void; list: WorkspaceInfo[] | null; error: string; open: Open | null; onShown: () => void;
-  onOpen: (o: Open) => void; onRenameWorkspace: (ws: string, name: string) => void; onRenameBoard: (ws: string, board: string, name: string) => void;
+  onOpen: (o: Open) => void; onRenameWorkspace: (ws: string, name: string) => void; onPriceWorkspace: (ws: string, rate: number, payments: number[]) => void; onRenameBoard: (ws: string, board: string, name: string) => void;
   onNewWorkspace: (name: string) => void; onNewBoard: (ws: string, name: string) => void; onAskDelete: (what: Doomed) => void;
 }) {
   const [act, setAct] = useState<Act>(null);
@@ -126,10 +153,12 @@ export default function BoardMenu(p: {
                   {wMode === 'more' && (
                     <div className="map-more">
                       <button className="pop-item compact" onClick={() => setAct({ kind: 'ws', id: w.id, mode: 'rename' })}><Pencil size={14} /> Rename</button>
+                      <button className="pop-item compact" onClick={() => setAct({ kind: 'ws', id: w.id, mode: 'price' })}><Euro size={14} /> Rate and payments<small>{w.rate} €/h · {w.payments.join(' / ') || 'one go'}</small></button>
                       <button className="pop-item compact" onClick={() => setAct({ kind: 'new-board', ws: w.id })}><Plus size={14} /> New board</button>
                       <button className="pop-item compact danger" onClick={() => ask({ kind: 'workspace', ws: w.id, name: w.name, boards: w.boards.length })}><Trash2 size={14} /> Delete workspace</button>
                     </div>
                   )}
+                  {wMode === 'price' && <PriceFields w={w} onSave={(rate, payments) => p.onPriceWorkspace(w.id, rate, payments)} onDone={() => setAct(null)} />}
                 </div>
                 {w.boards.map((b) => {
                   const on = p.open?.ws === w.id && p.open.board === b.id;

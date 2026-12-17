@@ -4,7 +4,7 @@ import type { Plugin, Connect } from 'vite';
 import type { ServerResponse } from 'node:http';
 import { claudeVersion, runClaude } from './claude.ts';
 import {
-  NotFound, attachFile, changeBoard, createBoard, createWorkspace, deleteBoard, deleteWorkspace, listWorkspaces, readAttachment, readWorkspace, renameBoard, renameWorkspace, revision,
+  NotFound, attachFile, changeBoard, createBoard, createWorkspace, deleteBoard, deleteWorkspace, listWorkspaces, priceWorkspace, readAttachment, readWorkspace, renameBoard, renameWorkspace, revision,
 } from './store.ts';
 import { FILE_MAX, ID, ID_OF, ROUTES, isImage, type Op } from '../src/model.ts';
 
@@ -35,7 +35,7 @@ function readBytes(req: Connect.IncomingMessage, res: ServerResponse, done: (byt
 
 // Only the app itself may use your subscription: same origin plus a header a web page
 // elsewhere cannot send without a CORS preflight, which this server never answers.
-export const HEADER = 'x-buildplan';
+const HEADER = 'x-buildplan';
 const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
 function trusted(req: Connect.IncomingMessage) {
   if (!LOOPBACK.has(req.socket.remoteAddress ?? '')) return false; // started with --host: other machines still get nothing
@@ -50,6 +50,7 @@ function trusted(req: Connect.IncomingMessage) {
  *   GET  /api/workspaces?rev              { rev }: a fingerprint of the files that any save moves (the app reads it every second)
  *   POST /api/workspaces { name }         a new workspace           GET /api/workspaces/<id>   one, whole
  *   PATCH /api/workspaces/<id> { name }   rename                    DELETE /api/workspaces/<id>
+ *   PATCH /api/workspaces/<id> { rate, payments }   its price: € an hour and the payment shares (adding up to 100)
  *   POST /api/workspaces/<id>/boards { name }   a new board, with the default columns, labels and a Kanban view
  *   PATCH, DELETE /api/workspaces/<id>/boards/<boardId>
  * A board's changes (src/model.ts applyOp, addresses in ROUTES there), each answering the board as saved. Any of their
@@ -103,7 +104,7 @@ function workspaces(req: Connect.IncomingMessage, res: ServerResponse) {
   if (!ws) return m === 'GET' ? run(() => listWorkspaces()) : m === 'POST' ? run((b) => createWorkspace(b.name), 201) : end(405);
   if (!boards) {
     if (m === 'GET') return run(() => { const w = readWorkspace(ws); if (!w) throw new NotFound('No workspace with that id.'); return w; });
-    if (m === 'PATCH') return run((b) => renameWorkspace(ws, b.name));
+    if (m === 'PATCH') return run((b) => ('rate' in b ? priceWorkspace(ws, b.rate, b.payments) : renameWorkspace(ws, b.name)));
     if (m === 'DELETE') return run(() => deleteWorkspace(ws));
     return end(405);
   }
@@ -159,19 +160,19 @@ export const handler: Connect.NextHandleFunction = (req, res: ServerResponse, ne
 
   if (req.method === 'POST' && req.url === '/api/claude') {
     return readBody(req, res, async (body) => {
-      let input: { system?: unknown; prompt?: unknown; schema?: unknown; board?: unknown };
+      let input: { system?: unknown; prompt?: unknown; board?: unknown };
       try { input = JSON.parse(body); } catch { res.statusCode = 400; return res.end('Bad request'); }
       if (!input || typeof input !== 'object' || typeof input.system !== 'string' || typeof input.prompt !== 'string') { res.statusCode = 400; return res.end('Bad request'); }
       res.writeHead(200, { 'content-type': 'application/x-ndjson', 'cache-control': 'no-store' });
       const stop = new AbortController();
       res.on('close', () => { if (!res.writableEnded) stop.abort(); });
       try {
-        const out = await runClaude(
-          { system: input.system, prompt: input.prompt, schema: input.schema && typeof input.schema === 'object' ? input.schema : undefined, board: input.board === true },
+        const text = await runClaude(
+          { system: input.system, prompt: input.prompt, board: input.board === true },
           (t) => res.write(JSON.stringify({ t }) + '\n'),
           stop.signal,
         );
-        res.end(JSON.stringify({ done: true, text: out.text, structured: out.structured }) + '\n');
+        res.end(JSON.stringify({ done: true, text }) + '\n');
       } catch (e) {
         if (!res.writableEnded) res.end(JSON.stringify({ error: e instanceof Error ? e.message : 'Claude failed' }) + '\n');
       }

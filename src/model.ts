@@ -148,8 +148,8 @@ export function checkWorkspace(raw: unknown): Workspace {
 }
 
 /** What the menu needs of a workspace: its name and colour, and its boards' names. */
-export type WorkspaceInfo = { id: Id; name: string; color: string; boards: { id: Id; name: string }[] };
-export const infoOf = (w: Workspace): WorkspaceInfo => ({ id: w.id, name: w.name, color: w.color, boards: w.boards.map((b) => ({ id: b.id, name: b.name })) });
+export type WorkspaceInfo = { id: Id; name: string; color: string; rate: number; payments: number[]; boards: { id: Id; name: string }[] };
+export const infoOf = (w: Workspace): WorkspaceInfo => ({ id: w.id, name: w.name, color: w.color, rate: w.rate, payments: w.payments, boards: w.boards.map((b) => ({ id: b.id, name: b.name })) });
 
 // ---------- What can be done to a board: the Kanban's changes, and its views ----------
 // One function, applyOp, run by the app first (the board changes at once) and then by the server under the lock (its
