@@ -2,7 +2,7 @@
 // (proposal), so the money, the dates and what is left out are tested (proposal.test.ts) and the page (Proposal.tsx)
 // only draws it. The schedule and the payments are the ones of progetto-su-misura's gantt.mjs, ported: same input, same
 // numbers. Client copy, in Italian.
-import { cardsIn, isDay, labelsOf, type Board, type Card, type Workspace } from './model.ts';
+import { cardsIn, daysOf, hoursADay, isDay, labelsOf, type Board, type Card, type Workspace } from './model.ts';
 import { euro } from './dashboard.ts';
 
 export { euro };
@@ -98,13 +98,14 @@ export const byDay = (x?: string, y?: string) => (x === y ? 0 : x === undefined 
 export const startOf = (board: Board, today: string) => board.start ?? nextMonday(today);
 
 /**
- * The board's cards with days, each with its first and last working day from `start` (schedule), in time order (board
- * order on a tie). A card without days has no length: a dependency on it passes through to what it waits for. A
- * dependency cycle (the app refuses one; a hand-edited file could hold it) gives no rows.
+ * The board's cards with days (their own, or from their hours at `perDay` hours a day: model.ts daysOf), each with its
+ * first and last working day from `start` (schedule) and its days, in time order (board order on a tie). A card without
+ * days has no length: a dependency on it passes through to what it waits for. A dependency cycle (the app refuses one; a
+ * hand-edited file could hold it) gives no rows.
  */
-export function boardSchedule(board: Board, start: string): { card: Card; start: string; last: string }[] {
+export function boardSchedule(board: Board, start: string, perDay: number): { card: Card; start: string; last: string; days: number }[] {
   const cards: Card[] = board.columns.flatMap((col) => cardsIn(board, col.id));
-  const timed = cards.filter((c) => (c.days ?? 0) > 0);
+  const timed = cards.filter((c) => daysOf(c, perDay) !== undefined);
   const ids = new Set(timed.map((c) => c.id));
   const byId = new Map(board.cards.map((c) => [c.id, c]));
   const via = (id: string, seen = new Set<string>()): string[] => {
@@ -114,8 +115,8 @@ export function boardSchedule(board: Board, start: string): { card: Card; start:
     return (byId.get(id)?.dependsOn ?? []).flatMap((d) => via(d, seen));
   };
   try {
-    return schedule(timed.map((c) => ({ id: c.id, days: c.days!, deps: [...new Set(c.dependsOn.flatMap((d) => via(d)))], card: c })), start, holidaysOf(board, start))
-      .map((t) => ({ card: t.card, start: t.start, last: t.last }))
+    return schedule(timed.map((c) => ({ id: c.id, days: daysOf(c, perDay)!, deps: [...new Set(c.dependsOn.flatMap((d) => via(d)))], card: c })), start, holidaysOf(board, start))
+      .map((t) => ({ card: t.card, start: t.start, last: t.last, days: t.days }))
       .sort((x, y) => x.start.localeCompare(y.start));
   } catch { return []; }
 }
@@ -187,7 +188,7 @@ export function proposal(ws: Workspace, board: Board, options: ProposalOptions):
     ? split(total, shares).map((e, i) => ({ share: shares[i], when: shares.length === 3 ? MOMENTS[i] : `rata ${i + 1}`, euro: e }))
     : [];
   // The Gantt: the cards with days, in time order, so the bars step down.
-  const rows = boardSchedule(board, options.start);
+  const rows = boardSchedule(board, options.start, hoursADay(ws));
   const startOf = new Map(rows.map((t) => [t.card.id, t.start]));
   const timeline: Proposal['timeline'] = rows.map((t) => ({ title: noDash(t.card.title), start: t.start, last: t.last, yours: !((t.card.hours ?? 0) > 0) }));
   const end = timeline.reduce<string | undefined>((a, t) => (!a || t.last > a ? t.last : a), undefined);

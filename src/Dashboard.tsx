@@ -8,6 +8,7 @@ import { useState, type ReactNode } from 'react';
 import { CalendarClock, ChartBar, ChartGantt, ChartPie, Check, ChevronDown, ChevronUp, Columns3, Ellipsis, FileText, ListChecks, Pencil, Plus, Sigma, Tag, Trash2, Users, X, type LucideIcon } from 'lucide-react';
 import { Popover } from './Bar.tsx';
 import { NameField, type Doomed } from './BoardMenu.tsx';
+import { Pick } from './Pick.tsx';
 import { BYS, KINDS, MEASURES, autoTitle, euro, measured, people, shares, tileData, type TileData } from './dashboard.ts';
 import { newId, type Board, type Op, type View, type Widget } from './model.ts';
 import './dashboard.css';
@@ -201,14 +202,14 @@ function Tile({ w, data, rate, onChange, onRemove }: { w: Widget; data: TileData
                   ))}
                 </div>
                 {(w.kind === 'pie' || w.kind === 'bar') && (
-                  <label className="db-field">By
-                    <select value={w.by} onChange={(e) => set({ by: e.target.value as Widget['by'] })}>{BYS.map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select>
-                  </label>
+                  <div className="db-field">By
+                    <Pick label="By" value={w.by} groups={[{ options: BYS.map(([k, n]) => ({ value: k, label: n })) }]} onPick={(v) => set({ by: v as Widget['by'] })} />
+                  </div>
                 )}
                 {w.kind !== 'progress' && (
-                  <label className="db-field">Measure
-                    <select value={w.measure} onChange={(e) => set({ measure: e.target.value as Widget['measure'] })}>{MEASURES.map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select>
-                  </label>
+                  <div className="db-field">Measure
+                    <Pick label="Measure" value={w.measure} groups={[{ options: MEASURES.map(([k, n]) => ({ value: k, label: n })) }]} onPick={(v) => set({ measure: v as Widget['measure'] })} />
+                  </div>
                 )}
               </div>
               <div className="pop-section">

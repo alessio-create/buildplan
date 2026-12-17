@@ -40,6 +40,13 @@ test('a workspace is made, renamed and deleted; a bad name is refused', () => {
     assert.throws(() => store.priceWorkspace(w.id, rate, pay), /rate|Payments/);
   }
   assert.deepEqual(store.readWorkspace(w.id)!.payments, []);
+  // the hours of work in a day: 8 until set; more than 0, at most 24; not sent, kept
+  assert.equal(store.listWorkspaces().find((x) => x.id === w.id)!.hoursADay, 8);
+  store.priceWorkspace(w.id, 60, [], 7);
+  store.priceWorkspace(w.id, 60, []);
+  assert.equal(store.readWorkspace(w.id)!.hoursADay, 7);
+  for (const bad of [0, -2, 24.5, '7', Number.NaN]) assert.throws(() => store.priceWorkspace(w.id, 60, [], bad), /Hours a day/, String(bad));
+  assert.equal(store.readWorkspace(w.id)!.hoursADay, 7);
   assert.throws(() => store.readWorkspace('../x'), /Not a workspace id/);
   store.deleteWorkspace(w.id);
   assert.equal(store.readWorkspace(w.id), null);

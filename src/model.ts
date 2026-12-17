@@ -9,6 +9,7 @@ export interface Workspace {
   color: string;
   rate: number;               // € per hour, e.g. 55
   payments: number[];         // shares of the total, e.g. [30, 40, 30]
+  hoursADay?: number;         // hours of work in a day, for a card with hours and no days (none: HOURS_A_DAY)
   boards: Board[];
 }
 
@@ -38,7 +39,7 @@ export interface Card {
   labelIds: Id[];
   due?: string;               // YYYY-MM-DD
   hours?: number;             // billable; undefined = not billed (client's own task)
-  days?: number;              // calendar working days
+  days?: number;              // calendar working days; none: from its hours (daysOf)
   dependsOn: Id[];
   who?: string;
   checklists: Checklist[];
@@ -121,6 +122,19 @@ export function newBoard(name: string): Board {
   };
 }
 
+/** The hours of work in a day when a workspace sets none (files from before 0.1.1 have none). */
+export const HOURS_A_DAY = 8;
+/** A workspace's hours of work in a day. */
+export const hoursADay = (ws?: { hoursADay?: number }) => ws?.hoursADay ?? HOURS_A_DAY;
+/**
+ * How many working days a card takes, for the schedule (the Gantt, the plan, the proposal): its days when set (they always
+ * win, 0 too), else its hours over `perDay` hours a day rounded up to whole days, else none.
+ */
+export function daysOf(card: { days?: number; hours?: number }, perDay: number): number | undefined {
+  if (card.days !== undefined) return card.days > 0 ? card.days : undefined;
+  return (card.hours ?? 0) > 0 ? Math.ceil(card.hours! / perDay) : undefined;
+}
+
 /** A new workspace: 55 € an hour, paid 30 / 40 / 30. `n`: how many there are already, to pick its colour. */
 export function newWorkspace(name: string, n = 0): Workspace {
   return { id: newId(), name, color: WORKSPACE_COLORS[n % WORKSPACE_COLORS.length], rate: 55, payments: [30, 40, 30], boards: [] };
@@ -159,15 +173,16 @@ const boardOk = (b: unknown) => isObj(b) && named(b)
 
 /** The workspace, when it has the shape above; throws otherwise. Everything the server writes or reads goes through here. */
 export function checkWorkspace(raw: unknown): Workspace {
-  if (!(isObj(raw) && named(raw) && str(raw.color) && num(raw.rate) && (raw.rate as number) >= 0 && arr(raw.payments, num) && arr(raw.boards, boardOk))) {
+  if (!(isObj(raw) && named(raw) && str(raw.color) && num(raw.rate) && (raw.rate as number) >= 0 && arr(raw.payments, num)
+    && opt(raw.hoursADay, (v) => num(v) && (v as number) > 0 && (v as number) <= 24) && arr(raw.boards, boardOk))) {
     throw new Error('Not a Buildplan workspace: its shape does not match docs/plan.md.');
   }
   return raw as unknown as Workspace;
 }
 
 /** What the menu needs of a workspace: its name and colour, and its boards' names. */
-export type WorkspaceInfo = { id: Id; name: string; color: string; rate: number; payments: number[]; boards: { id: Id; name: string }[] };
-export const infoOf = (w: Workspace): WorkspaceInfo => ({ id: w.id, name: w.name, color: w.color, rate: w.rate, payments: w.payments, boards: w.boards.map((b) => ({ id: b.id, name: b.name })) });
+export type WorkspaceInfo = { id: Id; name: string; color: string; rate: number; payments: number[]; hoursADay: number; boards: { id: Id; name: string }[] };
+export const infoOf = (w: Workspace): WorkspaceInfo => ({ id: w.id, name: w.name, color: w.color, rate: w.rate, payments: w.payments, hoursADay: hoursADay(w), boards: w.boards.map((b) => ({ id: b.id, name: b.name })) });
 
 // ---------- What can be done to a board: the Kanban's changes, and its views ----------
 // One function, applyOp, run by the app first (the board changes at once) and then by the server under the lock (its

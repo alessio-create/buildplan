@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+In-app dropdowns, and planning by hours:
+
+- **Plan by hours alone**: a card with hours and no days is planned from its hours, at the workspace's new **hours of work a day** (Rate and payments in the workspace's "…"; 8 until set, more than 0 and at most 24, checked by the server; a file from before has 8). Days = hours over hours a day, rounded up to whole working days, holidays still skipped. Days you set always win, 0 too. One rule (`daysOf` in `src/model.ts`) read by the schedule (`boardSchedule`), so the Gantt, the Document, the proposal, every share and the Share dialog's notes agree. The card says it under Days ("≈ 2 working days from 14 h (7 h a day)"), the Gantt beside the bar ("2 days from 14 h"). Dragging a bar still writes days. **Dates move**: a card that had hours and no days used to be left off the timeline; it now takes its days, so the plan's and the proposal's dates after it move. Tests: `src/plan.test.ts`, `src/store.test.ts`.
+- **The app's own dropdowns** (`src/Pick.tsx`, one component) in place of the browser's `<select>`: the card's Column (each column's dot), Waits for (a search field, the cards by column with their dots, long titles cut with the whole one on hover, the card itself and those it waits for left out), Copy from (searchable), Move to checklist, a label's group, the Kanban card menu's Move to, a Dashboard tile's By and Measure. A listbox: arrows, Home, End, Enter, a letter jumps, Escape and a click outside close; it floats over the card window and the menus (the top layer), placed by its button, and fits a phone. The Share dialog's Dashboard choice is still the browser's (next).
+
 Phase 12 of [docs/plan.md](docs/plan.md), part A: one Share, any view, the same bar in every view:
 
 - **One Share** for every view: the top bar's (the Document's own "Share with the client" is gone). It opens on the view on screen's share: Document the plan, Gantt the Gantt, Kanban the board, Dashboard its tiles; the proposal from any view.

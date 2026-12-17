@@ -3,7 +3,7 @@ import { ChevronDown, Columns3, Eye, Link2, WandSparkles } from 'lucide-react';
 import { Popover } from './Bar.tsx';
 import BoardMenu, { ConfirmDelete, type Doomed } from './BoardMenu.tsx';
 import { api, pickOpen, readOpen, saveOpen, serial, withPending, type Open, type Pending } from './boards.ts';
-import { FILE_MAX, applyOp, type Board, type Op, type WorkspaceInfo } from './model.ts';
+import { FILE_MAX, HOURS_A_DAY, applyOp, hoursADay, type Board, type Op, type WorkspaceInfo } from './model.ts';
 import Kanban from './Kanban.tsx';
 import Dashboard, { ViewTabs } from './Dashboard.tsx';
 import GanttView from './GanttView.tsx';
@@ -74,6 +74,7 @@ export default function App() {
   const [pending, setPending] = useState<Pending | null>(null);
   const board = useMemo(() => saved && withPending(saved, pending), [saved, pending]);
   const [rate, setRate] = useState(55); // the open workspace's euro an hour, for the Dashboard
+  const [perDay, setPerDay] = useState(HOURS_A_DAY); // its hours of work in a day: a card with hours and no days lasts hours / perDay
   const [views, setViews] = useState(readViews);
   const pickView = (id: string) => {
     if (!open) return;
@@ -100,7 +101,7 @@ export default function App() {
     seen.current = ''; // read anew: the next tick reads it again too, in case it changed meanwhile
     if (!open) return;
     let live = true;
-    api.get(open.ws).then((w) => { if (live) { setRate(w.rate); setBoard(w.boards.find((b) => b.id === open.board) ?? null); } }, (e) => flash((e as Error).message));
+    api.get(open.ws).then((w) => { if (live) { setRate(w.rate); setPerDay(hoursADay(w)); setBoard(w.boards.find((b) => b.id === open.board) ?? null); } }, (e) => flash((e as Error).message));
     return () => { live = false; };
   }, [open?.ws, open?.board]); // eslint-disable-line react-hooks/exhaustive-deps
   const openWs = list?.find((w) => w.id === open?.ws);
@@ -258,6 +259,7 @@ export default function App() {
         seen.current = rev;
         setList(all);
         setRate(w.rate);
+        setPerDay(hoursADay(w));
         const fresh = w.boards.find((b) => b.id === at.board) ?? null;
         if (JSON.stringify(fresh) !== JSON.stringify(boardNow.current)) setBoard(fresh);
       } catch { /* the server is away: the next tick tries again */ } finally { busy = false; }
@@ -407,7 +409,7 @@ export default function App() {
               {(close) => (
                 <BoardMenu close={close} list={list} error={listError} open={open} onShown={() => { refresh(); }} onOpen={setOpen}
                   onRenameWorkspace={(ws, name) => act(() => api.renameWorkspace(ws, name))}
-                  onPriceWorkspace={(ws, rate, payments) => act(async () => { await api.priceWorkspace(ws, rate, payments); if (ws === open?.ws) setRate(rate); })}
+                  onPriceWorkspace={(ws, rate, payments, hours) => act(async () => { await api.priceWorkspace(ws, rate, payments, hours); if (ws === open?.ws) { setRate(rate); setPerDay(hours); } })}
                   onRenameBoard={(ws, b, name) => act(() => api.renameBoard(ws, b, name))}
                   onNewWorkspace={newWorkspace} onNewBoard={newBoard} onAskDelete={askDelete} onDuplicateBoard={duplicateBoard} board={board} onOp={change} />
               )}
@@ -436,9 +438,9 @@ export default function App() {
         <main className={`main${side ? ' has-detail' : ''}`}>
           <div className="canvas board">
             {started && board && openInfo && view?.type === 'dashboard' && <Dashboard board={board} rate={rate} view={view} title={openInfo.name} onOp={change} />}
-            {started && board && openInfo && view?.type === 'gantt' && <GanttView board={board} title={openInfo.name} onOp={change} onOpenCard={openCard} />}
+            {started && board && openInfo && view?.type === 'gantt' && <GanttView board={board} perDay={perDay} title={openInfo.name} onOp={change} onOpenCard={openCard} />}
             {started && board && openInfo && view?.type === 'document' && (
-              <DocumentView board={board} client={openWs!.name} view={view} onOp={change} onOpenCard={openCard} />
+              <DocumentView board={board} client={openWs!.name} perDay={perDay} view={view} onOp={change} onOpenCard={openCard} />
             )}
             {started && board && openInfo && !['dashboard', 'gantt', 'document'].includes(view?.type ?? '') && (
               <Kanban key={view?.id} ws={open!.ws} board={board} view={view!.id} title={openInfo.name} open={card ? cardId : null} onOp={change} onAskDelete={askDelete} onOpenCard={openCard} />
@@ -480,7 +482,7 @@ export default function App() {
           </div>
         )}
         {card && board && (
-          <CardWindow key={card.id} ws={open!.ws} board={board} card={card} onUpload={(files) => upload(card.id, files)} onFlash={flash} commentAt={commentAt} onOp={change} onAskDelete={askDelete} onOpenCard={(id) => openCard(id)} onClose={closeCard} toasts={toasts} />
+          <CardWindow key={card.id} ws={open!.ws} board={board} card={card} perDay={perDay} onUpload={(files) => upload(card.id, files)} onFlash={flash} commentAt={commentAt} onOp={change} onAskDelete={askDelete} onOpenCard={(id) => openCard(id)} onClose={closeCard} toasts={toasts} />
         )}
         {sharing && board && open && (
           <ShareDialog ws={open.ws} board={board} view={view ?? undefined} onOp={change} onClose={() => setSharing(false)} />

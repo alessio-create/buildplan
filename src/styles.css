@@ -188,6 +188,44 @@ kbd { display: inline-grid; place-items: center; min-width: 22px; height: 22px; 
 .pop-section .keys dd { margin: 0; font-size: 12.5px; color: var(--muted); }
 .pop-section .map-none { margin: 0; padding: 4px 6px 8px; font-size: 12.5px; line-height: 1.5; color: var(--muted); }
 
+/* The app's dropdown (Pick.tsx): a field-like button; its list floats in the top layer, placed by the button, never cut. */
+.pick-btn {
+  display: inline-flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; height: 32px; padding: 0 8px 0 10px;
+  border-radius: 8px; border: 1px solid var(--line-strong); background: var(--raise); color: var(--text); font-size: 13px; text-align: left;
+}
+.pick-btn:hover, .pick-btn[aria-expanded='true'] { background: var(--hover); }
+.pick-btn > svg { flex: none; color: var(--muted); }
+.pick-btn .pick-chev { margin-left: auto; transition: transform 0.15s; }
+.pick-btn[aria-expanded='true'] .pick-chev { transform: rotate(180deg); }
+:is(.pick-btn, .pick-opt) .pick-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pick-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; }
+.pick-panel {
+  position: fixed; inset: auto; margin: 0; padding: 0; flex-direction: column; overflow: hidden;
+  border-radius: 12px; border: 1px solid var(--line-strong); background: var(--surface); color: var(--text); box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+}
+.pick-panel:popover-open { display: flex; }
+.pick-search { flex: none; display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 12px; border-bottom: 1px solid var(--line); color: var(--muted); }
+.pick-search:focus-within { border-bottom-color: var(--line-strong); }
+.pick-search input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; background: none; color: var(--text); font-size: 13px; }
+.pick-search input:focus-visible { outline: none; } /* the mark is the caret in it and the option lit below */
+.pick-list { flex: 1; min-height: 0; overflow-y: auto; padding: 6px; }
+.pick-list:focus-visible { outline: none; }
+.pick-list:focus-visible .pick-opt.on { box-shadow: inset 0 0 0 1px var(--muted); } /* the list has the keys: the lit option is ringed */
+.pick-list [role='group'] + [role='group'] { margin-top: 4px; padding-top: 2px; border-top: 1px solid var(--line); }
+.pick-group {
+  display: flex; align-items: center; gap: 8px; padding: 8px 9px 4px;
+  font: 500 10.5px 'JetBrains Mono Variable', ui-monospace, monospace; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted);
+}
+.pick-group.plain { font: 600 12.5px 'Inter Variable', system-ui, sans-serif; text-transform: none; letter-spacing: 0; color: var(--text); }
+.pick-group span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pick-opt { display: flex; align-items: center; gap: 9px; min-height: 32px; padding: 0 9px; border-radius: 8px; font-size: 13px; cursor: pointer; }
+.pick-opt.on { background: var(--hover); }
+.pick-opt[aria-disabled='true'] { color: var(--faint); cursor: default; }
+.pick-opt small { flex: none; font-size: 11.5px; color: var(--muted); }
+.pick-opt .pick-on { flex: none; color: var(--text); }
+.pick-none { margin: 0; padding: 10px 9px; font-size: 12.5px; color: var(--muted); }
+@media (max-width: 640px) { .pick-opt { min-height: 40px; } }
+
 /* ---------- Dialogs and the toast ---------- */
 /* A dialog of the browser's own, so Tab stays inside it. It is its own backdrop: a click beside the sheet closes it. */
 .modal-back { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; background: rgba(0, 0, 0, 0.5); }

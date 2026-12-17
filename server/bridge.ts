@@ -50,7 +50,7 @@ function trusted(req: Connect.IncomingMessage) {
  *   GET  /api/workspaces?rev              { rev }: a fingerprint of the files that any save moves (the app reads it every second)
  *   POST /api/workspaces { name }         a new workspace           GET /api/workspaces/<id>   one, whole
  *   PATCH /api/workspaces/<id> { name }   rename                    DELETE /api/workspaces/<id>
- *   PATCH /api/workspaces/<id> { rate, payments }   its price: € an hour and the payment shares (adding up to 100)
+ *   PATCH /api/workspaces/<id> { rate, payments, hoursADay? }   its price: € an hour and the payment shares (adding up to 100); hours a day
  *   POST /api/workspaces/<id>/boards { name }   a new board, with the default columns, labels and a Kanban view
  *   POST /api/workspaces/<id>/boards { name, from: <boardId>, cards?: true, by? }   a new board made from that one: its
  *          columns, labels and views, and with cards its cards (checklists unticked; no comments, files or activity)
@@ -110,7 +110,7 @@ function workspaces(req: Connect.IncomingMessage, res: ServerResponse) {
   if (!ws) return m === 'GET' ? run(() => listWorkspaces()) : m === 'POST' ? run((b) => createWorkspace(b.name), 201) : end(405);
   if (!boards) {
     if (m === 'GET') return run(() => { const w = readWorkspace(ws); if (!w) throw new NotFound('No workspace with that id.'); return w; });
-    if (m === 'PATCH') return run((b) => ('rate' in b ? priceWorkspace(ws, b.rate, b.payments) : renameWorkspace(ws, b.name)));
+    if (m === 'PATCH') return run((b) => ('rate' in b ? priceWorkspace(ws, b.rate, b.payments, b.hoursADay) : renameWorkspace(ws, b.name)));
     if (m === 'DELETE') return run(() => deleteWorkspace(ws));
     return end(405);
   }

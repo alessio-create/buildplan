@@ -27,6 +27,7 @@ interface Workspace {
   color: string;
   rate: number;               // € per hour, e.g. 55
   payments: number[];         // shares of the total, e.g. [30, 40, 30]
+  hoursADay?: number;         // hours of work in a day, more than 0 and at most 24 (none: 8): a card with hours and no days lasts ceil(hours / hoursADay)
   boards: Board[];
 }
 
@@ -53,7 +54,7 @@ interface Card {
   labelIds: Id[];
   due?: string;               // YYYY-MM-DD
   hours?: number;             // billable; undefined = not billed (client's own task)
-  days?: number;              // calendar working days
+  days?: number;              // calendar working days; none: from its hours (daysOf)
   dependsOn: Id[];
   who?: string;
   checklists: Checklist[];
