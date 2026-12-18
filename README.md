@@ -73,6 +73,8 @@ A click on a card (or Enter) opens it in a window over the board, like a card pa
 
 On a phone the card's fields come right under its title, before the description, files, checklists and activity.
 
+**Naming a card**, the same on every board, so it reads well in the Kanban, the Gantt (about 30 characters show), the plan and a share: the result first, what exists or is decided when it is done («Landing del corso», «Approvazione LUMSA di nome e logo»), one colon at most for a detail («Guida: contatti più qualificati»). No date, month, quarter, week or sprint (the due date and the Gantt hold them), no phase, board or client in front (the phase label and the board hold them), no status word (the column holds it), no em dash, 70 characters at most. The agent tools (`create_card`, `create_cards`, `update_card`) say the rule in their descriptions and answer with what to change when a name breaks it (`src/names.ts`); they never refuse a name.
+
 ## A new board from another
 
 The board's "…" in the board menu > **Duplicate board**: a name (`<board> copy` to start) and **Copy the cards too**. The new board comes right after it in the same workspace and opens. It has the columns, the labels, the views and the start date; with the cards, each card under a new id, in its column and place, with its description, labels, hours, days, due date, person, the cards it waits for, and its checklists unticked (a board made from another is new work, as **Copy from…** copies a checklist). Comments, files, covers and activity stay on the old board; each copied card's activity says where it came from.
