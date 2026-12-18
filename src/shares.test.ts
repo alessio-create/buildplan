@@ -207,11 +207,10 @@ test('finding 5: a deleted board or workspace stops its shares by itself after 2
   assert.equal(commits(), 1);
 });
 
-test('a share is refused for a missing board, a kind it does not know, or a board with no Dashboard view', async () => {
+test('a share is refused for a missing board or a kind it does not know (every board has its Dashboard since phase 16)', async () => {
   await assert.rejects(shares.createShare({ ws: ws.id, board: 'zzzz9999zz', kind: 'plan' }), /board was deleted/);
   await assert.rejects(shares.createShare({ ws: ws.id, board: board.id, kind: 'secret' }), /Not a kind/);
   await assert.rejects(shares.createShare({ ws: '../x', board: board.id, kind: 'plan' }), /Not a workspace/);
-  await assert.rejects(shares.createShare({ ws: ws.id, board: board.id, kind: 'dashboard' }), /no Dashboard view/);
   assert.equal(shares.listShares(ws.id, board.id).length, 1);
 });
 
@@ -420,23 +419,21 @@ test('a bundle goes online as one share: sealed, its views checked when opened, 
 // ---------- PR #19 review ----------
 
 test('review 3: an online plan follows its Document view: Prices off takes the price out at the next round, the language follows too', async () => {
-  store.changeBoard(ws.id, board.id, { kind: 'addView', name: 'Plan', type: 'document', id: 'docv0001' });
-  store.changeBoard(ws.id, board.id, { kind: 'addView', name: 'Plan 2', type: 'document', id: 'docv0002' });
-  store.changeBoard(ws.id, board.id, { kind: 'view', viewId: 'docv0001', prices: true });
-  store.changeBoard(ws.id, board.id, { kind: 'view', viewId: 'docv0002', prices: true });
-  const made = await shares.createShare({ ws: ws.id, board: board.id, kinds: ['plan', 'board'], lang: 'en', prices: true, document: 'docv0001' });
+  const docv0001 = board.views.find((v) => v.type === 'document')!.id; // every board has its Plan
+  store.changeBoard(ws.id, board.id, { kind: 'view', viewId: docv0001, prices: true });
+  const made = await shares.createShare({ ws: ws.id, board: board.id, kinds: ['plan', 'board'], lang: 'en', prices: true, document: docv0001 });
   assert.equal(made.lastError, undefined);
   const key = new URLSearchParams(made.link.split('#')[1]).get('k')!;
   const sealed = async () => (await unseal(JSON.parse(git(remote, 'show', `main:s/${made.id}.json`)), key));
   const planOf = (o: Awaited<ReturnType<typeof sealed>>) => (o.share.kind === 'bundle' ? o.share.views.find((v) => v.kind === 'plan') : o.share);
   const first = planOf(await sealed());
   assert.ok(first?.kind === 'plan' && first.price && first.price.total > 0, 'online with its price');
-  store.changeBoard(ws.id, board.id, { kind: 'view', viewId: 'docv0001', prices: false }); // the other Document keeps its prices on
+  store.changeBoard(ws.id, board.id, { kind: 'view', viewId: docv0001, prices: false });
   assert.equal((await shares.updateShare(made.id)).changed, true, 'Prices off is a new version');
   const off = await sealed();
   assert.ok(!/"price"|"euro"|"hours"|"rate"|€/.test(JSON.stringify(off)), JSON.stringify(off));
   assert.equal(shares.listShares(ws.id, board.id).find((e) => e.id === made.id)?.options.prices, undefined, 'the dialog says it has no prices');
-  store.changeBoard(ws.id, board.id, { kind: 'view', viewId: 'docv0001', lang: 'it' });
+  store.changeBoard(ws.id, board.id, { kind: 'view', viewId: docv0001, lang: 'it' });
   await shares.updateShare(made.id);
   const it = planOf(await sealed());
   assert.ok(it?.kind === 'plan' && it.lang === 'it', 'the language follows');

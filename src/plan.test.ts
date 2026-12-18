@@ -306,7 +306,7 @@ test('Prices: off, no hour or euro anywhere in the plan; on, the hours by phase,
 
 test('the Document\'s Prices is the view\'s own, a Document\'s only; a board\'s description is kept by a duplicate', async () => {
   const b = site();
-  applyOp(b, { kind: 'addView', name: 'Plan', type: 'document', id: 'docv1111' });
+  b.views.find((v) => v.type === 'document')!.id = 'docv1111'; // the board's own document, under a known id
   applyOp(b, { kind: 'view', viewId: 'docv1111', prices: true });
   assert.equal(b.views.find((v) => v.id === 'docv1111')?.prices, true);
   applyOp(b, { kind: 'view', viewId: 'docv1111', prices: false });

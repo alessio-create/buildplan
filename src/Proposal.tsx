@@ -463,7 +463,7 @@ function notesOf(v: ViewShare, board: Board, w: Workspace): ReactNode[] {
     ];
     case 'board': return ['Every column with its cards\' titles, labels, due dates and checklist counts. No descriptions, hours, people, comments or files.'];
     case 'dashboard': return [
-      `The tiles of ${v.view} as they are now, its filters on.`,
+      `The tiles of the ${v.view} as they are now, counting every card: the filter bar on screen never goes out.`,
       v.left > 0 && `${count(v.left, 'tile')} of hours or euro ${v.left === 1 ? 'stays' : 'stay'} out: a shared Dashboard counts cards and steps only.`,
     ];
     default: return [];
@@ -481,23 +481,17 @@ export function ShareDialog({ ws, board, view, onOp, onClose }: { ws: string; bo
   useEffect(() => { api.get(ws).then(setW, (e) => setSaid((e as Error).message)); }, [ws]);
   const today = useMemo(localDay, []);
   const start = startOf(board, today);
-  const dashboards = board.views.filter((v) => v.type === 'dashboard');
   const [picked, setPicked] = useState<ViewKind[]>(() => [naturalShare(view?.type)]);
-  // In the dialog's order, a Dashboard only while the board has one.
-  const kinds = SEND.filter((k) => picked.includes(k) && (k !== 'dashboard' || dashboards.length > 0));
+  const kinds = SEND.filter((k) => picked.includes(k)); // in the dialog's order
   const toggle = (k: ViewKind, on: boolean) => setPicked((was) => (on ? [...was, k] : was.length > 1 ? was.filter((x) => x !== k) : was));
-  // The Dashboard whose tiles go: the one on screen, else the board's first. The plan's language and prices: the
-  // Document's on screen, else the board's first Document's (changed here, changed there: an online plan keeps following
-  // that Document), else, on a board with no Document, the dialog's own, English and no prices to start.
-  const [dashId, setDashId] = useState(view?.type === 'dashboard' ? view.id : dashboards[0]?.id);
-  const dashboard = dashboards.find((v) => v.id === dashId) ?? dashboards[0];
-  const doc = view?.type === 'document' ? view : board.views.find((v) => v.type === 'document');
-  const [ownLang, setOwnLang] = useState<Lang>('en');
-  const [ownPrices, setOwnPrices] = useState(false);
-  const lang = doc ? doc.lang ?? 'en' : ownLang;
-  const prices = doc ? doc.prices === true : ownPrices;
-  const setLang = (l: Lang) => (doc ? onOp({ kind: 'view', viewId: doc.id, lang: l }) : setOwnLang(l));
-  const setPrices = (on: boolean) => (doc ? onOp({ kind: 'view', viewId: doc.id, prices: on }) : setOwnPrices(on));
+  // The board's Dashboard and Plan (every board has one of each, src/model.ts fixViews). The plan's language and prices
+  // are the Plan view's: changed here, changed there, and an online plan keeps following it.
+  const dashboard = board.views.find((v) => v.type === 'dashboard');
+  const doc = board.views.find((v) => v.type === 'document');
+  const lang: Lang = doc?.lang ?? 'en';
+  const prices = doc?.prices === true;
+  const setLang = (l: Lang) => doc && onOp({ kind: 'view', viewId: doc.id, lang: l });
+  const setPrices = (on: boolean) => doc && onOp({ kind: 'view', viewId: doc.id, prices: on });
 
   // The share, built once from the board as it is: every output below reads this one. An online share is built the same
   // way by the server (server/shares.ts), from the options picked here, every time its board changes.
@@ -549,13 +543,11 @@ export function ShareDialog({ ws, board, view, onOp, onClose }: { ws: string; bo
               <p className="share-sub">One or more: the client gets a tab for each.</p>
               {SEND.map((k) => {
                 const [name, sub, icon] = KINDS[k];
-                const off = k === 'dashboard' && !dashboards.length;
                 const on = kinds.includes(k), last = on && kinds.length === 1;
                 return (
-                  <label key={k} className={`share-kind${on ? ' on' : ''}${off ? ' off' : ''}`}
-                    title={off ? 'This board has no Dashboard view: add one with + View' : last ? 'At least one view goes' : undefined}>
-                    <input type="checkbox" name="share-kind" value={k} checked={on} disabled={off || last} onChange={(e) => toggle(k, e.target.checked)} />
-                    {icon}<span><b>{name}</b><small>{off ? 'No Dashboard view on this board' : sub}</small></span>
+                  <label key={k} className={`share-kind${on ? ' on' : ''}`} title={last ? 'At least one view goes' : undefined}>
+                    <input type="checkbox" name="share-kind" value={k} checked={on} disabled={last} onChange={(e) => toggle(k, e.target.checked)} />
+                    {icon}<span><b>{name}</b><small>{sub}</small></span>
                     <i className="share-box" aria-hidden="true">{on && <Check size={12} strokeWidth={3} />}</i>
                   </label>
                 );
@@ -569,11 +561,6 @@ export function ShareDialog({ ws, board, view, onOp, onClose }: { ws: string; bo
                 </div>
                 <label className="share-check share-prices"><input type="checkbox" className="switch" checked={prices} onChange={(e) => setPrices(e.target.checked)} /> Prices and payments in the plan</label>
               </div>
-            )}
-            {kinds.includes('dashboard') && dashboards.length > 1 && (
-              <label className="share-field">Dashboard view
-                <select value={dashboard?.id} onChange={(e) => setDashId(e.target.value)}>{dashboards.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}</select>
-              </label>
             )}
             <section className="share-who" aria-labelledby="share-who">
               <h3 className="share-label" id="share-who">Who can open it</h3>

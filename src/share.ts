@@ -37,13 +37,13 @@ export interface BoardShare extends Head {
 }
 
 /**
- * A Dashboard view's tiles as they are now (its filter on). Only the tiles that count cards or checklist items: a tile
+ * A Dashboard view's tiles as they are now, for every card. Only the tiles that count cards or checklist items: a tile
  * of hours or euro stays out (`left` says how many), as hours and prices go only in a proposal.
  */
 export interface DashboardShare extends Head {
   kind: 'dashboard';
   view: string;                // the view's name
-  cards: number;               // the cards its filter lets through
+  cards: number;               // the cards it counts: every card (an online share made before phase 16: its old filter's)
   tiles: { title: string; kind: 'pie' | 'bar' | 'total' | 'progress'; total: number; done: number; items: number; slices: { name: string; color: string; value: number }[] }[];
   left: number;
 }
@@ -62,6 +62,8 @@ export interface ShareOptions {
   withBoard: boolean;          // the proposal's board section
   covers?: Record<string, string>; // the proposal's card covers, as data URLs
   dashboard?: View;            // the Dashboard view whose tiles go
+  /** Every card counts: a share is never filtered. Only an online share made before phase 16 passes its Dashboard's old filter (server/shares.ts). */
+  dashboardFilter?: View['filter'];
   prices?: boolean;            // the plan's price and payments section
 }
 
@@ -109,20 +111,21 @@ export function buildShare(kind: ViewKind, ws: Workspace, board: Board, o: Share
     };
     case 'dashboard': {
       const v = o.dashboard;
-      if (!v || v.type !== 'dashboard') throw new Error('This board has no Dashboard view: add one with + View.');
+      if (!v || v.type !== 'dashboard') throw new Error('This board has no Dashboard view.');
       const tiles = v.widgets ?? [];
+      const f = o.dashboardFilter ?? {};
       // Never people, never hours or euro: a tile by person is left out; a progress tile sends only its done and items,
       // whatever measure or grouping it kept from before it was switched to Progress.
       const counted = tiles.filter((w) => w.kind === 'progress' || (w.measure === 'cards' && w.by !== 'who'));
       return {
-        kind, ...head, view: noDash(v.name), cards: tileData(board, ws.rate, { by: 'column', measure: 'cards' }, v.filter, o.today).cards,
+        kind, ...head, view: noDash(v.name), cards: tileData(board, ws.rate, { by: 'column', measure: 'cards' }, f, o.today).cards,
         tiles: counted.map((w) => {
           const title = noDash(w.title ?? autoTitle(w));
           if (w.kind === 'progress') {
-            const d = tileData(board, 0, { by: 'column', measure: 'cards' }, v.filter, o.today);
+            const d = tileData(board, 0, { by: 'column', measure: 'cards' }, f, o.today);
             return { title, kind: w.kind, total: 0, done: d.done, items: d.items, slices: [] };
           }
-          const d = tileData(board, 0, w, v.filter, o.today);
+          const d = tileData(board, 0, w, f, o.today);
           return { title, kind: w.kind, total: d.total, done: d.done, items: d.items, slices: d.slices.map((s) => ({ name: noDash(s.name), color: s.color, value: s.value })) };
         }),
         left: tiles.length - counted.length,

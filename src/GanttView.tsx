@@ -2,10 +2,13 @@
 // Document or in Share), grouped by phase in the order the work happens (src/plan.ts phasesOf), with a Today line. The
 // dates are the proposal's schedule (src/proposal.ts boardSchedule): its working days, its holidays, the cards each waits
 // for. Dragging a bar's right end sets the card's days; a click on a bar or a title opens the card. The cards with no
-// days are counted and listed above, never drawn. On a phone, a list with the dates in words.
+// days are counted and listed above, never drawn. On a phone, a list with the dates in words. The filter bar (Filters.tsx,
+// the board's) hides the bars that do not match: the dates stay those of the whole board.
 import { useRef, useState, type CSSProperties, type PointerEvent } from 'react';
 import { CalendarX2 } from 'lucide-react';
 import { Popover, StartDate, ViewTip, deliveryMeta, words } from './Bar.tsx';
+import { FilterBar } from './Filters.tsx';
+import { countText, matches, searching, type Search } from './dashboard.ts';
 import { cardsIn, daysOf, today, type Board, type Card, type Op } from './model.ts';
 import { phasesOf } from './plan.ts';
 import { boardSchedule, holidaysOf, startOf, workingDays } from './proposal.ts';
@@ -18,13 +21,19 @@ const daysText = (n: number) => (n === 1 ? '1 day' : `${n} days`);
 /** A bar's length in words: "3 days", or "2 days from 14 h" when the card has hours and no days of its own. */
 const lengthText = (c: Card, days: number) => `${daysText(days)}${c.days === undefined ? ` from ${c.hours} h` : ''}`;
 
-export default function GanttView({ board, perDay, title, onOp, onOpenCard }: { board: Board; perDay: number; title: string; onOp: (op: Op) => void; onOpenCard: (id: string) => void }) {
+export default function GanttView({ board, perDay, title, filter, onFilter, onOp, onOpenCard }: {
+  board: Board; perDay: number; title: string; filter: Search; onFilter: (s: Search) => void; onOp: (op: Op) => void; onOpenCard: (id: string) => void;
+}) {
   const now = today();
   const start = startOf(board, now);
   const rows = boardSchedule(board, start, perDay);
   const when = new Map(rows.map((r) => [r.card.id, r]));
-  const groups = phasesOf(board, rows.map((r) => r.card), when);
-  const noDays = board.columns.flatMap((col) => cardsIn(board, col.id)).filter((c) => daysOf(c, perDay) === undefined);
+  // Every card is scheduled, so a bar keeps its dates; the filter only hides bars, and the phases left with none.
+  const finding = searching(filter);
+  const shows = (c: Card) => !finding || matches(c, filter, now);
+  const groups = phasesOf(board, rows.map((r) => r.card).filter(shows), when);
+  const bars = groups.reduce((n, g) => n + g.cards.length, 0);
+  const noDays = board.columns.flatMap((col) => cardsIn(board, col.id)).filter((c) => daysOf(c, perDay) === undefined && shows(c));
   const end = rows.reduce<string | undefined>((a, r) => (!a || r.last > a ? r.last : a), undefined);
   const holidays = holidaysOf(board, start);
 
@@ -71,10 +80,12 @@ export default function GanttView({ board, perDay, title, onOp, onOpenCard }: { 
     <section className="gantt" aria-label={`${title}, Gantt`}>
       <div className="gt-head view-bar">
         <h1 className="gt-title view-title">{title}</h1>
-        <span className="gt-meta view-meta">{deliveryMeta(!!board.start, end)}</span>
-        <div className="view-tools">
+        {/* the bars it draws, "3 of 8 cards" while a filter is on (as the Kanban and the Dashboard count), then the delivery:
+            the same length either way, so the bar never moves as a filter goes on */}
+        <span className="gt-meta view-meta" role="status">{rows.length ? `${countText(bars, rows.length, finding)} · ${deliveryMeta(true, end)}` : deliveryMeta(!!board.start, end)}</span>
+        <div className="view-tools gt-tools">
           <StartDate label="Start" className="gt-start view-date" start={start} isSet={!!board.start} onOp={onOp} />
-          <Popover className={`gt-nodays${noDays.length ? ' some' : ''}`} align="right" label={<><CalendarX2 size={14} /> <span>{noDays.length}<span className="gt-nodays-words"> without days</span></span></>}>
+          <Popover className={`gt-nodays${noDays.length ? ' some' : ''}`} align="right" label={<span className="gt-nodays-n" title={`${noDays.length} without days: not on the Gantt`}><CalendarX2 size={14} aria-hidden="true" /> {noDays.length}<span className="gt-nodays-words"> without days</span></span>}>
             {() => (
               <div className="pop-section">
                 <div className="pop-label">No days: not on the Gantt</div>
@@ -89,8 +100,10 @@ export default function GanttView({ board, perDay, title, onOp, onOpenCard }: { 
           </Popover>
           <ViewTip>Drag a bar's right end to change its days. A click on a bar or a title opens its card. The dates are working days from the start, each card after the cards it waits for.</ViewTip>
         </div>
+        {/* the filter bar last, at the bar's right edge as in the Kanban and the Dashboard */}
+        <FilterBar board={board} filter={filter} onFilter={onFilter} />
       </div>
-      {rows.length ? (
+      {bars ? (
         <div className="gt-chart">
           <div className="gt-row gt-axisrow" aria-hidden="true">
             <span />
@@ -136,7 +149,9 @@ export default function GanttView({ board, perDay, title, onOp, onOpenCard }: { 
           {rows.some((r) => !((r.card.hours ?? 0) > 0)) && <p className="gt-legend"><span><i />Your work, in its phase's colour</span><span><i className="yours" />The client's (no hours)</span></p>}
         </div>
       ) : (
-        <div className="board-empty"><b>Nothing to draw yet</b><span>A card with Days or Hours goes on the Gantt, from the start date, after the cards it waits for.</span></div>
+        rows.length
+          ? <div className="board-empty"><b>No card matches</b><span>Clear the filter to see every bar.</span></div>
+          : <div className="board-empty"><b>Nothing to draw yet</b><span>A card with Days or Hours goes on the Gantt, from the start date, after the cards it waits for.</span></div>
       )}
     </section>
   );

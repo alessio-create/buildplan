@@ -4,6 +4,7 @@ import { Popover } from './Bar.tsx';
 import BoardMenu, { ConfirmDelete, type Doomed } from './BoardMenu.tsx';
 import { api, pickOpen, readOpen, saveOpen, serial, withPending, type Open, type Pending } from './boards.ts';
 import { FILE_MAX, HOURS_A_DAY, applyOp, hoursADay, type Board, type Op, type WorkspaceInfo } from './model.ts';
+import { legacyFilter, liveSearch, searching, type Search } from './dashboard.ts';
 import Kanban from './Kanban.tsx';
 import Dashboard, { ViewTabs } from './Dashboard.tsx';
 import GanttView from './GanttView.tsx';
@@ -24,7 +25,7 @@ const STARTERS = [
 const uid = () => crypto.randomUUID().slice(0, 8);
 /** The keys, as the Display menu lists them (README, "Let Claude Code work on your boards"). */
 const KEYS: [string, string][] = [
-  ['/', 'Open the chat'], ['F', 'Find cards on the Kanban'], ['Enter', 'Open the focused card'], ['Alt + arrows', 'Move the focused card'], ['Shift + F10', 'The card\'s menu'],
+  ['/', 'Open the chat'], ['F', 'Find cards'], ['Enter', 'Open the focused card'], ['Alt + arrows', 'Move the focused card'], ['Shift + F10', 'The card\'s menu'],
   ['Delete', 'Delete the focused card'], ['Ctrl + Z', 'Undo a delete, while it says Undo'], ['Ctrl + Enter', 'Send a comment'], ['Escape', 'Close the card, a menu or the chat'],
 ];
 /** How long a deleted card or checklist can be brought back, in ms: its delete is sent after that. */
@@ -36,6 +37,20 @@ const cardInHash = () => /^#card=([a-z0-9]{4,24})$/.exec(location.hash)?.[1] ?? 
 /** The view open on each board, kept in this browser: { <board id>: <view id> }. */
 const VIEWS_KEY = 'buildplan:views';
 const readViews = (): Record<string, string> => { try { return JSON.parse(localStorage.getItem(VIEWS_KEY) ?? '{}') ?? {}; } catch { return {}; } };
+/**
+ * The filter bar of each board (Filters.tsx), one for its Kanban, Gantt and Dashboard, kept in this tab: a reload keeps it,
+ * a new tab or tomorrow opens on every card. Never in the workspace file, never in a share.
+ */
+const filterKey = (board: string) => `buildplan:filter:${board}`;
+const readFilter = (b: Board): Search => {
+  try {
+    // Before phase 16 the Kanban kept its own, under its view's id: taken over once.
+    const kanban = b.views.find((v) => v.type === 'kanban')?.id;
+    return JSON.parse(sessionStorage.getItem(filterKey(b.id)) ?? sessionStorage.getItem(`buildplan:find:${kanban}`) ?? '{}') ?? {};
+  } catch { return {}; }
+};
+/** A Dashboard view whose filter, saved in the file before phase 16, this browser has already taken as its tab's filter. */
+const MOVED_KEY = 'buildplan:filter-moved';
 
 /** The Buildplan mark: three columns of cards, the board seen from afar. */
 function Logo() {
@@ -83,6 +98,7 @@ export default function App() {
     setViews(next);
     try { localStorage.setItem(VIEWS_KEY, JSON.stringify(next)); } catch { /* storage blocked */ }
   };
+  const [filters, setFilters] = useState<Record<string, Search>>({});
   const [doomed, setDoomed] = useState<Doomed | null>(null);
   const [agentsOpen, setAgentsOpen] = useState(false); // the Agents panel, from Display (AgentsPanel.tsx)
   const [sharing, setSharing] = useState(false); // the Share dialog: any view, or the proposal (Proposal.tsx)
@@ -129,7 +145,6 @@ export default function App() {
     if (what.kind === 'card' || what.kind === 'checklist' || what.kind === 'label') return deleteSoft(what);
     if (what.kind === 'column') return change({ kind: 'deleteColumn', columnId: what.column });
     if (what.kind === 'comment') return change({ kind: 'deleteComment', cardId: what.card, commentId: what.comment });
-    if (what.kind === 'view') return change({ kind: 'deleteView', viewId: what.view });
     if (what.kind === 'attachment') {
       requestAnimationFrame(() => document.querySelector<HTMLElement>('.cw-attach')?.focus()); // its row is gone: the cursor goes to Attach
       return change({ kind: 'deleteAttachment', cardId: what.card, attachmentId: what.attachment });
@@ -314,6 +329,25 @@ export default function App() {
   const card = board?.cards.find((c) => c.id === cardId);
   // The view on screen: the one picked last on this board while it exists, else the board's first Kanban.
   const view = board && (board.views.find((v) => v.id === views[board.id]) ?? board.views.find((v) => v.type === 'kanban') ?? board.views[0]);
+  // The board's filter bar, the same in its Kanban, Gantt and Dashboard; a label or column deleted since is dropped from it.
+  const filter = board ? liveSearch(board, filters[board.id] ?? readFilter(board)) : {};
+  const setFilter = (s: Search) => {
+    if (!board) return;
+    setFilters((all) => ({ ...all, [board.id]: s }));
+    try { if (searching(s)) sessionStorage.setItem(filterKey(board.id), JSON.stringify(s)); else sessionStorage.removeItem(filterKey(board.id)); } catch { /* storage blocked */ }
+    try { sessionStorage.removeItem(`buildplan:find:${board.views.find((v) => v.type === 'kanban')?.id}`); } catch { /* storage blocked */ }
+  };
+  // A Dashboard's filter saved in the file before phase 16 becomes this tab's filter the first time it opens here (when the
+  // tab has none), so its tiles show what they showed. The file keeps it as it was, for its online shares made before.
+  useEffect(() => {
+    if (!board || view?.type !== 'dashboard') return;
+    let moved: string[] = [];
+    try { moved = JSON.parse(localStorage.getItem(MOVED_KEY) ?? '[]'); } catch { /* none yet */ }
+    if (moved.includes(view.id)) return;
+    try { localStorage.setItem(MOVED_KEY, JSON.stringify([...moved, view.id])); } catch { /* storage blocked */ }
+    const was = legacyFilter(view, moved, filter);
+    if (was) setFilter(was);
+  }, [board?.id, view?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   // A card that is gone (deleted, or on another board) closes.
   useEffect(() => {
     if (cardId && ((board && !card) || (list && !open))) setCardId(null);
@@ -417,13 +451,13 @@ export default function App() {
               )}
             </Popover>
           </div>
-          {started && board && view && openInfo ? <ViewTabs board={board} current={view} onPick={pickView} onOp={change} onAskDelete={askDelete} /> : <span />}
+          {started && board && view && openInfo ? <ViewTabs board={board} current={view} onPick={pickView} onOp={change} /> : <span />}
           <div className="bar-right">
             <Popover align="right" className="display-menu" label={<><Eye size={15} /> Display <ChevronDown size={13} /></>}>
               {(close) => (<>
                 <div className="pop-section">
                   <div className="pop-label">On the board</div>
-                  <p className="map-none">The board shows as a Kanban, a Dashboard, a Gantt or a Document (the plan for the client): pick a view in the middle of the top bar, add one with + View. What the cards show, and a List view, come in later versions.</p>
+                  <p className="map-none">Every board has four views: the Kanban, the Gantt, the Dashboard and the Plan for the client. Pick one in the middle of the top bar; drag a tab to change their order. The filter bar is the same in the Kanban, the Gantt and the Dashboard.</p>
                 </div>
                 <div className="pop-section agents-section">
                   <AgentsEntry onOpen={() => { close(); setAgentsOpen(true); }} />
@@ -442,13 +476,13 @@ export default function App() {
 
         <main className={`main${side ? ' has-detail' : ''}`}>
           <div className="canvas board">
-            {started && board && openInfo && view?.type === 'dashboard' && <Dashboard board={board} rate={rate} view={view} title={openInfo.name} onOp={change} />}
-            {started && board && openInfo && view?.type === 'gantt' && <GanttView board={board} perDay={perDay} title={openInfo.name} onOp={change} onOpenCard={openCard} />}
+            {started && board && openInfo && view?.type === 'dashboard' && <Dashboard board={board} rate={rate} view={view} title={openInfo.name} filter={filter} onFilter={setFilter} onOp={change} />}
+            {started && board && openInfo && view?.type === 'gantt' && <GanttView board={board} perDay={perDay} title={openInfo.name} filter={filter} onFilter={setFilter} onOp={change} onOpenCard={openCard} />}
             {started && board && openInfo && view?.type === 'document' && (
               <DocumentView board={board} ws={openWs!} perDay={perDay} view={view} onOp={change} onOpenCard={openCard} />
             )}
             {started && board && openInfo && !['dashboard', 'gantt', 'document'].includes(view?.type ?? '') && (
-              <Kanban key={view?.id} ws={open!.ws} board={board} view={view!.id} title={openInfo.name} open={card ? cardId : null} onOp={change} onAskDelete={askDelete} onOpenCard={openCard} />
+              <Kanban key={board.id} ws={open!.ws} board={board} title={openInfo.name} open={card ? cardId : null} find={filter} onFind={setFilter} onOp={change} onAskDelete={askDelete} onOpenCard={openCard} />
             )}
             {started && !open && list && (
               <div className="board-empty">

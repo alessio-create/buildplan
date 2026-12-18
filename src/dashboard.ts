@@ -19,12 +19,8 @@ const WEEKS: [string, string, string][] = [
   ['overdue', 'Overdue', '#eb6263'], ['this', 'This week', '#338ced'], ['next', 'Next week', '#00a888'], ['later', 'Later', '#d28e05'], ['none', 'No due date', NONE],
 ];
 
-/** The cards a view's filter lets through: each list set must match (a label of the list, a person of it, a column of it). */
-export function filtered(b: Board, f: View['filter']): Card[] {
-  return b.cards.filter((c) => (!f.labelIds?.length || c.labelIds.some((l) => f.labelIds!.includes(l)))
-    && (!f.who?.length || (!!c.who && f.who.includes(c.who)))
-    && (!f.columnIds?.length || f.columnIds.includes(c.columnId)));
-}
+/** The cards filter `f` lets through on `today` (matches). */
+export const filtered = (b: Board, f: Search, today: string): Card[] => b.cards.filter((c) => matches(c, f, today));
 
 /** Everyone on the board with a card, by name: a person's colour follows their place here, so a filter never repaints them. */
 export const people = (b: Board) => [...new Set(b.cards.map((c) => c.who).filter((w): w is string => !!w))].sort((x, y) => x.localeCompare(y));
@@ -46,8 +42,8 @@ export function weekOf(due: string | undefined, today: string): string {
  * A tile's numbers for `board` seen through `filter`: cards, hours (a card without hours counts 0) or euro (hours ×
  * the workspace's `rate`), grouped by `widget.by`. `today` (YYYY-MM-DD) places the due weeks.
  */
-export function tileData(board: Board, rate: number, widget: Pick<Widget, 'by' | 'measure'>, filter: View['filter'] = {}, today = iso(new Date())): TileData {
-  const cards = filtered(board, filter);
+export function tileData(board: Board, rate: number, widget: Pick<Widget, 'by' | 'measure'>, filter: Search = {}, today = iso(new Date())): TileData {
+  const cards = filtered(board, filter, today);
   const worth = (c: Card) => (widget.measure === 'cards' ? 1 : (c.hours ?? 0) * (widget.measure === 'euro' ? rate : 1));
   const items = cards.flatMap((c) => c.checklists.flatMap((l) => l.items));
   // The groups in their order, then each card's groups.
@@ -96,19 +92,20 @@ export function shares(values: number[]): number[] {
   return out;
 }
 
-// ---------- The Kanban's search: kept in this tab for each view (Kanban.tsx), never in the workspace file ----------
+// ---------- The filter bar: one per board, the same in the Kanban, the Gantt and the Dashboard (Filters.tsx) ----------
+// Kept in this tab (App.tsx), never in the workspace file nor in a share.
 
 export type Due = 'late' | 'week' | 'none';
-/** What the Kanban shows: the words typed, and any of the labels, people ('' = unassigned) and due dates picked. */
-export interface Search { text?: string; labelIds?: string[]; who?: string[]; due?: Due[] }
+/** What the views show: the words typed, and any of the labels, people ('' = unassigned), due dates and columns picked. */
+export interface Search { text?: string; labelIds?: string[]; who?: string[]; due?: Due[]; columnIds?: string[] }
 export const DUES: [Due, string][] = [['late', 'Late'], ['week', 'This week'], ['none', 'No date']];
 /** Lowercase, accents off: "citta" finds «Città». */
 /** Words compared with case and accents ignored: the find bar's and the dropdowns' search. */
 export const fold = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 /**
  * Does card `c` pass search `s` on `today` (YYYY-MM-DD)? Every word typed is in its title or description; each list
- * set (labels, people, due) holds the card's, any of the list, as the Dashboard's filters do. Late: due before today;
- * this week: due today to Sunday.
+ * set (labels, people, due, columns) holds the card's, any of the list. Late: due before today; this week: due today to
+ * Sunday.
  */
 export function matches(c: Card, s: Search, today: string): boolean {
   const words = fold(s.text ?? '').split(/\s+/).filter(Boolean);
@@ -118,10 +115,30 @@ export function matches(c: Card, s: Search, today: string): boolean {
   return words.every((w) => text.includes(w))
     && (!s.labelIds?.length || c.labelIds.some((l) => s.labelIds!.includes(l)))
     && (!s.who?.length || s.who.includes(c.who ?? ''))
-    && (!s.due?.length || (!!due && s.due.includes(due)));
+    && (!s.due?.length || (!!due && s.due.includes(due)))
+    && (!s.columnIds?.length || s.columnIds.includes(c.columnId));
 }
 /** Is anything set? */
-export const searching = (s: Search) => !!(s.text?.trim() || s.labelIds?.length || s.who?.length || s.due?.length);
+export const searching = (s: Search) => !!(s.text?.trim() || s.labelIds?.length || s.who?.length || s.due?.length || s.columnIds?.length);
+/** Filter `s` without the labels and columns board `b` no longer has: an id left behind would hide every card. */
+export const liveSearch = (b: Board, s: Search): Search => ({
+  ...s,
+  ...(s.labelIds && { labelIds: s.labelIds.filter((id) => b.labels.some((l) => l.id === id)) }),
+  ...(s.columnIds && { columnIds: s.columnIds.filter((id) => b.columns.some((c) => c.id === id)) }),
+});
+/**
+ * A Dashboard's filter saved in the file before phase 16, to become the tab's filter (App.tsx) so its tiles show what they
+ * showed: only for a Dashboard with one, the first time this browser opens it (`moved`: the views already done), and only
+ * when the tab has no filter of its own (`now`). Null: nothing to do.
+ */
+export function legacyFilter(v: View, moved: string[], now: Search): Search | null {
+  const f = v.filter;
+  if (v.type !== 'dashboard' || moved.includes(v.id) || searching(now) || !(f.labelIds?.length || f.who?.length || f.columnIds?.length)) return null;
+  return { ...(f.labelIds?.length && { labelIds: [...f.labelIds] }), ...(f.who?.length && { who: [...f.who] }), ...(f.columnIds?.length && { columnIds: [...f.columnIds] }) };
+}
+/** What every view's head says of its cards: "8 cards", or "3 of 8 cards" while a filter is on. */
+export const countText = (shown: number, total: number, filtering: boolean) =>
+  filtering ? `${shown} of ${total} ${total === 1 ? 'card' : 'cards'}` : total === 1 ? '1 card' : `${total} cards`;
 
 // ---------- Numbers as Alessio reads them: Italian money and hours, English words ----------
 

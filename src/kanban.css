@@ -4,15 +4,6 @@
  */
 .canvas.board .kanban { position: absolute; inset: 0; display: flex; flex-direction: column; }
 
-/* The find bar: at the right of the title's row, the Dashboard's filter buttons beside a search field; its menus open leftwards. */
-.kb-find .kb-search {
-  display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px; border-radius: 8px; border: 1px solid #1c1c1c; background: #131313; color: var(--muted); cursor: text;
-}
-.kb-find .kb-search:focus-within { border-color: var(--line-strong); outline: 2px solid #e6e6e6; outline-offset: 2px; } /* the field's ring, on its box */
-.kb-find .kb-search input { width: 190px; min-width: 0; height: 100%; padding: 0; border: 0; background: none; outline: none; font-size: 12.5px; color: var(--text); }
-.kb-find .db-filter .pop-panel { left: auto; right: 0; width: 220px; }
-.kb-find .kb-clear[hidden] { display: inline-flex; visibility: hidden; }
-
 /* The columns scroll sideways; each column scrolls its own cards. At the end of the scroll no column foot is under the Chat pill: "Add column" is there. */
 .kanban .kb-cols {
   flex: 1; min-height: 0; display: flex; align-items: flex-start; gap: 16px; padding: 12px 24px 24px;
@@ -152,11 +143,6 @@
 
 /* On a phone a swipe stops at a column, never between two. */
 @media (max-width: 720px) {
-  /* The find bar takes its own row: the field across, the filters under it, their menus opening rightwards. */
-  .kanban .kb-find { flex: 1 1 100%; }
-  .kb-find .kb-search { flex: 1 1 100%; }
-  .kb-find .kb-search input { width: 100%; }
-  .kb-find .db-filter .pop-panel { left: 0; right: auto; width: 200px; }
   .kanban .kb-cols { scroll-snap-type: x mandatory; scroll-padding-inline: 12px; }
   .kanban .kb-col { scroll-snap-align: start; }
 }

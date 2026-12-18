@@ -6,10 +6,13 @@
  */
 
 /* ---------- The views, in the middle of the top bar ---------- */
-.bar .view-tabs { display: flex; align-items: center; gap: 4px; min-width: 0; max-width: min(640px, 46vw); }
+/* never narrower than the four tabs: each of the four views always shows */
+.bar .view-tabs { display: flex; align-items: center; gap: 4px; min-width: 0; max-width: max(396px, min(640px, 46vw)); }
+@media (max-width: 360px) { .view-tabs .seg.views .view-tab > button[role=tab] { padding: 0 6px; gap: 5px; } }
+/* the narrowest phones: the names alone, so the four still fit */
+@media (max-width: 340px) { .view-tabs .seg.views .view-tab > button[role=tab] > svg { display: none; } }
 .view-tabs .seg.views { min-width: 0; overflow-x: auto; scrollbar-width: none; }
-/* A tab, and its × to delete it: in a place of its own at the tab's right end, like a browser's tab, shown on hover or keyboard focus;
-   never on a touch screen, where "…" does it. */
+/* A tab: one of the four views; dragged (or Alt + left and right) to another place. */
 .view-tabs .view-tab { position: relative; flex: none; display: flex; }
 /* A tab dragged to another place: it fades, and a Chalk line marks where it lands. */
 .view-tabs .view-tab.dragging { opacity: 0.35; }
@@ -19,37 +22,6 @@
 .view-tabs .seg.views .view-tab > button[role=tab] { flex: none; max-width: 180px; gap: 7px; }
 .view-tabs .seg.views button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .view-tabs .seg.views button.on { color: var(--text); }
-.view-tabs .seg.views .view-x {
-  position: absolute; top: 50%; right: 5px; width: 20px; height: 20px; padding: 0; justify-content: center; transform: translateY(-50%); border-radius: 6px;
-  background: none; color: var(--muted); opacity: 0; pointer-events: none;
-}
-.view-tabs .seg.views .view-tab:has(.view-x) > button[role=tab] { padding-right: 30px; }
-.view-tabs .view-tab:hover .view-x, .view-tabs .view-tab:has(:focus-visible) .view-x { opacity: 1; pointer-events: auto; }
-.view-tabs .seg.views .view-x:hover { color: var(--text); background: var(--line-strong); }
-@media (hover: none) {
-  .view-tabs .seg.views .view-x { display: none; }
-  .view-tabs .seg.views .view-tab:has(.view-x) > button[role=tab] { padding-right: 9px; }
-}
-.view-tabs .name-field.view-name-field { width: 150px; height: 30px; padding: 0 10px; border-radius: 7px; border: 1px solid var(--line-strong); background: var(--raise); font-size: 13px; }
-/* "…" and "+ View": boxes as tall as the tabs' track, in its surface, so they read as part of it. */
-.view-tabs :is(.view-menu, .view-add) .pop-trigger { height: 38px; border-radius: 10px; border: 1px solid var(--line); background: var(--raise); font-size: 13px; color: var(--muted); }
-.view-tabs :is(.view-menu, .view-add) .pop-trigger:hover, .view-tabs :is(.view-menu, .view-add) .pop-trigger.on { color: var(--text); background: var(--hover); }
-.view-tabs .view-menu .pop-trigger { width: 38px; padding: 0; justify-content: center; }
-.view-tabs .view-menu .pop-panel { width: 300px; }
-.view-tabs .view-add { flex: none; }
-.view-tabs .view-add .pop-trigger { padding: 0 12px 0 10px; }
-.view-tabs .view-add .pop-panel { width: 300px; }
-.view-tabs .view-add .pop-item small { margin-left: auto; padding-left: 12px; color: var(--muted); }
-/* Manage views: a row per view, in the tabs' order. */
-.vm-list { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0; list-style: none; }
-.vm-row { display: flex; align-items: center; gap: 4px; min-height: 34px; padding: 0 2px 0 8px; border-radius: 8px; }
-.vm-row > svg { flex: none; color: var(--muted); margin-right: 4px; }
-.vm-row.on { background: var(--raise); }
-.vm-row .vm-name { flex: 1; min-width: 0; height: 30px; padding: 0; border: 0; background: none; text-align: left; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.vm-row .name-field.vm-field { flex: 1; min-width: 0; height: 28px; padding: 0 8px; border-radius: 7px; border: 1px solid var(--line-strong); background: var(--surface); font-size: 13px; }
-.vm-row .ghost.icon.small { flex: none; color: var(--muted); }
-.vm-row .ghost.icon.small:hover:not(:disabled) { color: var(--text); }
-.vm-row .ghost.icon.small.danger:not(:disabled) { color: var(--danger); }
 .pop-panel .pop-item.danger, .pop-panel .pop-item.danger svg { color: var(--danger); }
 .pop-panel .pop-item:disabled { opacity: 0.45; cursor: default; background: none; }
 .pop-panel .pop-item.compact svg { flex: none; color: var(--muted); }
@@ -131,8 +103,4 @@
   .dashboard .db-grid { display: flex; flex-direction: column; padding: 12px 12px 96px; }
   .dashboard .db-tile { flex: none; min-height: 236px; }
   .db-tile .db-tile-body { flex: 1 0 auto; }
-}
-@media (max-width: 720px) {
-  .view-tabs :is(.view-menu, .view-add) .pop-trigger { height: 48px; }
-  .view-tabs .view-menu .pop-trigger { width: 44px; }
 }

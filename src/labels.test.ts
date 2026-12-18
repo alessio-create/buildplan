@@ -21,7 +21,7 @@ function made() {
   for (const [t, id] of [['A', 'carda111'], ['B', 'cardb111'], ['C', 'cardc111']]) applyOp(b, { kind: 'addCard', columnId: col, title: t, id });
   applyOp(b, { kind: 'card', cardId: 'carda111', labelIds: [lab('Alta'), lab('Feature')] });
   applyOp(b, { kind: 'card', cardId: 'cardb111', labelIds: [lab('Feature')] });
-  applyOp(b, { kind: 'addView', name: 'Numbers', type: 'dashboard', id: 'dash1111' });
+  b.views.find((v) => v.type === 'dashboard')!.id = 'dash1111'; // the board's own dashboard, under a known id
   applyOp(b, { kind: 'view', viewId: 'dash1111', filter: { labelIds: [lab('Feature')], who: ['Alessio'] } });
   return { b, lab };
 }

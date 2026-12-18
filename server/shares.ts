@@ -20,7 +20,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DIR, readWorkspace, revision, writeWhole } from './store.ts';
-import { ID, type Board } from '../src/model.ts';
+import { ID, addedViewId, type Board } from '../src/model.ts';
 import { SHARE_BASE, startOf } from '../src/proposal.ts';
 import { SEND, buildShare, buildViews, linkData, type ShareKind, type ViewKind } from '../src/share.ts';
 import { HISTORY_MAX, SHARE_ID, diffShare, newKey, newShareId, seal, shareHash, unseal, type Online, type OnlineEntry } from '../src/online.ts';
@@ -63,9 +63,12 @@ export interface Entry {
   /**
    * `document`: the Document view the plan was shared from. While it exists the plan follows its language and Prices, so
    * Prices off there takes the price out of the next version; `lang` and `prices` are what was picked when it was made,
-   * used only with no such view (none on the board then, or deleted since). Made before `document`: the board's first.
+   * used only with no such view (none on the board then, or deleted since). Made before `document`: the board's first,
+   * never the Plan phase 16 added to a board that had none (the share was made with its own language and prices then).
+   * `whole`: made since phase 16, its Dashboard counts every card. Without it (made before), the Dashboard view's filter
+   * as it was saved then, which the app no longer changes, still counts: the client sees what he saw.
    */
-  options: { lang: 'en' | 'it'; withBoard: boolean; dashboard?: string; prices?: boolean; kinds?: ViewKind[]; document?: string };
+  options: { lang: 'en' | 'it'; withBoard: boolean; dashboard?: string; prices?: boolean; kinds?: ViewKind[]; document?: string; whole?: true };
   created: string; lastHash?: string; lastPublished?: string; lastError?: string; stop?: true;
   /** Stopped by itself (its board or workspace missing for 24 hours): when, and why. Kept for the record; never online again. */
   stopped?: string; note?: string;
@@ -78,7 +81,7 @@ const edit = (fn: (all: Entry[]) => void) => { const all = readAll(); fn(all); w
 export const linkOf = (e: Pick<Entry, 'id' | 'key'>) => `${SHARE_BASE}#s=${e.id}&k=${e.key}`;
 /** The plan's language and prices as it goes now: its Document view's, else the ones it was made with. */
 function planOptions(e: Entry, board: Board | undefined): { lang: 'en' | 'it'; prices?: true } {
-  const doc = board?.views.find((v) => v.type === 'document' && (e.options.document ? v.id === e.options.document : true));
+  const doc = board?.views.find((v) => v.type === 'document' && (e.options.document ? v.id === e.options.document : v.id !== addedViewId(board, 'document')));
   const prices = doc ? doc.prices === true : e.options.prices === true;
   return { lang: doc ? doc.lang ?? 'en' : e.options.lang, ...(prices && { prices: true as const }) };
 }
@@ -153,13 +156,15 @@ async function ready() {
 const remoteTip = async () => (await git('ls-remote', 'origin', 'refs/heads/main')).split('\t')[0].trim();
 
 /** The share an entry sends, as it goes online, from its board as it is now; undefined when its board or workspace is gone. */
-function shareOf(e: Entry) {
+export function shareOf(e: Entry) {
   const ws = readWorkspace(e.ws), board = ws?.boards.find((b) => b.id === e.board);
   if (!ws || !board) return undefined;
   const today = localDay(), plan = planOptions(e, board);
+  // The Dashboard it was made from, else the board's (a second one went in phase 16: src/model.ts fixViews).
+  const dashboard = board.views.find((v) => v.id === e.options.dashboard && v.type === 'dashboard') ?? board.views.find((v) => v.type === 'dashboard');
   const o = {
     today, start: startOf(board, today), lang: plan.lang, withBoard: e.options.withBoard, prices: plan.prices === true,
-    dashboard: board.views.find((v) => v.id === e.options.dashboard && v.type === 'dashboard'),
+    dashboard, dashboardFilter: e.options.whole ? undefined : dashboard?.filter,
   };
   return linkData(e.kind === 'bundle' ? buildViews(e.options.kinds ?? [], ws, board, o) : buildShare(e.kind, ws, board, o));
 }
@@ -332,6 +337,7 @@ export async function createShare(body: Record<string, unknown>): Promise<Online
     options: {
       lang: lang === 'it' ? 'it' : 'en', withBoard: withBoard !== false, ...(dashboard !== undefined && { dashboard: dashboard as string }),
       ...(prices === true && { prices: true }), ...(picked.length > 1 && { kinds: picked }), ...(document !== undefined && { document: document as string }),
+      whole: true,
     },
     created: new Date().toISOString(),
   };
