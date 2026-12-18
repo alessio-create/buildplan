@@ -444,3 +444,14 @@ test('review 3: an online plan follows its Document view: Prices off takes the p
   await assert.rejects(shares.createShare({ ws: ws.id, board: board.id, kind: 'plan', document: '../x' }), /Not a view id/);
   await shares.stopShare(made.id);
 });
+
+test('npm run shares:viewer: a viewer folder given relative to where the command runs is found', async () => {
+  const from = join(home, 'dist-viewer');
+  mkdirSync(join(from, 'assets'), { recursive: true });
+  writeFileSync(join(from, 'viewer.html'), '<!doctype html><title>viewer 2</title>');
+  writeFileSync(join(from, 'assets', 'v2.js'), 'console.log(2)');
+  const was = process.cwd();
+  process.chdir(home);
+  try { await shares.publishViewer('dist-viewer'); } finally { process.chdir(was); }
+  assert.ok(files().includes('assets/v2.js'), 'the relative folder was not published');
+});
