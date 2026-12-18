@@ -160,3 +160,12 @@
   .kanban .kb-cols { scroll-snap-type: x mandatory; scroll-padding-inline: 12px; }
   .kanban .kb-col { scroll-snap-align: start; }
 }
+/* The agents that worked on the card (src/agents.ts agentsOn), newest first: up to three small marks at the end of the counts row, overlapping, in Ink Muted. */
+.kanban .kb-counts .kb-agents { margin-left: auto; gap: 0; }
+.kanban .kb-agents i {
+  display: grid; place-items: center; width: 18px; height: 18px; margin-left: -4px; border-radius: 50%;
+  background: var(--hover); box-shadow: 0 0 0 1.5px var(--surface); color: var(--muted); font: 500 9.5px 'JetBrains Mono Variable', ui-monospace, monospace; font-style: normal;
+}
+.kanban .kb-agents i:first-child { margin-left: 0; }
+.kanban .kb-agents .agent-mark { display: block; }
+.kanban .kb-card.open .kb-agents i { box-shadow: 0 0 0 1.5px var(--raise); }

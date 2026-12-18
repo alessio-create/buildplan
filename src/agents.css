@@ -1,0 +1,49 @@
+/* The Agents panel (AgentsPanel.tsx) and its entry in Display. */
+.modal.agents { width: min(620px, calc(100% - 32px)); max-height: calc(100dvh - 48px); overflow-y: auto; gap: 10px; }
+.agents .ag-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.agents .ag-off { color: var(--danger); }
+.agents .ag-list { display: flex; flex-direction: column; margin: 4px 0 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
+.agents .ag-row {
+  display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; align-items: center; column-gap: 12px; row-gap: 6px;
+  padding: 10px 2px; border-bottom: 1px solid var(--line);
+}
+.agents .ag-mark {
+  grid-row: span 2; align-self: start; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 8px; border: 1px solid var(--line); background: var(--raise); color: var(--text);
+}
+.agents .ag-who { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.agents .ag-who b { font-size: 13.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agents .ag-who small { flex: none; font-size: 12px; color: var(--muted); }
+.agents .ag-status { display: inline-flex; align-items: center; gap: 6px; font: 500 11.5px 'JetBrains Mono Variable', ui-monospace, monospace; color: var(--muted); white-space: nowrap; }
+.agents .ag-status.on { color: var(--text); }
+.agents .ag-status i { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); }
+.agents .ag-how, .agents .ag-note { grid-column: 2 / -1; }
+.agents .ag-note { font-size: 12.5px; }
+.agents .ag-how summary {
+  display: inline-flex; align-items: center; gap: 4px; height: 26px; padding: 0 8px 0 4px; margin-left: -5px; border-radius: 7px;
+  font-size: 12.5px; color: var(--muted); cursor: pointer; list-style: none;
+}
+.agents .ag-how summary::-webkit-details-marker { display: none; }
+.agents .ag-how summary svg { transition: transform 0.12s; }
+.agents .ag-how[open] summary svg { transform: rotate(90deg); }
+@media (prefers-reduced-motion: reduce) { .agents .ag-how summary svg { transition: none; } }
+.agents .ag-how summary:hover { background: var(--hover); color: var(--text); }
+.agents .ag-how[open] summary { color: var(--text); }
+.agents .ag-how p { margin: 4px 0 6px; font-size: 12.5px; }
+.agents .ag-code { display: flex; align-items: flex-start; gap: 6px; padding: 8px 6px 8px 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--raise); }
+.agents .ag-code pre { flex: 1; min-width: 0; margin: 0; padding-top: 4px; overflow-x: auto; font: 500 11.5px/1.5 'JetBrains Mono Variable', ui-monospace, monospace; color: var(--text); white-space: pre; }
+.agents .ag-code .chat-copy { flex: none; }
+@media (max-width: 600px) {
+  .agents .ag-row { grid-template-columns: 32px minmax(0, 1fr); }
+  .agents .ag-status { grid-column: 2; white-space: normal; }
+}
+
+/* Display's Agents row: the marks of the agents that connected, the name, how many, opening the panel. */
+.display-menu .agents-open {
+  display: flex; align-items: center; gap: 10px; width: 100%; height: 36px; padding: 0 8px; border: 0; border-radius: 8px; background: none;
+  color: var(--text); font-size: 13.5px; font-weight: 600; text-align: left; cursor: pointer;
+}
+.display-menu .agents-open:hover { background: var(--hover); }
+.display-menu .agents-open small { margin-left: auto; font: 500 11.5px 'JetBrains Mono Variable', ui-monospace, monospace; color: var(--muted); }
+.display-menu .agents-open .ag-marks { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); }
+.display-menu .agents-open .ag-marks i { font: 500 10.5px 'JetBrains Mono Variable', ui-monospace, monospace; font-style: normal; }
+.display-menu .pop-section.agents-section { padding: 6px 10px; }

@@ -10,6 +10,8 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type 
 import { ArrowLeft, ArrowRight, Check, Ellipsis, ListChecks, MessageSquare, Paperclip, Pencil, Plus, SearchIcon, Trash2, X } from 'lucide-react';
 import { NameField, type Doomed } from './BoardMenu.tsx';
 import { FileImg } from './CardWindow.tsx';
+import { AgentMark } from './agentMarks.tsx';
+import { AGENTS, agentsOn } from './agents.ts';
 import { FilterPick } from './Dashboard.tsx';
 import { Pick } from './Pick.tsx';
 import { DUES, matches, people, searching, type Due, type Search } from './dashboard.ts';
@@ -255,6 +257,8 @@ export default function Kanban({ ws, board, view, title, open, onOp, onAskDelete
     const late = items.some((i) => isLate(i, day));
     const files = card.attachments?.length ?? 0;
     const cover = card.cover ? card.attachments?.find((a) => a.id === card.cover) : undefined;
+    const agents = agentsOn(card);
+    const agentNames = agents.map((a) => AGENTS[a].name).join(', ');
     return (
       <article key={card.id} data-card={card.id} tabIndex={0} draggable={editing !== card.id} aria-label={card.title}
         aria-keyshortcuts="Enter Delete Alt+ArrowUp Alt+ArrowDown Alt+ArrowLeft Alt+ArrowRight"
@@ -278,11 +282,17 @@ export default function Kanban({ ws, board, view, title, open, onOp, onAskDelete
           <div className="kb-labels">{labels.map((l) => <span key={l.id} className="kb-label chip" style={{ '--a': l.color } as CSSProperties}>{l.name}</span>)}</div>
         )}
         {card.due && <div className="kb-due">{dueText(card.due)}</div>}
-        {(card.comments.length > 0 || items.length > 0 || files > 0) && (
+        {(card.comments.length > 0 || items.length > 0 || files > 0 || agents.length > 0) && (
           <div className="kb-counts">
             {card.comments.length > 0 && <span title="Comments"><MessageSquare size={13} aria-label="Comments" /> {card.comments.length}</span>}
             {files > 0 && <span title="Attachments"><Paperclip size={13} aria-label="Attachments" /> {files}</span>}
             {items.length > 0 && <span title={late ? 'Checklist done: an item is late' : 'Checklist done'} className={late ? 'late' : done === items.length ? 'all' : ''}><ListChecks size={13} aria-label="Checklist" /> {done}/{items.length}</span>}
+            {agents.length > 0 && (
+              <span className="kb-agents" role="img" aria-label={`Agents: ${agentNames}`} title={`Worked on by ${agentNames}`}>
+                {agents.slice(0, 3).map((a) => <i key={a}><AgentMark agent={a} size={11} mono /></i>)}
+                {agents.length > 3 && <i className="more">+{agents.length - 3}</i>}
+              </span>
+            )}
           </div>
         )}
       </article>

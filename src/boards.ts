@@ -1,4 +1,5 @@
 // The app's side of /api/workspaces (server/bridge.ts): the workspaces and boards kept on this computer.
+import { signsAsAgent } from './agents.ts';
 import { BY_MAX, ID_OF, ROUTES, applyOp, isImage, type Attachment, type Board, type Op, type Workspace, type WorkspaceInfo } from './model.ts';
 import type { OnlineEntry } from './online.ts';
 import type { ViewKind } from './share.ts';
@@ -131,10 +132,13 @@ export function withPending(b: Board, p: Pending | null): Board {
   return shown;
 }
 
-/** Your name on comments and in a card's activity, kept in this browser: 1 to 60 characters (BY_MAX), Alessio until changed. */
+/**
+ * Your name on comments and in a card's activity, kept in this browser: 1 to 60 characters (BY_MAX), Alessio until changed.
+ * Never an agent's name (the server refuses it from the app, agents.ts signsAsAgent): one saved reads as Alessio.
+ */
 const ME_KEY = 'buildplan:author';
 export function readMe() {
-  try { return (localStorage.getItem(ME_KEY) ?? '').trim().slice(0, BY_MAX) || 'Alessio'; } catch { return 'Alessio'; }
+  try { const n = (localStorage.getItem(ME_KEY) ?? '').trim().slice(0, BY_MAX); return n && !signsAsAgent(n) ? n : 'Alessio'; } catch { return 'Alessio'; }
 }
 export const saveMe = (name: string) => { try { localStorage.setItem(ME_KEY, name.trim().slice(0, BY_MAX)); } catch { /* storage blocked */ } };
 

@@ -215,7 +215,7 @@ test('views over HTTP: saved, refused byte for byte, never in a card\'s activity
     return { status: r.status, json: await r.json() };
   };
   try {
-    const add = await send('POST', '/views', { name: 'Dashboard', type: 'dashboard', id: 'viewdash', by: 'Claude' });
+    const add = await send('POST', '/views', { name: 'Dashboard', type: 'dashboard', id: 'viewdash', by: 'Niccolò' }); // the app's requests are a person's (an agent's name is refused: agents.test.ts)
     assert.equal(add.status, 201);
     assert.equal(add.json.views[1].widgets.length, 5);
     assert.equal((await send('PATCH', '/views/viewdash', { name: 'Numbers', filter: { who: ['Alessio'] } })).status, 200);

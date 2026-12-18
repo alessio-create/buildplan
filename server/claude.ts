@@ -35,14 +35,15 @@ const LIMIT_MIN = 10;
 
 /**
  * Claude Code's flags for a turn that may work on the boards: Buildplan's own MCP server (server/mcp.ts, on the same
- * folder as this server) and nothing else, its tools allowed by name, anything else refused without asking.
+ * folder as this server) and nothing else, its tools allowed by name, anything else refused without asking. BUILDPLAN_CHAT
+ * tells that server its changes are Claude's (whatever Claude Code calls itself) and that it is no connected client.
  * Built-in tools stay off (--tools ""), so no shell and no files.
  */
 export const boardFlags = () => [
-  '--mcp-config', JSON.stringify({ mcpServers: { buildplan: { command: process.execPath, args: [MCP], env: { BUILDPLAN_HOME: DIR } } } }),
+  '--mcp-config', JSON.stringify({ mcpServers: { buildplan: { command: process.execPath, args: [MCP], env: { BUILDPLAN_HOME: DIR, BUILDPLAN_CHAT: '1' } } } }),
   '--allowedTools', CHAT_TOOLS.join(','), '--permission-mode', 'dontAsk',
 ];
-const MCP = fileURLToPath(new URL('./mcp.ts', import.meta.url));
+export const MCP = fileURLToPath(new URL('./mcp.ts', import.meta.url));
 
 /**
  * One Claude turn: our own system prompt, no built-in tools, no project files, no saved session; with `board`, the

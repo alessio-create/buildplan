@@ -217,7 +217,7 @@ Card Charcoal, 1px Hairline (Hairline Strong on hover), 12px radius, padding 12p
 2. **Title:** Card Title, three lines at most, 24px clear on the right for the "more" button, which shows on hover or focus (always on touch).
 3. **Labels:** 22px chips (24px in the card window), 6px radius, 12px 550 in Chalk (AA on every tint), a 6px dot of the colour, the colour at 14% for the fill and 32% for a hairline; phase, priority, type, other; 5px apart. The shared pages draw the same chip on their sheet.
 4. **Due:** 12px Ink Muted.
-5. **Counts:** mono 11.5px Ink Muted, icon and figure, 12px apart: checklist done / total (OK Green when all done, Danger Rose when an item is late), comments, attachments.
+5. **Counts:** mono 11.5px Ink Muted, icon and figure, 12px apart: checklist done / total (OK Green when all done, Danger Rose when an item is late), comments, attachments; at the right end, the agents that worked on the card: up to three 11px marks in 18px Hover Graphite rounds, overlapping 4px, all Ink Muted (Claude too), then a mono "+N"; named once for a screen reader ("Agents: Codex, Claude").
 
 Dragging: the card fades to 35%; a 3px Chalk line drawn outside the cards marks where it lands; an empty column shows a dashed Ink Muted outline. The card and column menu is a 232px popover with 32px rows, colour dots for columns, a Move select, and Delete in Danger Rose.
 
@@ -227,7 +227,7 @@ A browser dialog over the dimmed board. Head: the column crumb (dot and name in 
 - **Description:** read as formatted text; a click edits it in a Raised Graphite field (10px radius, min 96px).
 - **Attachments:** a row per file: a 64 x 48 thumbnail (the image, or its extension in mono caps), the name (13px 600), size, when and who in 12px Ink Muted, and its actions; the cover is marked with a mono "COVER" pill. A file dragged over the window shows a dashed "Drop to attach" frame.
 - **Checklists:** each a Card Charcoal box with a hairline, 12px radius: a grip, the title (13.5px 600, edited in place), done / total in mono, hide checked, then a 4px progress bar (OK Green on Hover Graphite). Items are rows with a grip (Ink Faint, shown on hover), a 15px tick, the text (13px; done is Ink Muted and struck through), an optional date and person. Late items turn their date Danger Rose with a mono "LATE" tag. Rows and lists drag, a 2px Chalk line marking where they land. "Add an item" is a dashed 32px field.
-- **Activity:** the comment box first (a 28px round initial, a Raised Graphite field, the author name underlined, the key hint, Comment), then comments (author, time, the text in a Raised Graphite box) and changes (a 7px dot and one Ink Muted line) in one timeline, filtered by a segmented control.
+- **Activity:** the comment box first (a 28px round initial, a Raised Graphite field, the author name underlined, the key hint, Comment), then comments (author, time, the text in a Raised Graphite box) and changes (a 7px dot and one Ink Muted line) in one timeline, filtered by a segmented control. An agent's comment shows its 15px mark in the round in place of the initial, an agent's change its 14px mark in place of the dot, in Chalk (Claude in #D97757), the agent and its maker on hover.
 
 Properties column (272px, Panel Black): labelled 34px fields stacked 14px apart (Column, Due date, Who, Hours and Days side by side, Waits for as chips that open the card), then at the foot the created line and Delete in Danger Rose.
 
@@ -257,6 +257,11 @@ The Italian client copy uses no em dash.
 
 ### Chat panel and pill
 The Chat pill: 46px, round, Card Charcoal, Hairline Strong border, the Pill shadow, 20px from the bottom right; Claude's mark, "Chat" and the `/` key. While Claude works with the panel closed it shows what it is doing in Ink Muted and a round Stop. The panel: a 380px column, Panel Black thread, a Card Charcoal tab row and foot. Your messages right-aligned in a Raised Graphite box (12px radius, 4px on the speaking corner); Claude's as formatted text beside its 16px mark, a caret while it streams, a mono timing line with Copy under a finished answer. Starters are full-width Raised Graphite buttons. The foot: the message field (grows to about six lines), the Claude switch (32px, a 7px status dot: OK Green connected, Error Red unreachable, Ink Faint off) and Send. New turns slide in 6px over 200ms.
+
+### Agents panel (AgentsPanel.tsx)
+From Display's "Agents" row (the connected agents' marks and "N connected"). A 620px dialog: a row per agent, 12px apart by hairlines: the mark in a 32px Raised Graphite square, the app (13.5px 600) over its maker (12px Ink Muted), and at the right the status in mono 11.5px: "Connected · last seen …" in Chalk after a 7px OK Green dot, or "Not connected" in Ink Muted. "How to connect" is a native disclosure; its line sits in a Raised Graphite box in mono with Copy, scrolling inside itself. ChatGPT has a sentence in its place. Under 600px the status goes under the name.
+
+The marks (src/agentMarks.tsx, Simple Icons paths) are the text ink: OpenAI's brand colour is purple and Gemini's violet (The No Purple Rule), Cursor's, Copilot's and Windsurf's black on black. Claude keeps #D97757, the one foreign hue, except in the Kanban stack. An unknown agent is a Lucide bot. Never on a shared page.
 
 ### Dialogs and toast
 Delete and confirm dialogs: 440px max, Card Charcoal, Hairline Strong, 16px radius, padding 22px; a Danger Rose icon in the title, the name in Chalk, the action button in Danger Rose. The toast: Chalk on Canvas Black, 13px, 10px radius, centred 96px above the foot (200px from the top on a phone).

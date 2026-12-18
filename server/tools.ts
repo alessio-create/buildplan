@@ -1,17 +1,21 @@
 // Buildplan's tools for Claude: read the boards, and add and change cards, comments and checklists. server/mcp.ts serves
 // them over stdio; the in-app chat gets the same server (server/claude.ts); the tests call them here (src/mcp.test.ts).
-// Every change goes through the store's lock and applyLogged, so it shows in the card's activity like a person's, by
-// "Claude" unless `by` says otherwise. Nothing can be deleted through them but a file an agent attached: a person deletes
-// in the app.
+// Every change goes through the store's lock and applyLogged, so it shows in the card's activity like a person's, by the
+// agent that called (Claude, Codex…: the MCP client, server/mcp.ts) unless `by` says otherwise, with that agent recorded.
+// Nothing can be deleted through them but a file an agent attached: a person deletes in the app.
 import { readFileSync, statSync } from 'node:fs';
 import { basename, extname, resolve } from 'node:path';
 import * as z from 'zod/v4';
+import { AGENTS, agentIn, type AgentId } from '../src/agents.ts';
 import { DIR, attachFile, createBoard, createWorkspace, editBoard, listWorkspaces, readWorkspace } from './store.ts';
 import { FILE_MAX, ID, LABEL_COLORS, LABEL_MAX, applyLogged, byOk, cardsIn, isImage, newId, type Attachment, type Board, type Card, type Op, type WorkspaceInfo } from '../src/model.ts';
 
 const NO_DELETE = 'Nothing is deleted through these tools (but a file an agent attached, remove_attachment): a person deletes cards, boards and workspaces in the app.';
-/** An attachment an agent made: only those may an agent remove. */
-const byAgent = (a: Attachment) => a.by === 'Claude' || a.by.endsWith(' · agent');
+/**
+ * An attachment an agent made: only those may an agent remove. Told by its `agent` field (set by attachFile from the MCP
+ * caller), never by the name it shows; one from before phase 14 has none and goes by the legacy rule (agents.ts agentIn).
+ */
+const byAgent = (a: Attachment) => agentIn(a.by, a.agent) !== undefined;
 const sizeText = (n: number) => (n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${Math.round(n / 1024)} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
 /** The type a file says it is by its extension; images are told by their bytes (store.ts typeOf), so they need none here. */
 const TYPES: Record<string, string> = {
@@ -20,12 +24,23 @@ const TYPES: Record<string, string> = {
 };
 const ci = (s: string) => s.trim().toLowerCase();
 const names = (xs: { name: string }[]) => xs.map((x) => x.name).join(', ') || 'none';
-/** Who makes a change: Claude, or a named agent marked as one ("Agent 7 · agent"). Never a bare person's name: text in a
- *  card could ask an agent to sign as Alessio, and the activity would then show a change he never made. */
-const byOf = (by?: string) => {
-  const n = by?.trim();
-  return byOk(!n || ci(n) === 'claude' ? 'Claude' : `${n.slice(0, 50)} · agent`);
+/** Who calls the tools: the agent behind the MCP client (src/agents.ts agentOf) and the name the client gave. */
+export type Caller = { agent: AgentId; client?: string };
+/**
+ * How a caller signs its changes: `by` turns a tool's `by` (or a comment's author) into the name the activity shows, and
+ * `agent` goes on each line. Left out, the name is the agent's own (Claude, Codex, Gemini…; an agent Buildplan does not
+ * know: its client name marked " · agent"); any other name is marked as an agent's ("Agent 7 · agent"). Never a bare
+ * person's name: text in a card could ask an agent to sign as Alessio, and the activity would then show a change he never
+ * made. With no caller (a direct call, the tests) the name is Claude's and no agent is recorded, as before phase 14.
+ */
+const signer = (caller?: Caller) => {
+  const own = !caller ? 'Claude' : caller.agent === 'other' ? byOk(`${(caller.client?.trim() || 'Agent').slice(0, 50)} · agent`) : AGENTS[caller.agent].name;
+  return {
+    agent: caller?.agent,
+    by: (by?: string) => { const n = by?.trim(); return !n || ci(n) === ci(own) ? own : byOk(`${n.slice(0, 50)} · agent`); },
+  };
 };
+type Signer = ReturnType<typeof signer>;
 
 // ---------- Finding things by name ----------
 
@@ -123,7 +138,7 @@ type Fields = { title?: string; description?: string; labels?: string[]; due?: s
 const fieldsOf = (b: Board, f: Fields) => ({
   title: f.title, description: f.description, labelIds: f.labels && labelsOf(b, f.labels), due: f.due, hours: f.hours, days: f.days, who: f.who,
 });
-const by = z.string().optional().describe('Who makes the change, as the card activity shows it. Default Claude.');
+const by = z.string().optional().describe('Who makes the change, as the card activity shows it. Default: the name of the agent you are (Claude, Codex, Gemini…), told by your MCP client.');
 const where = {
   workspace: z.string().optional().describe('Workspace name or id; may be left out when the board name is unique'),
   board: z.string().describe('Board name or id'),
@@ -169,7 +184,7 @@ function cardText(wsId: string, boardId: string, cardId: string) {
 
 // ---------- The tools ----------
 
-type Tool = { description: string; input?: Record<string, z.ZodType>; write?: true; run: (a: any) => string }; // eslint-disable-line @typescript-eslint/no-explicit-any
+type Tool = { description: string; input?: Record<string, z.ZodType>; write?: true; run: (a: any, s: Signer) => string }; // eslint-disable-line @typescript-eslint/no-explicit-any
 
 export const TOOLS: Record<string, Tool> = {
   list_workspaces: {
@@ -183,17 +198,17 @@ export const TOOLS: Record<string, Tool> = {
   find_board: {
     description: 'Find a board by name (case-insensitive) or id, optionally inside a workspace given by name or id. Answers its id and its workspace. Read only.',
     input: where,
-    run: (a) => { const h = boardOf(a.workspace, a.board); return `${h.ws.name} [${h.ws.id}] / ${h.board.name} [${h.board.id}]`; },
+    run: (a, s) => { const h = boardOf(a.workspace, a.board); return `${h.ws.name} [${h.ws.id}] / ${h.board.name} [${h.board.id}]`; },
   },
   get_board: {
     description: 'Read one board: its columns in order with their cards (ids in [brackets], labels, hours, due, who, checklist progress), its labels and views. Read only.',
     input: where,
-    run: (a) => { const h = boardOf(a.workspace, a.board); return boardText(h.ws.id, h.board.id); },
+    run: (a, s) => { const h = boardOf(a.workspace, a.board); return boardText(h.ws.id, h.board.id); },
   },
   find_card: {
     description: 'Find cards whose title holds the text (case-insensitive), on one board or on every board. Answers each with its id: every change needs the card id. Read only.',
     input: { title: z.string().describe('Part of the card title'), workspace: where.workspace, board: z.string().optional().describe('Board name or id; left out = every board') },
-    run: (a) => {
+    run: (a, s) => {
       const h = a.board ? boardOf(a.workspace, a.board) : undefined;
       // a workspace alone narrows the search to that client's boards, never every client's
       const hits = cardsWith(a.title, h ? { ws: h.ws.id, board: h.board.id } : a.workspace ? { ws: workspaceOf(a.workspace).id } : undefined);
@@ -203,7 +218,7 @@ export const TOOLS: Record<string, Tool> = {
   get_card: {
     description: 'Read one card whole by its id: description, labels, dates, checklists with their items (ids in brackets), attachments, comments, the last changes. Read only.',
     input: { card: z.string().describe('The card id') },
-    run: (a) => { const c = cardOf(a.card); return cardText(c.ws, c.board, c.id); },
+    run: (a, s) => { const c = cardOf(a.card); return cardText(c.ws, c.board, c.id); },
   },
   create_card: {
     description: `Add a card at the end of a column, with its fields. Labels and the column by name. ${NO_DELETE}`,
@@ -212,14 +227,14 @@ export const TOOLS: Record<string, Tool> = {
       dependsOn: z.array(z.string()).optional().describe('Ids of the cards it waits for'), by,
     },
     write: true,
-    run: (a) => {
+    run: (a, s) => {
       const h = boardOf(a.workspace, a.board);
       return editBoard(h.ws.id, h.board.id, (b) => {
         const col = columnOf(b, a.column);
         const f = fieldsOf(b, { ...a, title: undefined });
         const id = newId();
-        applyLogged(b, { kind: 'addCard', columnId: col, title: a.title, id }, byOf(a.by));
-        applyLogged(b, { kind: 'card', cardId: id, ...f, dependsOn: a.dependsOn }, byOf(a.by));
+        applyLogged(b, { kind: 'addCard', columnId: col, title: a.title, id }, s.by(a.by), s.agent);
+        applyLogged(b, { kind: 'card', cardId: id, ...f, dependsOn: a.dependsOn }, s.by(a.by), s.agent);
         return `Added ${cardLine(b, b.cards.find((c) => c.id === id)!)}.`;
       });
     },
@@ -228,7 +243,7 @@ export const TOOLS: Record<string, Tool> = {
     description: `Change a card by its id: move it to a column (by name, at the end), rename it, set its description, labels (it gets exactly these), due, hours, days, who. Only what is given changes. ${NO_DELETE}`,
     input: { card: z.string().describe('The card id (find_card gives it)'), column: z.string().optional().describe('Move to this column, name or id'), title: z.string().optional(), ...fieldShape, by },
     write: true,
-    run: (a) => {
+    run: (a, s) => {
       const c = cardOf(a.card);
       return editBoard(c.ws, c.board, (b) => {
         const op: Op = { kind: 'card', cardId: c.id, ...fieldsOf(b, a) };
@@ -236,21 +251,21 @@ export const TOOLS: Record<string, Tool> = {
           const col = columnOf(b, a.column);
           if (col !== b.cards.find((x) => x.id === c.id)!.columnId) op.columnId = col;
         }
-        applyLogged(b, op, byOf(a.by));
+        applyLogged(b, op, s.by(a.by), s.agent);
         const card = b.cards.find((x) => x.id === c.id)!;
-        return `Saved ${cardLine(b, card)}${card.activity?.at(-1)?.by === byOf(a.by) ? `: ${card.activity.at(-1)!.text}` : ''}.`;
+        return `Saved ${cardLine(b, card)}${card.activity?.at(-1)?.by === s.by(a.by) ? `: ${card.activity.at(-1)!.text}` : ''}.`;
       });
     },
   },
   add_comment: {
-    description: `Add a comment to a card by its id, signed by author (default Claude). ${NO_DELETE}`,
-    input: { card: z.string().describe('The card id'), text: z.string(), author: z.string().optional().describe('Default Claude') },
+    description: `Add a comment to a card by its id, signed by author (default your own agent's name: Claude, Codex, Gemini…). ${NO_DELETE}`,
+    input: { card: z.string().describe('The card id'), text: z.string(), author: z.string().optional().describe("Default your own agent's name") },
     write: true,
-    run: (a) => {
+    run: (a, s) => {
       const c = cardOf(a.card);
       return editBoard(c.ws, c.board, (b) => {
-        applyLogged(b, { kind: 'addComment', cardId: c.id, author: byOf(a.author), text: a.text }, byOf(a.author));
-        return `Commented on ${cardLine(b, b.cards.find((x) => x.id === c.id)!)} as ${byOf(a.author)}.`;
+        applyLogged(b, { kind: 'addComment', cardId: c.id, author: s.by(a.author), text: a.text }, s.by(a.author), s.agent);
+        return `Commented on ${cardLine(b, b.cards.find((x) => x.id === c.id)!)} as ${s.by(a.author)}.`;
       });
     },
   },
@@ -258,12 +273,12 @@ export const TOOLS: Record<string, Tool> = {
     description: `Add a checklist to a card by its id, with its items if given. ${NO_DELETE}`,
     input: { card: z.string().describe('The card id'), title: z.string(), items: z.array(z.string()).optional(), by },
     write: true,
-    run: (a) => {
+    run: (a, s) => {
       const c = cardOf(a.card);
       return editBoard(c.ws, c.board, (b) => {
         const id = newId();
-        applyLogged(b, { kind: 'addChecklist', cardId: c.id, title: a.title, id }, byOf(a.by));
-        for (const text of a.items ?? []) applyLogged(b, { kind: 'addItem', cardId: c.id, checklistId: id, text }, byOf(a.by));
+        applyLogged(b, { kind: 'addChecklist', cardId: c.id, title: a.title, id }, s.by(a.by), s.agent);
+        for (const text of a.items ?? []) applyLogged(b, { kind: 'addItem', cardId: c.id, checklistId: id, text }, s.by(a.by), s.agent);
         return `Added checklist ${a.title.trim()} [${id}] with ${(a.items ?? []).length} items.`;
       });
     },
@@ -272,11 +287,11 @@ export const TOOLS: Record<string, Tool> = {
     description: `Add an item at the end of a card's checklist. The checklist by title or id. ${NO_DELETE}`,
     input: { card: z.string().describe('The card id'), checklist: z.string().describe('Checklist title or id'), text: z.string(), by },
     write: true,
-    run: (a) => {
+    run: (a, s) => {
       const c = cardOf(a.card);
       return editBoard(c.ws, c.board, (b) => {
         const list = checklistIn(b.cards.find((x) => x.id === c.id)!, a.checklist);
-        applyLogged(b, { kind: 'addItem', cardId: c.id, checklistId: list.id, text: a.text }, byOf(a.by));
+        applyLogged(b, { kind: 'addItem', cardId: c.id, checklistId: list.id, text: a.text }, s.by(a.by), s.agent);
         return `Added «${a.text.trim()}» to ${list.title}.`;
       });
     },
@@ -285,11 +300,11 @@ export const TOOLS: Record<string, Tool> = {
     description: `Tick (or untick, done: false) a checklist item of a card. The item by its text or id. ${NO_DELETE}`,
     input: { card: z.string().describe('The card id'), item: z.string().describe('Item text or id'), done: z.boolean().optional().describe('Default true'), by },
     write: true,
-    run: (a) => {
+    run: (a, s) => {
       const c = cardOf(a.card);
       return editBoard(c.ws, c.board, (b) => {
         const { l, i } = itemOf(b.cards.find((x) => x.id === c.id)!, a.item);
-        applyLogged(b, { kind: 'item', cardId: c.id, checklistId: l.id, itemId: i.id, done: a.done ?? true }, byOf(a.by));
+        applyLogged(b, { kind: 'item', cardId: c.id, checklistId: l.id, itemId: i.id, done: a.done ?? true }, s.by(a.by), s.agent);
         return `${a.done === false ? 'Unticked' : 'Ticked'} «${i.text}» in ${l.title}.`;
       });
     },
@@ -302,13 +317,13 @@ export const TOOLS: Record<string, Tool> = {
       index: z.number().int().min(0).optional().describe('Its new position in that checklist, from 0'), by,
     },
     write: true,
-    run: (a) => {
+    run: (a, s) => {
       const c = cardOf(a.card);
       return editBoard(c.ws, c.board, (b) => {
         const card = b.cards.find((x) => x.id === c.id)!;
         const { l, i } = itemOf(card, a.item);
         const to = a.checklist === undefined ? l : checklistIn(card, a.checklist);
-        applyLogged(b, { kind: 'item', cardId: c.id, checklistId: l.id, itemId: i.id, toChecklistId: to.id, index: a.index }, byOf(a.by));
+        applyLogged(b, { kind: 'item', cardId: c.id, checklistId: l.id, itemId: i.id, toChecklistId: to.id, index: a.index }, s.by(a.by), s.agent);
         const now = b.cards.find((x) => x.id === c.id)!.checklists.find((x) => x.id === to.id)!;
         return `Moved «${i.text}» to position ${now.items.findIndex((x) => x.id === i.id)} of ${now.title}.`;
       });
@@ -318,12 +333,12 @@ export const TOOLS: Record<string, Tool> = {
     description: `Turn a checklist item of a card into a card of its own, right under it in the same column, with the item's text, who and due date; the item leaves the checklist. The item by its text or id. ${NO_DELETE}`,
     input: { card: z.string().describe('The card id'), item: z.string().describe('Item text or id'), by },
     write: true,
-    run: (a) => {
+    run: (a, s) => {
       const c = cardOf(a.card);
       return editBoard(c.ws, c.board, (b) => {
         const { l, i } = itemOf(b.cards.find((x) => x.id === c.id)!, a.item);
         const id = newId();
-        applyLogged(b, { kind: 'itemToCard', cardId: c.id, checklistId: l.id, itemId: i.id, id }, byOf(a.by));
+        applyLogged(b, { kind: 'itemToCard', cardId: c.id, checklistId: l.id, itemId: i.id, id }, s.by(a.by), s.agent);
         return `Made ${cardLine(b, b.cards.find((x) => x.id === id)!)} from «${i.text}».`;
       });
     },
@@ -335,13 +350,13 @@ export const TOOLS: Record<string, Tool> = {
       name: z.string().optional().describe('Its name on the card; default the file name'), by,
     },
     write: true,
-    run: (a) => {
+    run: (a, s) => {
       const c = cardOf(a.card);
       const path = resolve(a.path);
       let size: number;
       try { const s = statSync(path); if (!s.isFile()) throw new Error(); size = s.size; } catch { throw new Error(`No file at ${a.path}.`); }
       if (size > FILE_MAX) throw new Error(`${basename(path)} is ${sizeText(size)}: a card takes files up to 10 MB.`);
-      const { board, attachment: at } = attachFile(c.ws, c.board, c.id, readFileSync(path), a.name ?? basename(path), TYPES[extname(path).toLowerCase()], byOf(a.by));
+      const { board, attachment: at } = attachFile(c.ws, c.board, c.id, readFileSync(path), a.name ?? basename(path), TYPES[extname(path).toLowerCase()], s.by(a.by), s.agent);
       return `Attached «${at.name}» [${at.id}] (${isImage(at) ? 'an image' : at.type}, ${sizeText(at.size)}) to ${cardLine(board, board.cards.find((x) => x.id === c.id)!)}.`;
     },
   },
@@ -349,7 +364,7 @@ export const TOOLS: Record<string, Tool> = {
     description: 'Remove an attachment an agent attached from a card, its file with it. The attachment by its name or id. A file a person attached is removed only by a person, in the app.',
     input: { card: z.string().describe('The card id'), attachment: z.string().describe('Attachment name or id'), by },
     write: true,
-    run: (a) => {
+    run: (a, s) => {
       const c = cardOf(a.card);
       return editBoard(c.ws, c.board, (b) => {
         const all = b.cards.find((x) => x.id === c.id)!.attachments ?? [];
@@ -357,7 +372,7 @@ export const TOOLS: Record<string, Tool> = {
         if (hits.length !== 1) throw new Error(`${hits.length ? `${hits.length} attachments are` : 'No attachment is'} called «${a.attachment}» on this card${hits.length ? ': give its id' : ''}. Attachments: ${all.map((x) => `${x.name} [${x.id}]`).join(', ') || 'none'}.`);
         const at = hits[0];
         if (!byAgent(at)) throw new Error(`«${at.name}» was attached by ${at.by}: only a person removes it, in the app.`);
-        applyLogged(b, { kind: 'deleteAttachment', cardId: c.id, attachmentId: at.id }, byOf(a.by));
+        applyLogged(b, { kind: 'deleteAttachment', cardId: c.id, attachmentId: at.id }, s.by(a.by), s.agent);
         return `Removed «${at.name}» from ${cardLine(b, b.cards.find((x) => x.id === c.id)!)}.`;
       });
     },
@@ -366,7 +381,7 @@ export const TOOLS: Record<string, Tool> = {
     description: `Make a board with the ticket columns (Ricevuto, In coda, In corso, Serve feedback, Staging, Da rilasciare, In produzione, In attesa) and the priority and type labels, in a workspace given by name: made too when there is none. Then create_cards fills it. ${NO_DELETE}`,
     input: { workspace: z.string().describe('Workspace name (the client); made when missing'), board: z.string().describe('The new board name') },
     write: true,
-    run: (a) => {
+    run: (a, s) => {
       const ws = listWorkspaces().filter((w) => w.id === a.workspace.trim() || ci(w.name) === ci(a.workspace));
       if (ws.length > 1) throw new Error(`${ws.length} workspaces are called «${a.workspace}»: give its id (${ws.map((w) => w.id).join(', ')}).`);
       const twin = ws[0]?.boards.find((b) => ci(b.name) === ci(a.board));
@@ -383,14 +398,14 @@ export const TOOLS: Record<string, Tool> = {
       group: z.enum(['priority', 'type', 'phase', 'other']).optional().describe('Default type'), color: z.string().optional().describe('A colour name, e.g. Teal'), by,
     },
     write: true,
-    run: (a) => {
+    run: (a, s) => {
       const h = boardOf(a.workspace, a.board);
       return editBoard(h.ws.id, h.board.id, (b) => {
         const hit = a.color === undefined ? undefined : LABEL_COLORS.find(([hex, n]) => ci(n) === ci(a.color) || hex === ci(a.color));
         if (a.color !== undefined && !hit) throw new Error(`No colour «${a.color}». Colours: ${LABEL_COLORS.map(([, n]) => n).join(', ')}.`);
         const [hex, colour] = hit ?? LABEL_COLORS.find(([x]) => !b.labels.some((l) => l.color === x)) ?? LABEL_COLORS[0];
         const id = newId();
-        applyLogged(b, { kind: 'addLabel', name: a.name, color: hex, group: a.group ?? 'type', id }, byOf(a.by));
+        applyLogged(b, { kind: 'addLabel', name: a.name, color: hex, group: a.group ?? 'type', id }, s.by(a.by), s.agent);
         const l = b.labels.find((x) => x.id === id)!;
         return `Made label ${l.name} [${l.id}] (${l.group}, ${colour}) on ${b.name}. Labels: ${b.labels.map((x) => `${x.name} (${x.group})`).join(', ')}.`;
       });
@@ -407,7 +422,7 @@ export const TOOLS: Record<string, Tool> = {
       by,
     },
     write: true,
-    run: (a) => {
+    run: (a, s) => {
       const h = boardOf(a.workspace, a.board);
       type Task = Fields & { title: string; column?: string; dependsOn?: number[] };
       const tasks: Task[] = a.tasks;
@@ -424,8 +439,8 @@ export const TOOLS: Record<string, Tool> = {
             return { col: columnOf(b, t.column ?? b.columns[0].id), f: fieldsOf(b, { ...t, title: undefined }), deps };
           } catch (e) { throw say(i, e); }
         });
-        plan.forEach((p, i) => { try { applyLogged(b, { kind: 'addCard', columnId: p.col, title: tasks[i].title, id: ids[i] }, byOf(a.by)); } catch (e) { throw say(i, e); } });
-        plan.forEach((p, i) => { try { applyLogged(b, { kind: 'card', cardId: ids[i], ...p.f, dependsOn: p.deps }, byOf(a.by)); } catch (e) { throw say(i, e); } });
+        plan.forEach((p, i) => { try { applyLogged(b, { kind: 'addCard', columnId: p.col, title: tasks[i].title, id: ids[i] }, s.by(a.by), s.agent); } catch (e) { throw say(i, e); } });
+        plan.forEach((p, i) => { try { applyLogged(b, { kind: 'card', cardId: ids[i], ...p.f, dependsOn: p.deps }, s.by(a.by), s.agent); } catch (e) { throw say(i, e); } });
         return `Added ${tasks.length} cards to ${b.name}:\n${ids.map((id, i) => `${i}. ${cardLine(b, b.cards.find((c) => c.id === id)!)}`).join('\n')}`;
       });
     },
@@ -439,11 +454,11 @@ export const TOOLS: Record<string, Tool> = {
 export const CHAT_TOOLS = Object.keys(TOOLS).filter((n) => n !== 'attach_file' && n !== 'remove_attachment').map((n) => `mcp__buildplan__${n}`);
 
 /** Run a tool as the MCP server does: the arguments checked against its shape, any refusal answered in words. */
-export function callTool(name: string, args: unknown = {}): { content: { type: 'text'; text: string }[]; isError?: true } {
+export function callTool(name: string, args: unknown = {}, caller?: Caller): { content: { type: 'text'; text: string }[]; isError?: true } {
   const t = TOOLS[name];
   const reply = (text: string, isError?: true) => ({ content: [{ type: 'text' as const, text }], ...(isError ? { isError } : {}) });
   if (!t) return reply(`No tool ${name}.`, true);
   const parsed = z.object(t.input ?? {}).safeParse(args);
   if (!parsed.success) return reply(`Not the arguments ${name} takes: ${parsed.error.issues.map((i) => `${i.path.join('.') || 'input'}: ${i.message}`).join('; ')}`, true);
-  try { return reply(t.run(parsed.data)); } catch (e) { return reply((e as Error).message, true); }
+  try { return reply(t.run(parsed.data, signer(caller))); } catch (e) { return reply((e as Error).message, true); }
 }

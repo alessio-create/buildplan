@@ -235,7 +235,7 @@ test('the stdio server: a client lists the tools and makes a change through it',
     child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: n, method, params }) + '\n');
   });
   try {
-    await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '0' } });
+    await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'claude-code', version: '0' } });
     child.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n');
     const list = await rpc('tools/list', {});
     assert.deepEqual(list.result.tools.map((t: { name: string }) => t.name).sort(), [
@@ -245,7 +245,7 @@ test('the stdio server: a client lists the tools and makes a change through it',
     const made = await rpc('tools/call', { name: 'create_card', arguments: { board: 'App prenotazioni', column: 'In coda', title: 'Over stdio' } });
     assert.ok(!made.result.isError, made.result.content[0].text);
     const [id] = ids(made.result.content[0].text);
-    assert.deepEqual(cardOn(id).activity!.map((a) => [a.by, a.text]), [['Claude', 'added this card to In coda']]);
+    assert.deepEqual(cardOn(id).activity!.map((a) => [a.by, a.text, a.agent]), [['Claude', 'added this card to In coda', 'claude']]);
     const bad = await rpc('tools/call', { name: 'update_card', arguments: { card: id, column: 'Done' } });
     assert.equal(bad.result.isError, true);
     assert.match(bad.result.content[0].text, /^No column «Done»/);
@@ -266,6 +266,7 @@ test('the chat: with a board on screen Claude gets its ids and the Buildplan too
   assert.deepEqual(Object.keys(config.mcpServers), ['buildplan']);
   assert.match(config.mcpServers.buildplan.args[0], /server[\\/]mcp\.ts$/);
   assert.equal(config.mcpServers.buildplan.env.BUILDPLAN_HOME, home);
+  assert.equal(config.mcpServers.buildplan.env.BUILDPLAN_CHAT, '1', 'the chat signs as Claude and is no connected client');
   const allowed = f[f.indexOf('--allowedTools') + 1].split(',');
   assert.equal(allowed.length, 16);
   assert.ok(allowed.every((t) => t.startsWith('mcp__buildplan__')));

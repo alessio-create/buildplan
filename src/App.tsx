@@ -10,6 +10,7 @@ import GanttView from './GanttView.tsx';
 import { DocumentView } from './Plan.tsx';
 import CardWindow from './CardWindow.tsx';
 import { ShareDialog } from './Proposal.tsx';
+import AgentsPanel, { AgentsEntry } from './AgentsPanel.tsx';
 import { AskPill, Chat, PanelTabs } from './Chat.tsx';
 import { AiConnected } from './claudeMark.tsx';
 import { CHAT_KEY, StudioError, capTurns, chat, claudeStatus, readTurns, storedTurns, type ChatTurn } from './studio.ts';
@@ -83,6 +84,7 @@ export default function App() {
     try { localStorage.setItem(VIEWS_KEY, JSON.stringify(next)); } catch { /* storage blocked */ }
   };
   const [doomed, setDoomed] = useState<Doomed | null>(null);
+  const [agentsOpen, setAgentsOpen] = useState(false); // the Agents panel, from Display (AgentsPanel.tsx)
   const [sharing, setSharing] = useState(false); // the Share dialog: any view, or the proposal (Proposal.tsx)
   const setOpen = (o: Open | null) => { setOpenRaw(o); saveOpen(o); if (o) setStarted(true); };
   /** Read the list again; `want`: the board to show, if it is still there (else the remembered one, else the first). */
@@ -418,10 +420,13 @@ export default function App() {
           {started && board && view && openInfo ? <ViewTabs board={board} current={view} onPick={pickView} onOp={change} onAskDelete={askDelete} /> : <span />}
           <div className="bar-right">
             <Popover align="right" className="display-menu" label={<><Eye size={15} /> Display <ChevronDown size={13} /></>}>
-              {() => (<>
+              {(close) => (<>
                 <div className="pop-section">
                   <div className="pop-label">On the board</div>
                   <p className="map-none">The board shows as a Kanban, a Dashboard, a Gantt or a Document (the plan for the client): pick a view in the middle of the top bar, add one with + View. What the cards show, and a List view, come in later versions.</p>
+                </div>
+                <div className="pop-section agents-section">
+                  <AgentsEntry onOpen={() => { close(); setAgentsOpen(true); }} />
                 </div>
                 <div className="pop-section">
                   <div className="pop-label">Keys</div>
@@ -487,6 +492,7 @@ export default function App() {
         {sharing && board && open && (
           <ShareDialog ws={open.ws} board={board} view={view ?? undefined} onOp={change} onClose={() => setSharing(false)} />
         )}
+        {agentsOpen && <AgentsPanel onClose={() => setAgentsOpen(false)} />}
         {doomed && <ConfirmDelete what={doomed} onDelete={() => deleteNow(doomed)} onClose={() => setDoomed(null)} />}
         {!(card && board) && toasts}
       </div>
