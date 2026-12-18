@@ -11,6 +11,11 @@
 /* A tab, and its × to delete it: in a place of its own at the tab's right end, like a browser's tab, shown on hover or keyboard focus;
    never on a touch screen, where "…" does it. */
 .view-tabs .view-tab { position: relative; flex: none; display: flex; }
+/* A tab dragged to another place: it fades, and a Chalk line marks where it lands. */
+.view-tabs .view-tab.dragging { opacity: 0.35; }
+.view-tabs .view-tab:is(.drop-before, .drop-after)::after { content: ''; position: absolute; top: 3px; bottom: 3px; width: 2px; border-radius: 1px; background: var(--text); pointer-events: none; }
+.view-tabs .view-tab.drop-before::after { left: -2px; }
+.view-tabs .view-tab.drop-after::after { right: -2px; }
 .view-tabs .seg.views .view-tab > button[role=tab] { flex: none; max-width: 180px; gap: 7px; }
 .view-tabs .seg.views button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .view-tabs .seg.views button.on { color: var(--text); }

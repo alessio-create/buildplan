@@ -2,7 +2,7 @@
 import { signsAsAgent } from './agents.ts';
 import { BY_MAX, ID_OF, ROUTES, applyOp, isImage, type Attachment, type Board, type Op, type Workspace, type WorkspaceInfo } from './model.ts';
 import type { OnlineEntry } from './online.ts';
-import type { ShareKind } from './share.ts';
+import type { ViewKind } from './share.ts';
 import type { Lang } from './plan.ts';
 
 /** `keepalive`: the request goes on after the page is gone (a delete sent as the tab closes). */
@@ -79,7 +79,7 @@ export const api = {
 /** The board's online shares (server/shares.ts, /api/shares): made, updated and stopped from the Share dialog. */
 export const online = {
   list: (ws: string, board: string) => call<OnlineEntry[]>(`?ws=${ws}&board=${board}`, 'GET', undefined, false, '/api/shares'),
-  create: (body: { ws: string; board: string; kind: ShareKind; lang: Lang; withBoard: boolean; dashboard?: string }) => call<OnlineEntry>('', 'POST', body, false, '/api/shares'),
+  create: (body: { ws: string; board: string; kinds: ViewKind[]; lang: Lang; prices: boolean; dashboard?: string; document?: string }) => call<OnlineEntry>('', 'POST', body, false, '/api/shares'),
   update: (id: string) => call<OnlineEntry & { changed: boolean }>(`/${id}`, 'POST', undefined, false, '/api/shares'),
   stop: (id: string) => call<{ stopped: boolean; error?: string }>(`/${id}`, 'DELETE', undefined, false, '/api/shares'),
 };

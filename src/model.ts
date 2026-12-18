@@ -23,6 +23,7 @@ export interface Board {
   views: View[];              // at least one Kanban view
   start?: string;             // YYYY-MM-DD: when the work starts, for the Gantt, the plan and the proposal (none: next Monday)
   holidays?: string[];
+  description?: string;       // the project in a few lines, for the client: the plan's description (none: the plan writes one from the board)
 }
 
 export interface Column { id: Id; name: string; color: string }
@@ -77,6 +78,7 @@ export interface View {
   type: 'kanban' | 'list' | 'dashboard' | 'gantt' | 'document';
   filter: { labelIds?: Id[]; who?: string[]; columnIds?: Id[] };
   lang?: 'en' | 'it';         // a Document's language (none: English)
+  prices?: true;              // a Document's price and payments section is on (none: off)
   widgets?: Widget[];         // dashboard only
 }
 
@@ -178,12 +180,12 @@ const widgetOk = (w: unknown) => isObj(w) && isId(w.id) && oneOf(w.kind, ['pie',
   && oneOf(w.by, ['column', 'label-priority', 'label-type', 'who', 'due-week']) && oneOf(w.measure, ['cards', 'hours', 'euro']) && opt(w.title, str);
 // Any kind of view in lowercase letters: one a newer Buildplan made still loads (and is kept on save); the app shows it as a Kanban.
 const viewOk = (v: unknown) => isObj(v) && named(v) && str(v.type) && /^[a-z]{1,24}$/.test(v.type as string) && isObj(v.filter) && opt(v.lang, (x) => oneOf(x, ['en', 'it']))
-  && opt(v.widgets, (w) => arr(w, widgetOk));
+  && opt(v.prices, (x) => x === true) && opt(v.widgets, (w) => arr(w, widgetOk));
 const boardOk = (b: unknown) => isObj(b) && named(b)
   && arr(b.columns, (c) => isObj(c) && named(c) && str(c.color))
   && arr(b.labels, (l) => isObj(l) && named(l) && str(l.color) && str(l.group) && /^[a-z]{1,24}$/.test(l.group as string)) // a group a newer Buildplan made loads too
   && arr(b.cards, cardOk) && arr(b.views, viewOk) && (b.views as unknown[]).length > 0
-  && opt(b.start, day) && opt(b.holidays, (h) => arr(h, day));
+  && opt(b.start, day) && opt(b.holidays, (h) => arr(h, day)) && opt(b.description, str);
 
 /** The workspace, when it has the shape above; throws otherwise. Everything the server writes or reads goes through here. */
 export function checkWorkspace(raw: unknown): Workspace {
@@ -252,9 +254,11 @@ export type Op =
   /** A view of the board: a Kanban, a Dashboard with the default tiles (DEFAULT_TILES), a Gantt, or a Document (the board as a plan). */
   | { kind: 'addView'; name: string; type: 'kanban' | 'dashboard' | 'gantt' | 'document'; id?: Id }
   /** Rename, the filter (whole), the tiles (the whole list, a Dashboard's only). Never a card change: nothing is logged. */
-  | { kind: 'view'; viewId: Id; name?: string; filter?: View['filter']; widgets?: Widget[]; lang?: 'en' | 'it'; index?: number }
+  | { kind: 'view'; viewId: Id; name?: string; filter?: View['filter']; widgets?: Widget[]; lang?: 'en' | 'it'; prices?: boolean; index?: number }
   /** When the work starts (YYYY-MM-DD, a day that exists); null: next Monday, as before it was set. Never logged on a card. */
   | { kind: 'start'; start: string | null }
+  /** The board's description for the client (the plan's), up to ABOUT_MAX characters; empty: none, the plan writes one. Never logged on a card. */
+  | { kind: 'about'; description: string }
   /** Never the board's last Kanban view. */
   | { kind: 'deleteView'; viewId: Id }
   /** A label of the board: a name no other label has (1 to LABEL_MAX characters), a colour of LABEL_COLORS, its group. */
@@ -278,13 +282,15 @@ export const ROUTES: Record<Op['kind'], [method: 'POST' | 'PATCH' | 'DELETE', pa
   addAttachment: ['POST', 'cards/:/attachments'], attachment: ['PATCH', 'cards/:/attachments/:'], deleteAttachment: ['DELETE', 'cards/:/attachments/:'],
   addColumn: ['POST', 'columns'], column: ['PATCH', 'columns/:'], deleteColumn: ['DELETE', 'columns/:'],
   addView: ['POST', 'views'], view: ['PATCH', 'views/:'], deleteView: ['DELETE', 'views/:'],
-  start: ['PATCH', 'start'],
+  start: ['PATCH', 'start'], about: ['PATCH', 'about'],
   addLabel: ['POST', 'labels'], label: ['PATCH', 'labels/:'], deleteLabel: ['DELETE', 'labels/:'],
 };
 export const ID_OF: Record<string, string> = { cards: 'cardId', columns: 'columnId', checklists: 'checklistId', items: 'itemId', comments: 'commentId', views: 'viewId', attachments: 'attachmentId', labels: 'labelId' };
 
 export const TITLE_MAX = 500;
 export const DESC_MAX = 20_000;
+/** A board's description for the client: a few lines. */
+export const ABOUT_MAX = 1_200;
 export const COMMENT_MAX = 5_000;
 /** The biggest file a card takes: 10 MB. */
 export const FILE_MAX = 10 * 1024 * 1024;
@@ -677,6 +683,8 @@ export function applyOp(b: Board, op: Op): void {
       if (op.widgets !== undefined && view.type !== 'dashboard') throw new Error('Only a Dashboard view has tiles.');
       const tiles = op.widgets === undefined ? undefined : tilesOk(op.widgets);
       if (op.lang !== undefined && (view.type !== 'document' || !oneOf(op.lang, ['en', 'it']))) throw new Error('Only a Document has a language: en or it.');
+      if (op.prices !== undefined && (view.type !== 'document' || typeof op.prices !== 'boolean')) throw new Error('Only a Document has prices: on or off.');
+      if (op.prices === true) view.prices = true; else if (op.prices === false) delete view.prices;
       if (tiles) view.widgets = tiles;
       if (op.lang === 'it') view.lang = 'it'; else if (op.lang === 'en') delete view.lang;
       const at = op.index === undefined ? undefined : place(op.index, b.views.length - 1);
@@ -714,6 +722,13 @@ export function applyOp(b: Board, op: Op): void {
       b.start = dayOk(op.start) ?? undefined;
       if (!b.start) delete b.start;
       break;
+    case 'about': {
+      // Measured after trimming: the spaces and blank lines around it are not kept, so they do not count.
+      const t = typeof op.description === 'string' ? op.description.trim() : undefined;
+      if (t === undefined || t.length > ABOUT_MAX) throw new Error(`A board's description is up to ${ABOUT_MAX} characters.`);
+      if (t) b.description = t; else delete b.description;
+      break;
+    }
     case 'deleteLabel': {
       const label = find(b.labels, op.labelId, 'label');
       b.labels = b.labels.filter((l) => l !== label);
@@ -905,6 +920,7 @@ export function boardCopy(from: Board, name: string, cards: boolean, by: string)
     }),
     ...(from.start && { start: from.start }),
     ...(from.holidays && { holidays: [...from.holidays] }),
+    ...(from.description && { description: from.description }),
   };
   if (cards) {
     b.cards = from.cards.map((c) => {

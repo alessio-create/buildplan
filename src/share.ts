@@ -1,14 +1,21 @@
-// Share any view (docs/plan.md, phase 12): what goes to the client, built once from the board as a Share, then sent
-// by one of the outputs (Proposal.tsx ShareDialog: PDF, page, link; online, server/shares.ts). A Share is one of five
-// kinds, each worked out here or beside its view in one pure function, each checked on the way back in from a link or an
-// online file by its own sanitizer: anyone can write a link. Never in any kind: comments, activity, attachments (a proposal's covers apart, never in a link), notes
-// after a description's first paragraph. Hours and prices only in the proposal. Tested in share.test.ts.
+// Share any view (docs/plan.md, phases 12 and 15): what goes to the client, built once from the board as a Share, then
+// sent by one of the outputs (Proposal.tsx ShareDialog: PDF, page, link; online, server/shares.ts). A Share is one view
+// of a kind (plan, Gantt, board, Dashboard; the proposal only from older links and online shares), or a bundle of
+// several views the client switches between by tabs. Each kind is worked out here or beside its view in one pure
+// function and checked on the way back in from a link or an online file by its own sanitizer, inside a bundle too:
+// anyone can write a link. Never in any kind: comments, activity, attachments (a proposal's covers apart, never in a
+// link), notes after a description's first paragraph. Hours and prices only in the proposal, and in the plan when its
+// Prices is on. Tested in share.test.ts.
 import { cardsIn, daysOf, hoursADay, labelsOf, type Board, type View, type Workspace } from './model.ts';
 import { A, C, D, N, O, S, boardSchedule, checkProposal, noDash, packLink, proposal, unpackLink, type Proposal } from './proposal.ts';
 import { checkPlan, phasesOf, plan, type Lang, type Plan } from './plan.ts';
 import { autoTitle, tileData } from './dashboard.ts';
 
 export type ShareKind = Share['kind'];
+/** The kind of one view: what a bundle holds. */
+export type ViewKind = ViewShare['kind'];
+/** What the Share dialog sends, in its order. The proposal left Share (phase 15): its old links and online shares still open. */
+export const SEND = ['plan', 'board', 'gantt', 'dashboard'] as const satisfies ViewKind[];
 
 /** What every shared page starts with: whose, what, made when (YYYY-MM-DD). */
 interface Head { v: 1; client: string; board: string; date: string }
@@ -41,8 +48,12 @@ export interface DashboardShare extends Head {
   left: number;
 }
 
-/** What a share sends: one of these, told apart by `kind`. Built once (buildShare); every output reads the same one. */
-export type Share = Plan | Proposal | GanttShare | BoardShare | DashboardShare;
+/** One view a share sends: one of these, told apart by `kind`. */
+export type ViewShare = Plan | Proposal | GanttShare | BoardShare | DashboardShare;
+/** Several views in one share (at most one of each kind, in the Share dialog's order): the client picks one by its tab. */
+export interface BundleShare extends Head { kind: 'bundle'; views: ViewShare[] }
+/** What a share sends: one view, or a bundle. Built once (buildViews); every output reads the same one. */
+export type Share = ViewShare | BundleShare;
 
 export interface ShareOptions {
   today: string;               // YYYY-MM-DD
@@ -51,14 +62,24 @@ export interface ShareOptions {
   withBoard: boolean;          // the proposal's board section
   covers?: Record<string, string>; // the proposal's card covers, as data URLs
   dashboard?: View;            // the Dashboard view whose tiles go
+  prices?: boolean;            // the plan's price and payments section
 }
 
+/** What a client gets of `kinds`: the one view, or a bundle of them in the Share dialog's order (one of each kind). */
+export function buildViews(kinds: readonly ViewKind[], ws: Workspace, board: Board, o: ShareOptions): Share {
+  const picked = [...new Set(kinds)].sort((x, y) => ORDER.indexOf(x) - ORDER.indexOf(y));
+  if (!picked.length) throw new Error('Pick at least one view to share.');
+  if (picked.length === 1) return buildShare(picked[0], ws, board, o);
+  return { kind: 'bundle', v: 1, client: noDash(ws.name), board: noDash(board.name), date: o.today, views: picked.map((k) => buildShare(k, ws, board, o)) };
+}
+const ORDER: ViewKind[] = [...SEND, 'proposal'];
+
 /** The share of `kind` for `board` of `ws`. */
-export function buildShare(kind: ShareKind, ws: Workspace, board: Board, o: ShareOptions): Share {
+export function buildShare(kind: ViewKind, ws: Workspace, board: Board, o: ShareOptions): ViewShare {
   const head = { v: 1 as const, client: noDash(ws.name), board: noDash(board.name), date: o.today };
   const cards = board.columns.flatMap((col) => cardsIn(board, col.id));
   switch (kind) {
-    case 'plan': return plan(ws, board, { today: o.today, lang: o.lang });
+    case 'plan': return plan(ws, board, { today: o.today, lang: o.lang, prices: o.prices });
     case 'proposal': return proposal(ws, board, { start: o.start, withBoard: o.withBoard, today: o.today, covers: o.covers });
     case 'gantt': {
       const rows = boardSchedule(board, o.start, hoursADay(ws));
@@ -113,7 +134,9 @@ export function buildShare(kind: ShareKind, ws: Workspace, board: Board, o: Shar
 // ---------- The link: #share=<the share, packed>; the older #proposal= and #plan= still open ----------
 
 /** The share as it leaves this computer, in a link or online: a proposal without its covers (images make a link too long), a plan without ids. */
+export function linkData<T extends Share>(s: T): T;
 export function linkData(s: Share): Share {
+  if (s.kind === 'bundle') return { ...s, views: s.views.map((v) => linkData(v)) };
   if (s.kind === 'proposal') return { ...s, columns: s.columns?.map((c) => ({ ...c, cards: c.cards.map(({ cover: _, ...k }) => k) })) };
   if (s.kind === 'plan') return { ...s, phases: s.phases.map(({ labelId: _, ...f }) => ({ ...f, activities: f.activities.map(({ id: _, ...a }) => a) })), yours: s.yours.map(({ id: _, ...a }) => a) };
   return s;
@@ -179,8 +202,25 @@ export function checkDashboard(raw: unknown): DashboardShare {
   };
 }
 
+/**
+ * A bundle: its views each checked by its own kind's sanitizer (a plan, a Gantt, a board, a Dashboard: never a proposal
+ * or a bundle inside one), one of each kind, at most four; a view that fails its check is left out; none left, refused.
+ */
+export function checkBundle(raw: unknown): BundleShare {
+  const r = O(raw);
+  if (r.v !== 1) throw new Error('Not a Buildplan share.');
+  const views: ViewShare[] = [];
+  for (const x of A(r.views).slice(0, SEND.length)) {
+    const kind = O(x).kind;
+    if (!SEND.some((k) => k === kind) || views.some((v) => v.kind === kind)) continue;
+    try { views.push(CHECK[kind as ViewKind](x) as ViewShare); } catch { /* a view that is not one: left out */ }
+  }
+  if (!views.length) throw new Error('Not a Buildplan share.');
+  return { kind: 'bundle', ...head(r), views };
+}
+
 /** One sanitizer per kind: only its fields, of the right type, come through. */
-const CHECK: Record<ShareKind, (raw: unknown) => Share> = { plan: checkPlan, proposal: checkProposal, gantt: checkGantt, board: checkBoard, dashboard: checkDashboard };
+const CHECK: Record<ShareKind, (raw: unknown) => Share> = { plan: checkPlan, proposal: checkProposal, gantt: checkGantt, board: checkBoard, dashboard: checkDashboard, bundle: checkBundle };
 /** A share from an online file (src/online.ts), checked by the sanitizer of the kind it says. */
 export function checkShare(raw: unknown): Share {
   const kind = O(raw).kind;
@@ -191,9 +231,12 @@ export function checkShare(raw: unknown): Share {
 /** Is this address's hash a share link: #share=, or an older #proposal= or #plan=? */
 export const isShareLink = (hash: string) => /^#(share|proposal|plan)=/.test(hash);
 
-/** The share in a link's hash, checked. An older #proposal= or #plan= link carries no kind: its name says it. */
+/** The view a bundle's link opens on, after &v= (the client's last tab): "plan", "board", "gantt" or "dashboard". */
+export const viewInHash = (hash: string) => /[#&]v=([a-z]{1,24})(?:&|$)/.exec(hash)?.[1];
+
+/** The share in a link's hash, checked. An older #proposal= or #plan= link carries no kind: its name says it. A &v= after it is the tab. */
 export async function decodeShare(hash: string, cap = 1 << 20): Promise<Share> {
-  const m = /^#(share|proposal|plan)=([A-Za-z0-9_-]*)$/.exec(hash);
+  const m = /^#(share|proposal|plan)=([A-Za-z0-9_-]*)(?:&v=[a-z]{1,24})?$/.exec(hash);
   if (!m) throw new Error('Not a Buildplan link.');
   const raw = await unpackLink(m[2], cap);
   const kind = m[1] === 'share' ? O(raw).kind : m[1];
@@ -203,11 +246,15 @@ export async function decodeShare(hash: string, cap = 1 << 20): Promise<Share> {
 
 // ---------- Its page: language, title, file name ----------
 
-/** The page's language: the proposal is Italian, the plan its own, the rest English. */
-export const shareLang = (s: Share): Lang => (s.kind === 'proposal' ? 'it' : s.kind === 'plan' ? s.lang : 'en');
-/** What the page is called, as its eyebrow says it. */
-export const shareName = (s: Share) => ({ proposal: 'Proposta', plan: s.kind === 'plan' && s.lang === 'it' ? 'Piano di lavoro' : 'Plan', gantt: 'Timeline', board: 'Board', dashboard: 'Dashboard' })[s.kind];
+/** The page's language: the proposal is Italian, the plan its own, the rest English; a bundle its plan's, if it has one. */
+export const shareLang = (s: Share): Lang => (s.kind === 'bundle' ? shareLang(s.views.find((v) => v.kind === 'plan') ?? s.views[0])
+  : s.kind === 'proposal' ? 'it' : s.kind === 'plan' ? s.lang : 'en');
+/** What the page is called, as its eyebrow (and a bundle's tab) says it; a bundle: its views' names, "Plan + Board". */
+export const shareName = (s: Share): string => (s.kind === 'bundle' ? s.views.map(shareName).join(' + ')
+  : ({ proposal: 'Proposta', plan: s.kind === 'plan' && s.lang === 'it' ? 'Piano di lavoro' : 'Plan', gantt: 'Timeline', board: 'Board', dashboard: 'Dashboard' })[s.kind]);
 /** The page's title: "Timeline · App prenotazioni · Studio Rossi". */
 export const shareTitle = (s: Share) => `${shareName(s)} · ${s.board} · ${s.client}`;
-/** The page's file name: "proposta-<board>", "plan-<board>" or "piano-<board>", "timeline-", "board-", "dashboard-". */
-export const shareSlug = (s: Share) => `${s.kind === 'proposal' ? 'proposta' : s.kind === 'plan' ? (s.lang === 'it' ? 'piano' : 'plan') : s.kind === 'gantt' ? 'timeline' : s.kind}-${(s.board || 'buildplan').normalize('NFD').replace(/[^\w\s-]/g, '').trim().toLowerCase().replace(/[\s_-]+/g, '-').slice(0, 60) || 'buildplan'}`;
+const slugWord = (s: Share): string => (s.kind === 'bundle' ? s.views.map(slugWord).join('-')
+  : s.kind === 'proposal' ? 'proposta' : s.kind === 'plan' ? (s.lang === 'it' ? 'piano' : 'plan') : s.kind === 'gantt' ? 'timeline' : s.kind);
+/** The page's file name: "proposta-<board>", "plan-<board>" or "piano-<board>", "timeline-", "board-", "dashboard-"; a bundle "plan-board-<board>". */
+export const shareSlug = (s: Share) => `${slugWord(s)}-${(s.board || 'buildplan').normalize('NFD').replace(/[^\w\s-]/g, '').trim().toLowerCase().replace(/[\s_-]+/g, '-').slice(0, 60) || 'buildplan'}`;

@@ -2,12 +2,13 @@
 // - #s=<id>&k=<key>: an online share (src/online.ts). Its sealed file s/<id>.json is fetched past the CDN's cache, opened
 //   here with the key (which never leaves this browser), checked by its kind's sanitizer, and shown with "What changed";
 // - #share=, and the older #proposal= and #plan=: a share carried whole in the link (SharePage);
+// - a share of several views opens on its first tab, or on the one after &v= (the client's last pick, kept in the address);
 // - anything else: a line saying what this page is. Nothing else is read, and nothing is sent anywhere.
 import { StrictMode, useCallback, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { FileText, RotateCw } from 'lucide-react';
-import { SharePage, ShareView } from './Proposal.tsx';
-import { isShareLink, shareLang, shareTitle } from './share.ts';
+import { SharePage, ShareView, withView } from './Proposal.tsx';
+import { isShareLink, shareLang, shareTitle, viewInHash } from './share.ts';
 import { ONLINE_TEXT, SHARE_ID, WrongKey, unseal, type Online } from './online.ts';
 import { PLAN_TEXT, type Lang } from './plan.ts';
 import './styles.css';
@@ -100,7 +101,7 @@ function OnlinePage({ hash }: { hash: string }) {
         <button onClick={() => window.print()}><FileText size={15} /> {PLAN_TEXT[lang].print}</button>
       </div>
       <Changes history={got.history} lang={lang} />
-      <ShareView s={got.share} />
+      <ShareView s={got.share} open={viewInHash(hash)} onPick={(k) => history.replaceState(null, '', withView(location.hash, k))} />
     </div>
   );
 }

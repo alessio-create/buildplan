@@ -245,3 +245,151 @@ test('a 0.1.0 file still loads and plans its cards with hours at 8 a day', () =>
   const w = checkWorkspace(JSON.parse(JSON.stringify(file)));
   assert.deepEqual(boardSchedule(w.boards[0], '2027-01-11', hoursADay(w)).map((r) => [r.start, r.last, r.days]), [['2027-01-11', '2027-01-13', 3]]);
 });
+
+// ---------- Phase 15: the plan's sections ----------
+
+test('the plan\'s sections on a seeded board: description, milestones, next steps; the description the board\'s own once written', () => {
+  const b = site();
+  applyOp(b, { kind: 'addCard', columnId: b.columns.find((c) => c.name === 'In coda')!.id, title: 'Milestone: go live', id: 'live1111' });
+  applyOp(b, { kind: 'card', cardId: 'live1111', days: 1, dependsOn: ['home1111'] });
+  applyOp(b, { kind: 'card', cardId: 'reqs1111', columnId: b.columns.find((c) => c.name === 'In corso')!.id });
+  const p = plan({ name: 'Studio Rossi' }, b, { today: '2026-12-17', lang: 'en' });
+  assert.equal(p.about, 'The Sito Rossi project for Studio Rossi runs in 2 phases: Analisi and Sviluppo.');
+  assert.deepEqual(p.milestones, [
+    { title: 'Analisi', date: '2027-01-12', end: true },
+    { title: 'Sviluppo', date: '2027-01-15', end: true },
+    { title: 'Go live', date: '2027-01-18' },
+  ]);
+  assert.deepEqual(p.next, [
+    { title: 'Requisiti', start: '2027-01-11', last: '2027-01-12', now: true },
+    { title: 'Testi e foto', start: '2027-01-11', last: '2027-01-12' },
+  ], 'in progress now, then what starts first');
+  applyOp(b, { kind: 'card', cardId: 'reqs1111', columnId: b.columns.find((c) => c.name === 'In produzione')!.id });
+  assert.ok(!plan({ name: 'S' }, b, { today: '2026-12-17', lang: 'en' }).questions.some((q) => q.title === 'Requisiti'), 'a research card already done is no open question');
+  assert.equal(plan({ name: 'Studio Rossi' }, b, { today: '2026-12-17', lang: 'it' }).about, 'Il progetto Sito Rossi per Studio Rossi si svolge in 2 fasi: Analisi e Sviluppo.');
+  applyOp(b, { kind: 'about', description: '  A new site \u2014 bookings and payments.  ' });
+  assert.equal(b.description, 'A new site \u2014 bookings and payments.');
+  assert.equal(plan({ name: 'S' }, b, { today: '2026-12-17', lang: 'en' }).about, 'A new site, bookings and payments.', 'its own, with no em dash');
+  applyOp(b, { kind: 'about', description: ' ' });
+  assert.equal(b.description, undefined, 'emptied: the plan writes it again');
+  assert.throws(() => applyOp(b, { kind: 'about', description: 'x'.repeat(1201) }), /up to 1200/);
+  const none = newBoard('Vuota');
+  const q = plan({ name: 'S' }, none, { today: '2026-12-17', lang: 'en' });
+  assert.deepEqual([q.about, q.milestones, q.next, q.price], ['The Vuota project for S.', [], [], undefined], 'an empty board: a short description, no other section');
+});
+
+test('Prices: off, no hour or euro anywhere in the plan; on, the hours by phase, the total and the payments, in its language', async () => {
+  const b = site();
+  const ws = { name: 'Studio Rossi', rate: 55, payments: [30, 40, 30] };
+  const off = plan(ws, b, { today: '2026-12-17', lang: 'en' });
+  assert.ok(!('price' in off) && !/hours|euro|€|"rate"/.test(JSON.stringify(off)));
+  const on = plan(ws, b, { today: '2026-12-17', lang: 'en', prices: true });
+  assert.deepEqual(on.price, {
+    rate: 55, hours: 19, total: 1045,
+    phases: [{ name: 'Analisi', hours: 4, euro: 220 }, { name: 'Sviluppo', hours: 15, euro: 825 }],
+    payments: [
+      { share: 30, when: 'On signing the engagement', euro: 313.5 }, { share: 40, when: 'The first flow working in staging, demo approved', euro: 418 },
+      { share: 30, when: 'Acceptance report signed', euro: 313.5 },
+    ],
+  });
+  const it = plan(ws, b, { today: '2026-12-17', lang: 'it', prices: true });
+  assert.equal(it.price?.payments[0].when, 'Alla firma dell\'incarico');
+  assert.deepEqual(plan({ ...ws, payments: [50, 40] }, b, { today: '2026-12-17', lang: 'en', prices: true }).price?.payments, [], 'shares not adding to 100: no rows');
+  assert.equal(plan({ ...ws, payments: [50, 50] }, b, { today: '2026-12-17', lang: 'en', prices: true }).price?.payments[1].when, 'Instalment 2');
+  const back = await linked(on);
+  assert.deepEqual(back.price, on.price, 'through the link');
+  const forged = checkPlan({ ...JSON.parse(JSON.stringify(off)), price: { rate: '55', hours: 2, phases: [{ name: 1, euro: 'x' }], payments: 'no' }, about: 7, milestones: [{ title: 'M', date: '2027-02-30', end: 'yes' }], next: [{ title: 'N', start: '2027-02-01', last: '2027-01-01', now: 1 }] });
+  assert.deepEqual([forged.price, forged.about, forged.milestones, forged.next], [{ rate: 0, hours: 2, total: 0, phases: [{ name: '', hours: 0, euro: 0 }], payments: [] }, '', [{ title: 'M' }], [{ title: 'N' }]]);
+  assert.ok(!('price' in checkPlan(JSON.parse(JSON.stringify(off)))), 'no price in, none out');
+  assert.ok(!('price' in checkPlan({ ...JSON.parse(JSON.stringify(off)), price: [1] })), 'a price that is not an object: none');
+});
+
+test('the Document\'s Prices is the view\'s own, a Document\'s only; a board\'s description is kept by a duplicate', async () => {
+  const b = site();
+  applyOp(b, { kind: 'addView', name: 'Plan', type: 'document', id: 'docv1111' });
+  applyOp(b, { kind: 'view', viewId: 'docv1111', prices: true });
+  assert.equal(b.views.find((v) => v.id === 'docv1111')?.prices, true);
+  applyOp(b, { kind: 'view', viewId: 'docv1111', prices: false });
+  assert.ok(!('prices' in b.views.find((v) => v.id === 'docv1111')!));
+  assert.throws(() => applyOp(b, { kind: 'view', viewId: b.views[0].id, prices: true }), /Only a Document has prices/);
+  applyOp(b, { kind: 'about', description: 'Il sito nuovo.' });
+  const { boardCopy } = await import('./model.ts');
+  assert.equal(boardCopy(b, 'Copia', false, 'Claude').description, 'Il sito nuovo.');
+  const ws = { ...newWorkspace('W'), boards: [b] };
+  assert.doesNotThrow(() => checkWorkspace(JSON.parse(JSON.stringify(ws))), 'a description and prices load');
+  assert.throws(() => checkWorkspace({ ...JSON.parse(JSON.stringify(ws)), boards: [{ ...JSON.parse(JSON.stringify(b)), description: 7 }] }), /Not a Buildplan workspace/);
+});
+
+// ---------- PR #19 review ----------
+
+test('review 1: Staging and Da rilasciare (To release) are done for the plan: out of the next steps and the open questions', () => {
+  const b = site();
+  const to = (name: string) => b.columns.find((c) => c.name === name)!.id;
+  applyOp(b, { kind: 'card', cardId: 'reqs1111', columnId: to('Staging') }); // research, 11-12 Jan
+  applyOp(b, { kind: 'card', cardId: 'copy1111', columnId: to('Da rilasciare') }); // 11-12 Jan
+  const p = plan({ name: 'S' }, b, { today: '2026-12-17', lang: 'en' });
+  assert.deepEqual(p.next.map((n) => n.title), ['Home page'], 'finished work is not about to start');
+  assert.ok(!p.questions.some((q) => q.title === 'Requisiti'), 'a research card in Staging is no open question');
+  // The English names too.
+  for (const [col, name] of [['Staging', 'Staging'], ['Da rilasciare', 'To release'], ['In produzione', 'Released']]) applyOp(b, { kind: 'column', columnId: to(col), name });
+  const en = plan({ name: 'S' }, b, { today: '2026-12-17', lang: 'en' });
+  assert.deepEqual(en.next.map((n) => n.title), ['Home page']);
+  assert.ok(!en.questions.some((q) => q.title === 'Requisiti'));
+});
+
+test('review 2: work whose start has passed and has not started stays in the next steps, first, marked late', async () => {
+  const b = site();
+  applyOp(b, { kind: 'addCard', columnId: b.columns.find((c) => c.name === 'In coda')!.id, title: 'Deploy', id: 'depl1111' });
+  applyOp(b, { kind: 'card', cardId: 'depl1111', hours: 2, days: 1, dependsOn: ['home1111'] }); // 18 Jan
+  const p = plan({ name: 'S' }, b, { today: '2027-01-14', lang: 'en' });
+  assert.deepEqual(p.next, [
+    { title: 'Requisiti', start: '2027-01-11', last: '2027-01-12', late: true },
+    { title: 'Testi e foto', start: '2027-01-11', last: '2027-01-12', late: true },
+    { title: 'Home page', start: '2027-01-13', last: '2027-01-15', late: true },
+    { title: 'Deploy', start: '2027-01-18', last: '2027-01-18' },
+  ]);
+  assert.deepEqual((await linked(p)).next, p.next, 'through the link');
+  const { PLAN_TEXT, dayText } = await import('./plan.ts');
+  assert.equal(PLAN_TEXT.en.late(dayText('2027-01-10', 'en')), 'Was due to start on 10 January 2027');
+  assert.equal(PLAN_TEXT.it.late(dayText('2027-01-10', 'it')), 'Doveva iniziare il 10 gennaio 2027');
+  assert.equal(PLAN_TEXT.it.late(dayText('2027-01-11', 'it')), 'Doveva iniziare l\'11 gennaio 2027');
+});
+
+test('review 5: a board description is up to 1,200 characters after trimming; the spaces around it do not count', () => {
+  const b = site();
+  applyOp(b, { kind: 'about', description: `  \n${'x'.repeat(1200)}\n  ` });
+  assert.equal(b.description?.length, 1200);
+  assert.throws(() => applyOp(b, { kind: 'about', description: ` ${'x'.repeat(1201)} ` }), /up to 1200/);
+  assert.equal(b.description?.length, 1200, 'refused: the description as it was');
+});
+
+test('review 6: a milestone card\'s title loses its Milestone: / Traguardo: wherever the plan shows it', () => {
+  const b = site();
+  const col = b.columns.find((c) => c.name === 'In coda')!.id;
+  applyOp(b, { kind: 'addCard', columnId: col, title: 'Milestone: demo al cliente', id: 'demo1111' }); // no hours: the client's
+  applyOp(b, { kind: 'card', cardId: 'demo1111', days: 1, dependsOn: ['home1111'] });
+  applyOp(b, { kind: 'addCard', columnId: col, title: 'Traguardo. consegna', id: 'cons1111' });
+  applyOp(b, { kind: 'card', cardId: 'cons1111', hours: 1, days: 0, labelIds: ['phasesv1'] }); // no days: an open question
+  applyOp(b, { kind: 'addCard', columnId: col, title: 'Milestones review', id: 'msrv1111' }); // a word, not the prefix
+  const p = plan({ name: 'S' }, b, { today: '2026-12-17', lang: 'it' });
+  assert.ok(p.yours.some((a) => a.title === 'Demo al cliente'), p.yours.map((a) => a.title).join());
+  assert.ok(p.phases[1].activities.some((a) => a.title === 'Consegna'));
+  assert.ok(p.questions.some((q) => q.title === 'Consegna'));
+  assert.ok(p.milestones.some((m) => m.title === 'Demo al cliente') && p.milestones.some((m) => m.title === 'Consegna'));
+  assert.ok(p.questions.some((q) => q.title === 'Milestones review'), 'a title that only starts with the word keeps it');
+  assert.ok(!/milestone:|traguardo\./i.test(JSON.stringify(p)), JSON.stringify(p));
+});
+
+test('review 7: many late cards never push the work in progress out of the next steps', () => {
+  const b = site();
+  const queue = b.columns.find((c) => c.name === 'In coda')!.id, doing = b.columns.find((c) => c.name === 'In corso')!.id;
+  for (let i = 0; i < 10; i++) {
+    applyOp(b, { kind: 'addCard', columnId: queue, title: `Late ${i}`, id: `late${String(i).padStart(4, '0')}` });
+    applyOp(b, { kind: 'card', cardId: `late${String(i).padStart(4, '0')}`, hours: 2, days: 1 });
+  }
+  applyOp(b, { kind: 'addCard', columnId: doing, title: 'Under way', id: 'doin1111' });
+  const p = plan({ name: 'S' }, b, { today: '2027-02-01', lang: 'en' });
+  assert.ok(p.next.some((s) => s.title === 'Under way' && s.now), `in progress missing: ${p.next.map((s) => s.title).join(', ')}`);
+  assert.ok(p.next.some((s) => s.late), 'late work still listed');
+  assert.ok(p.next.length <= 8);
+});

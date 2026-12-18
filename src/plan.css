@@ -4,6 +4,8 @@
  */
 .canvas.board .doc-view { position: absolute; inset: 0; display: flex; flex-direction: column; }
 .doc-view .doc-lang button { height: 24px; padding: 0 10px; font-size: 12px; }
+.doc-view .doc-short { display: none; }
+.doc-view .doc-prices { display: inline-flex; align-items: center; gap: 8px; height: 28px; font-size: 13px; color: var(--muted); cursor: pointer; }
 .doc-view .doc-sheet { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: 96px; scrollbar-color: var(--line-strong) transparent; }
 
 /* The plan being edited: its texts as quiet fields that show a box on hover and focus. */
@@ -17,6 +19,7 @@
 .pd.editing .pd-edit::placeholder { color: var(--pp-muted); }
 .pd.editing .pd-title.pd-edit { font-weight: 600; }
 .pd.editing textarea.pd-text { font-size: 14px; color: var(--pp-muted); }
+.pd.editing textarea.pd-about { font-size: 17px; line-height: 1.5; }
 .pd.editing .pd-open { flex: none; opacity: 0; }
 .pd.editing .pd-act:hover .pd-open, .pd.editing .pd-act:focus-within .pd-open { opacity: 1; }
 @media (hover: none) { .pd.editing .pd-open { opacity: 1; } }
@@ -34,9 +37,12 @@
 .pd.editing .pd-new label { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--pp-muted); }
 .pd.editing .pd-new input[type='number'] { width: 76px; }
 .pd.editing .pd-new small { flex-basis: 100%; font-size: 12px; color: var(--pp-muted); }
-.pd.editing .pd-new .pd-said { color: var(--danger); }
+.pd.editing .pd-new .pd-said, .pd.editing .pd-edit + .pd-said { color: var(--danger); }
+.pd.editing .pd-edit + .pd-said { display: block; font-size: 12.5px; margin-top: 4px; }
 
 @media (max-width: 640px) {
+  .doc-view .doc-long { display: none; } /* EN and IT: the bar's controls stay on one row */
+  .doc-view .doc-short { display: inline; }
   .pd.editing .pd-act-head { flex-wrap: wrap; }
   .pd.editing .pd-new label { flex: 1 1 120px; }
   .pd.editing .pd-new input[type='number'] { flex: 1; min-width: 0; }

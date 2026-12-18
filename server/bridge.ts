@@ -162,7 +162,7 @@ function workspaces(req: Connect.IncomingMessage, res: ServerResponse) {
 /**
  * Online shares (server/shares.ts), this board's in the Share dialog:
  *   GET    /api/shares?ws=<id>&board=<id>   the board's online shares, each with its link
- *   POST   /api/shares { ws, board, kind, lang, withBoard, dashboard? }   a new one, published at once
+ *   POST   /api/shares { ws, board, kinds (or kind), lang, prices?, dashboard?, document? }   a new one, published at once
  *   POST   /api/shares/<id>                 Update now      DELETE /api/shares/<id>   Stop sharing
  * The ones that push answer once the push is done or has failed (the error is in the answer, and it is tried again).
  */

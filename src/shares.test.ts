@@ -38,8 +38,11 @@ const col = board.columns[1].id;
 store.changeBoard(ws.id, board.id, { kind: 'addCard', columnId: col, title: 'SECRETCARD Login', id: 'card0001' });
 store.changeBoard(ws.id, board.id, { kind: 'card', cardId: 'card0001', hours: 8, days: 3, description: 'SECRETTEXT for the client.' });
 
-/** Every word anyone can read in the remote: its files at every commit, its commit messages and authors. */
-const everything = () => git(remote, 'log', '--all', '-p', '--format=%an %ae %cn %ce %s %b');
+/**
+ * Every word anyone can read in the remote: its files at every commit, its commit messages and authors. The viewer's own
+ * page and code (sent when this copy has a built dist-viewer) are left out: its sentences ("Prossimi passi") are not the board's.
+ */
+const everything = () => git(remote, 'log', '--all', '-p', '--format=%an %ae %cn %ce %s %b', '--', '.', ':!index.html', ':!assets');
 const fileIn = (id: string) => join(shares.CLONE, 's', `${id}.json`);
 const files = (repo = remote) => git(repo, 'ls-tree', '-r', '--name-only', 'main').trim().split('\n').filter(Boolean);
 const commits = (repo = remote) => Number(git(repo, 'rev-list', '--all', '--count').trim());
@@ -382,5 +385,62 @@ test('review 3, finding 2: a damaged cache is made again: one failed round, then
   await shares.updateShare(made.id);
   const e = registry().find((x) => x.id === made.id)!;
   assert.equal(e.lastError, undefined, `still failing: ${e.lastError}`);
+  await shares.stopShare(made.id);
+});
+
+// ---------- Phase 15: several views as one online share ----------
+
+test('a bundle goes online as one share: sealed, its views checked when opened, What changed by view; a new proposal is refused', async () => {
+  const made = await shares.createShare({ ws: ws.id, board: board.id, kinds: ['board', 'plan'], lang: 'en', prices: true });
+  assert.equal(made.lastError, undefined);
+  assert.equal(made.kind, 'bundle');
+  assert.deepEqual(made.options.kinds, ['plan', 'board'], 'in the dialog\'s order');
+  assert.equal(made.options.prices, true);
+  const key = new URLSearchParams(made.link.split('#')[1]).get('k')!;
+  const read = async () => unseal(JSON.parse(git(remote, 'show', `main:s/${made.id}.json`)), key);
+  const first = await read();
+  assert.ok(first.share.kind === 'bundle' && first.share.views.map((v) => v.kind).join() === 'plan,board');
+  assert.ok(first.share.kind === 'bundle' && first.share.views[0].kind === 'plan' && first.share.views[0].price, 'the plan with its price');
+  assert.ok(!/secret|rossi|prenotazioni|login/i.test(everything()), 'a word of the board in the repo');
+  store.changeBoard(ws.id, board.id, { kind: 'addCard', columnId: col, title: 'SECRETCARD Pagamenti', id: 'card0015' });
+  store.changeBoard(ws.id, board.id, { kind: 'card', cardId: 'card0015', hours: 2, days: 1 });
+  assert.equal((await shares.updateShare(made.id)).changed, true);
+  const second = await read();
+  assert.ok(second.history[0].changes.includes('Plan · Added SECRETCARD Pagamenti'), second.history[0].changes.join(' / '));
+  assert.ok(second.history[0].changes.some((c) => /^Board · Added SECRETCARD Pagamenti to /.test(c)), second.history[0].changes.join(' / '));
+  assert.ok(!/secret/i.test(everything()));
+  for (const bad of [['plan', 'plan'], ['proposal'], [], ['plan', 'board', 'gantt', 'dashboard', 'plan'], 'plan']) {
+    await assert.rejects(shares.createShare({ ws: ws.id, board: board.id, kinds: bad }), /Not a kind/, JSON.stringify(bad));
+  }
+  await assert.rejects(shares.createShare({ ws: ws.id, board: board.id, kind: 'proposal' }), /Not a kind/, 'the proposal left Share');
+  await shares.stopShare(made.id);
+  assert.ok(!files().includes(`s/${made.id}.json`));
+});
+
+// ---------- PR #19 review ----------
+
+test('review 3: an online plan follows its Document view: Prices off takes the price out at the next round, the language follows too', async () => {
+  store.changeBoard(ws.id, board.id, { kind: 'addView', name: 'Plan', type: 'document', id: 'docv0001' });
+  store.changeBoard(ws.id, board.id, { kind: 'addView', name: 'Plan 2', type: 'document', id: 'docv0002' });
+  store.changeBoard(ws.id, board.id, { kind: 'view', viewId: 'docv0001', prices: true });
+  store.changeBoard(ws.id, board.id, { kind: 'view', viewId: 'docv0002', prices: true });
+  const made = await shares.createShare({ ws: ws.id, board: board.id, kinds: ['plan', 'board'], lang: 'en', prices: true, document: 'docv0001' });
+  assert.equal(made.lastError, undefined);
+  const key = new URLSearchParams(made.link.split('#')[1]).get('k')!;
+  const sealed = async () => (await unseal(JSON.parse(git(remote, 'show', `main:s/${made.id}.json`)), key));
+  const planOf = (o: Awaited<ReturnType<typeof sealed>>) => (o.share.kind === 'bundle' ? o.share.views.find((v) => v.kind === 'plan') : o.share);
+  const first = planOf(await sealed());
+  assert.ok(first?.kind === 'plan' && first.price && first.price.total > 0, 'online with its price');
+  store.changeBoard(ws.id, board.id, { kind: 'view', viewId: 'docv0001', prices: false }); // the other Document keeps its prices on
+  assert.equal((await shares.updateShare(made.id)).changed, true, 'Prices off is a new version');
+  const off = await sealed();
+  assert.ok(!/"price"|"euro"|"hours"|"rate"|€/.test(JSON.stringify(off)), JSON.stringify(off));
+  assert.equal(shares.listShares(ws.id, board.id).find((e) => e.id === made.id)?.options.prices, undefined, 'the dialog says it has no prices');
+  store.changeBoard(ws.id, board.id, { kind: 'view', viewId: 'docv0001', lang: 'it' });
+  await shares.updateShare(made.id);
+  const it = planOf(await sealed());
+  assert.ok(it?.kind === 'plan' && it.lang === 'it', 'the language follows');
+  assert.equal(shares.listShares(ws.id, board.id).find((e) => e.id === made.id)?.options.lang, 'it');
+  await assert.rejects(shares.createShare({ ws: ws.id, board: board.id, kind: 'plan', document: '../x' }), /Not a view id/);
   await shares.stopShare(made.id);
 });

@@ -6,9 +6,12 @@ import assert from 'node:assert/strict';
 import { applyLogged, applyOp, newBoard, newWorkspace, type Board } from './model.ts';
 import { packLink, proposal } from './proposal.ts';
 import { plan } from './plan.ts';
-import { buildShare, checkBoard, checkDashboard, checkGantt, decodeShare, encodeShare, shareSlug, shareTitle, type BoardShare, type DashboardShare, type GanttShare, type ShareKind } from './share.ts';
+import {
+  buildShare, buildViews, checkBoard, checkBundle, checkDashboard, checkGantt, decodeShare, encodeShare, linkData, shareLang, shareSlug, shareTitle, viewInHash,
+  type BoardShare, type BundleShare, type DashboardShare, type GanttShare, type ViewKind,
+} from './share.ts';
 
-const KINDS: ShareKind[] = ['plan', 'proposal', 'gantt', 'board', 'dashboard'];
+const KINDS: ViewKind[] = ['plan', 'proposal', 'gantt', 'board', 'dashboard'];
 const SECRETS = ['SECRET-COMMENT', 'SECRET-NOTE', 'SECRET-FILE', 'SECRET-ACTIVITY', 'SECRET-CHECKLIST', 'file0001', 'comm0001'];
 
 /** A board with all that stays home: a comment, a note in the second paragraph, a file, activity, hours, a person, a Dashboard. */
@@ -37,7 +40,7 @@ function seeded() {
   applyOp(b, { kind: 'addView', name: 'Numbers', type: 'dashboard', id: 'dash0001' });
   return { ws, b, opts: { today: '2026-12-17', start: '2027-01-11', lang: 'en' as const, withBoard: true, dashboard: b.views.find((v) => v.id === 'dash0001') } };
 }
-const linked = async (s: ReturnType<typeof buildShare>) => decodeShare(`#share=${await encodeShare(s)}`);
+const linked = async (s: Parameters<typeof encodeShare>[0]) => decodeShare(`#share=${await encodeShare(s)}`);
 
 test('no kind carries anything internal: comments, activity, files, checklist names, notes after the first paragraph', async () => {
   const { ws, b, opts } = seeded();
@@ -148,4 +151,113 @@ test('each kind its page: language, title and file name', () => {
     ['piano-sito-rossi', 'Piano di lavoro · Sito Rossi · Studio Rossi'], ['proposta-sito-rossi', 'Proposta · Sito Rossi · Studio Rossi'],
     ['timeline-sito-rossi', 'Timeline · Sito Rossi · Studio Rossi'], ['board-sito-rossi', 'Board · Sito Rossi · Studio Rossi'], ['dashboard-sito-rossi', 'Dashboard · Sito Rossi · Studio Rossi'],
   ]);
+});
+
+// ---------- Phase 15: several views in one share (a bundle); the proposal left the dialog, its links still open ----------
+
+const SEND: ViewKind[] = ['plan', 'board', 'gantt', 'dashboard'];
+/** Every set of two or more of the dialog's views. */
+const sets = SEND.flatMap((_, i) => SEND.slice(i + 1).map((k) => [SEND[i], k] as ViewKind[])).concat([SEND, ['plan', 'board', 'dashboard'], ['board', 'gantt', 'plan']]);
+
+test('a bundle carries nothing internal, built or through its link, whatever views it holds; prices only with the plan\'s Prices on', async () => {
+  const { ws, b, opts } = seeded();
+  for (const kinds of sets) {
+    for (const prices of [false, true]) {
+      const built = buildViews(kinds, ws, b, { ...opts, prices }) as BundleShare;
+      assert.equal(built.kind, 'bundle');
+      assert.deepEqual(built.views.map((v) => v.kind), SEND.filter((k) => kinds.includes(k)), 'one view per kind, in the dialog\'s order');
+      const back = await linked(built);
+      assert.equal(back.kind, 'bundle');
+      for (const [what, s] of [['built', built], ['through its link', back]] as const) {
+        const json = JSON.stringify(s);
+        for (const secret of SECRETS) assert.ok(!json.includes(secret), `${kinds} ${what} holds ${secret}`);
+        const money = /"(hours|euro|rate|payments)":/.test(json) || json.includes('€') || json.includes('7.25') || json.includes('563.75');
+        assert.equal(money, prices && kinds.includes('plan'), `${kinds} prices ${prices}: money ${money ? 'in' : 'out'}`);
+        if (!kinds.includes('plan')) assert.ok(!json.includes('SECRET-WHO'), `${kinds}: the person, with no plan`);
+      }
+      assert.ok(!/reqs0001|text0001|phase001|dash0001/.test(JSON.stringify(back)), 'no ids in the link');
+    }
+  }
+});
+
+test('the plan with Prices on: the price, the hours by phase and the payments go, and only in the plan', async () => {
+  const { ws, b, opts } = seeded();
+  const s = buildViews(['plan', 'board'], ws, b, { ...opts, prices: true }) as BundleShare;
+  const p = s.views[0];
+  assert.ok(p.kind === 'plan' && p.price);
+  assert.deepEqual(p.kind === 'plan' && p.price && [p.price.rate, p.price.hours, p.price.total, p.price.payments.map((x) => x.euro)], [55, 10.25, 563.75, [169.13, 225.5, 169.12]]);
+  assert.ok(!JSON.stringify(s.views[1]).includes('563'), 'the board carries no price');
+  const back = (await linked(s)) as BundleShare;
+  assert.deepEqual(back.views[0].kind === 'plan' && back.views[0].price, p.kind === 'plan' && p.price, 'the price through the link');
+});
+
+test('one view is a share of its kind, never a bundle; none is refused', () => {
+  const { ws, b, opts } = seeded();
+  assert.equal(buildViews(['gantt'], ws, b, opts).kind, 'gantt');
+  assert.equal(buildViews(['plan', 'plan'], ws, b, opts).kind, 'plan', 'a kind twice is once');
+  assert.throws(() => buildViews([], ws, b, opts), /at least one/);
+});
+
+test('a forged bundle: each view checked by its own kind, never a proposal or a bundle inside, one of each kind, at most four', () => {
+  const { ws, b, opts } = seeded();
+  const plan = linkData(buildShare('plan', ws, b, opts)), board = linkData(buildShare('board', ws, b, opts));
+  const proposal = linkData(buildShare('proposal', ws, b, opts));
+  const f = checkBundle({
+    v: 1, client: 'C', board: 'B', date: '2026-12-17', extra: '<script>',
+    views: [{ ...plan, secret: 'x' }, proposal, { ...board, columns: [{ name: 'X', color: 'url(x)', cards: [] }] }, plan, board],
+  });
+  assert.deepEqual(f.views.map((v) => v.kind), ['plan', 'board'], 'the proposal and the second plan left out; a fifth view never read');
+  assert.deepEqual(checkBundle({ v: 1, views: [{ kind: 'bundle', v: 1, views: [plan] }, { kind: 'gantt', v: 1 }, 'nonsense', board] }).views.map((v) => v.kind), ['board'], 'a bundle inside, a broken Gantt, a string: left out');
+  assert.ok(!('secret' in f.views[0]) && !('extra' in f));
+  assert.equal(f.views[1].kind === 'board' && f.views[1].columns[0].color, '#8f8f8f');
+  assert.throws(() => checkBundle({ v: 1, views: [proposal] }), /Not a Buildplan share/);
+  assert.throws(() => checkBundle({ v: 1, views: [] }), /Not a Buildplan share/);
+  assert.equal(checkBundle({ v: 1, views: [plan, board, linkData(buildShare('gantt', ws, b, opts)), linkData(buildShare('dashboard', ws, b, opts)), plan] }).views.length, 4);
+});
+
+test('the links: a bundle\'s #share= with its tab after &v=, and the single ones made before (#share=, #plan=, #proposal=) still open', async () => {
+  const { ws, b, opts } = seeded();
+  const s = buildViews(['plan', 'gantt'], ws, b, opts);
+  const code = await encodeShare(s);
+  assert.equal((await decodeShare(`#share=${code}&v=gantt`)).kind, 'bundle');
+  assert.equal(viewInHash(`#share=${code}&v=gantt`), 'gantt');
+  assert.equal(viewInHash('#s=0123&k=abc&v=board'), 'board');
+  assert.equal(viewInHash(`#share=${code}`), undefined);
+  await assert.rejects(decodeShare(`#share=${code}&v=<x>`), /Not a Buildplan link/);
+  for (const kind of KINDS) {
+    const one = linkData(buildShare(kind, ws, b, opts));
+    assert.equal((await decodeShare(`#share=${await packLink(one)}`)).kind, kind, `an old #share= ${kind} link`);
+  }
+  const { kind: _p, ...oldProposal } = proposal(ws, b, { start: opts.start, withBoard: true, today: opts.today });
+  assert.equal((await decodeShare(`#proposal=${await packLink(oldProposal)}`)).kind, 'proposal');
+  const { kind: _l, ...oldPlan } = plan(ws, b, { today: opts.today, lang: 'en' });
+  assert.equal((await decodeShare(`#plan=${await packLink(oldPlan)}`)).kind, 'plan');
+});
+
+test('a bundle\'s page: its title, file name and language say its views', () => {
+  const { ws, b, opts } = seeded();
+  const s = buildViews(['gantt', 'plan', 'board'], ws, { ...b }, { ...opts, lang: 'it' });
+  assert.equal(shareTitle(s), 'Piano di lavoro + Board + Timeline · Sito Rossi · Studio Rossi');
+  assert.equal(shareSlug(s), 'piano-board-timeline-sito-rossi');
+  assert.equal(shareLang(s), 'it');
+  assert.equal(shareLang(buildViews(['board', 'gantt'], ws, b, { ...opts, lang: 'it' })), 'en');
+});
+
+// ---------- PR #19 review ----------
+
+test('review 4: a day passing is no new version: the next steps, which move with the date alone, are outside the hash and What changed', async () => {
+  const { shareHash, diffShare } = await import('./online.ts');
+  const { ws, b } = seeded(); // starts Monday 11 January 2027
+  const o = (today: string) => ({ today, start: '2027-01-11', lang: 'en' as const, withBoard: false });
+  for (const kinds of [['plan'], ['plan', 'board']] as ViewKind[][]) {
+    const before = buildViews(kinds, ws, b, o('2027-01-08')), after = buildViews(kinds, ws, b, o('2027-01-13'));
+    const plans = [before, after].map((s) => (s.kind === 'bundle' ? s.views[0] : s));
+    assert.notDeepEqual(plans[0].kind === 'plan' && plans[0].next, plans[1].kind === 'plan' && plans[1].next, 'the next steps did move with the day');
+    assert.equal(await shareHash(after), await shareHash(before), `${kinds.join('+')}: a later today, a new version`);
+    assert.deepEqual(diffShare(before, after), [], kinds.join('+'));
+  }
+  // What is under way is the board's, not the day's: a card moved to In corso is a new version.
+  const moved = structuredClone(b);
+  applyOp(moved, { kind: 'card', cardId: 'reqs0001', columnId: moved.columns.find((c) => c.name === 'In corso')!.id });
+  assert.notEqual(await shareHash(buildViews(['plan'], ws, moved, o('2027-01-13'))), await shareHash(buildViews(['plan'], ws, b, o('2027-01-13'))));
 });

@@ -1,6 +1,7 @@
 // The board's views and the Dashboard view.
-// ViewTabs, in the middle of the top bar: the board's saved views as tabs, each with a × to delete it; "…" renames, moves or deletes any
-// of them; "+ View" adds a Kanban, a Dashboard, a Gantt or a Plan (never deleting the board's last Kanban view, src/model.ts).
+// ViewTabs, in the middle of the top bar: the board's saved views as tabs, each with a × to delete it, dragged (or Alt + arrows)
+// to another place, renamed with a double click; "…" renames, moves or deletes any of them; "+ View" adds a Kanban, a
+// Dashboard, a Gantt or a Plan (never deleting the board's last Kanban view, src/model.ts).
 // Dashboard: tiles over the dot grid, like an Airtable interface. Each tile's numbers come from tileData (src/dashboard.ts);
 // here they are only drawn, in plain SVG and CSS. The filter row above the tiles scopes every tile; it is saved in the view.
 // Every change is an Op ({ kind: 'view' }), applied at once by App and saved by the server.
@@ -31,9 +32,11 @@ const VIEW_KINDS: [Exclude<View['type'], 'list'>, string, string][] = [
 const viewIcon = (type: View['type'], size = 14) => (type === 'dashboard' ? <ChartPie size={size} /> : type === 'gantt' ? <ChartGantt size={size} /> : type === 'document' ? <FileText size={size} /> : <ColumnsIcon />);
 
 /**
- * The board's views as tabs. A tab shows a × on hover or keyboard focus to delete it (asked first); "…" lists every
- * view to rename, move or delete, the way on a phone; "+ View" adds one of the four kinds, opens it and puts its name in
- * a field. The board's last Kanban stays (src/model.ts): it has no ×, and its Delete is off.
+ * The board's views as tabs. A tab shows a × on hover or keyboard focus to delete it (asked first); drag a tab to move it
+ * (a line shows where it lands), or Alt + left and right on a focused tab; double-click it to rename it where it stands.
+ * "…" lists every view to rename, move or delete, the way on a phone; "+ View" adds one of the four kinds, opens it and
+ * puts its name in a field. The board's last Kanban stays (src/model.ts): it has no ×, and its Delete is off. The order
+ * is the board's (the view op's index), saved like any change.
  */
 export function ViewTabs({ board, current, onPick, onOp, onAskDelete }: {
   board: Board; current: View; onPick: (id: string) => void; onOp: (op: Op) => void; onAskDelete: (what: Doomed) => void;
@@ -50,6 +53,23 @@ export function ViewTabs({ board, current, onPick, onOp, onAskDelete }: {
     setRenaming(id);
   };
   const ask = (v: View) => onAskDelete({ kind: 'view', view: v.id, name: v.name });
+  /** The tab being dragged, and where it would land: before or after the tab under the pointer. */
+  const [drag, setDrag] = useState<{ id: string; over?: string; after?: boolean } | null>(null);
+  /** Move view `v` to `to` among the views, its tab keeping the focus. */
+  const move = (v: View, to: number) => {
+    if (to < 0 || to >= board.views.length || board.views[to] === v) return;
+    onOp({ kind: 'view', viewId: v.id, index: to });
+    requestAnimationFrame(() => document.querySelector<HTMLElement>(`.view-tab[data-view="${v.id}"] [role=tab]`)?.focus());
+  };
+  const drop = (target: View, after: boolean) => {
+    const v = board.views.find((x) => x.id === drag?.id);
+    setDrag(null);
+    if (!v || v === target) return;
+    const from = board.views.indexOf(v);
+    let to = board.views.indexOf(target) + (after ? 1 : 0);
+    if (from < to) to--;
+    move(v, to);
+  };
   return (
     <nav className="view-tabs" aria-label="Views">
       <div className="seg views" role="tablist">
@@ -57,9 +77,20 @@ export function ViewTabs({ board, current, onPick, onOp, onAskDelete }: {
           ? <NameField key={v.id} value={v.name} label="View name" className="view-name-field" autoFocus
             onSave={(name) => onOp({ kind: 'view', viewId: v.id, name })} onDone={() => setRenaming(null)} />
           : (
-            <div key={v.id} className={`view-tab${v.id === current.id ? ' on' : ''}`}>
-              <button type="button" role="tab" aria-selected={v.id === current.id} className={v.id === current.id ? 'on' : ''}
-                title={`${v.name}: double-click to rename`} onClick={() => onPick(v.id)} onDoubleClick={() => { onPick(v.id); setRenaming(v.id); }}>
+            <div key={v.id} data-view={v.id} draggable
+              className={`view-tab${v.id === current.id ? ' on' : ''}${drag?.id === v.id ? ' dragging' : ''}${drag?.over === v.id && drag.id !== v.id ? (drag.after ? ' drop-after' : ' drop-before') : ''}`}
+              onDragStart={(e) => { e.dataTransfer.setData('text/plain', v.name); e.dataTransfer.effectAllowed = 'move'; setDrag({ id: v.id }); }}
+              onDragOver={(e) => {
+                if (!drag) return;
+                e.preventDefault();
+                const r = e.currentTarget.getBoundingClientRect(), after = e.clientX > r.left + r.width / 2;
+                if (drag.over !== v.id || drag.after !== after) setDrag({ ...drag, over: v.id, after });
+              }}
+              onDrop={(e) => { e.preventDefault(); if (drag) drop(v, e.clientX > e.currentTarget.getBoundingClientRect().left + e.currentTarget.getBoundingClientRect().width / 2); }}
+              onDragEnd={() => setDrag(null)}>
+              <button type="button" role="tab" aria-selected={v.id === current.id} className={v.id === current.id ? 'on' : ''} aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight"
+                title={`${v.name}: double-click to rename, drag or Alt + arrows to move`} onClick={() => onPick(v.id)} onDoubleClick={() => { onPick(v.id); setRenaming(v.id); }}
+                onKeyDown={(e) => { if (e.altKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { e.preventDefault(); move(v, board.views.indexOf(v) + (e.key === 'ArrowLeft' ? -1 : 1)); } }}>
                 {viewIcon(v.type)}<span>{v.name}</span>
               </button>
               {!kept(v) && <button type="button" className="view-x" aria-label={`Delete view ${v.name}`} title={`Delete ${v.name}`} onClick={() => ask(v)}><X size={12} /></button>}

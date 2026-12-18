@@ -1,6 +1,6 @@
 # Buildplan
 
-Boards for building software for a client, from the requirements document to delivery. A workspace for each client, a kanban board for each thing you deliver, cards with checklists, hours and dates, a dashboard, and one Share that sends any view to the client, or the board as a proposal with the price. Claude works beside it. It runs on your computer.
+Boards for building software for a client, from the requirements document to delivery. A workspace for each client, a kanban board for each thing you deliver, cards with checklists, hours and dates, a dashboard, and one Share that sends the client any of its views, together in one page or one link. Claude works beside it. It runs on your computer.
 
 ![A board in Buildplan](docs/board.png)
 
@@ -13,9 +13,9 @@ Buildplan is free and open source, a sibling of [Funnelplan](https://github.com/
 - **Cards.** A card opens in a window over the board: title, labels, description, attachments with a cover, checklists, comments and the card's activity, and on the side its column, due date, who, hours, days and the cards it waits for.
 - **Labels you manage.** Priority, type, phase and other labels: make, rename, recolour, move and delete them from a card's label picker or the board menu. On a card they read phase, priority, type, other, each a chip with a dot of its colour.
 - **Gantt.** A view of the cards with days over the working days, by phase, from the board's start date; drag a bar's end to change its days.
-- **The plan document.** A view that writes the board as a plan the client reads, in English or Italian, edited where it stands.
+- **The plan document.** A view that writes the board as a plan the client reads, in English or Italian, edited where it stands: a description, the key figures, a timeline by phase, the milestones, the phases with their activities, what the client does, the open questions, the next steps, and the price and payments when you switch Prices on.
 - **Dashboard.** Another kind of view of the same cards: tiles you choose and keep per view (cards per column as a donut, hours per person as bars with the hours nobody has under Unassigned, total hours, total euro, checklist progress), with label, people and column filters.
-- **Share.** One button for every view: send the plan, the proposal (in Italian, with the price and the payments), the Gantt, the board or a Dashboard, as a PDF, a page to attach to an email, a link, or online: a link that follows the board, encrypted on your computer. Nothing internal goes out.
+- **Share.** One button for every view: tick the plan, the board, the Gantt or a Dashboard, one or several, and send them as one PDF, one page to attach to an email, one link, or online: a link that follows the board, encrypted on your computer. Several views reach the client as tabs. Nothing internal goes out.
 - **Claude and other agents.** A chat in the right panel that works on the board on screen through your own Claude Code, and an MCP server so Claude Code, Codex, Gemini CLI, Cursor, VS Code with Copilot or Windsurf can read and change your boards (**Display** > **Agents** says how to connect each). Every change an agent makes shows in the card's activity with its name and mark.
 
 ## Requirements
@@ -45,8 +45,8 @@ Port 4327 sits next to Funnelplan's 4317, so both can run at once.
 
 ## The board
 
-- **Views**: the tabs in the middle of the top bar. A tab shows a × on hover (or when Tab reaches it) to delete the view, asked first; the "…" beside the tabs is **Manage views**: every view with Rename, Move left / right and Delete, which is also the way on a phone. **+ View** adds a Kanban, a Dashboard, a Gantt or a Plan; the new tab opens with its name in a field. The board's last Kanban stays.
-- **Each view's bar**: under the top bar, one row in every view: the board's name and a count or the delivery date at the left, the view's own controls at the right (the find bar on the Kanban, the filters on a Dashboard, Start and the cards without days on the Gantt, Start and the language on the Document), and an (i) that says how the view works.
+- **Views**: the tabs in the middle of the top bar. **Drag a tab** to put it elsewhere (a line shows where it lands), or focus it and press **Alt + left / right**; **double-click a tab** to rename it where it stands. The order and the names are the board's, kept in its file. A tab shows a × on hover (or when Tab reaches it) to delete the view, asked first; the "…" beside the tabs is **Manage views**: every view with Rename, Move left / right and Delete, which is also the way on a phone. **+ View** adds a Kanban, a Dashboard, a Gantt or a Plan; the new tab opens with its name in a field. The board's last Kanban stays.
+- **Each view's bar**: under the top bar, one row in every view: the board's name and a count or the delivery date at the left, the view's own controls at the right (the find bar on the Kanban, the filters on a Dashboard, Start and the cards without days on the Gantt, Start, the language and Prices on the Document), and an (i) that says how the view works.
 - **Find cards**: the bar at the right of the board's name (**F** puts the cursor in it). Words typed find cards by their title or description (case and accents ignored); **Labels**, **People** (Unassigned too) and **Due** (late, this week, no date) show the cards with any of those picked, and every set must match. The count says "3 of 8 cards", each column counts its matches, **Clear** shows them all again. The search is kept for that view in this tab: a reload keeps it, a new tab or tomorrow starts with every card. It is never written in the workspace file.
 - **Move a card**: drag it, or focus it (Tab) and press Alt + arrow keys (up and down in its column, left and right across columns). A screen reader hears where it went.
 - **Enter** opens the focused card, **Shift + F10** opens its menu (Edit title, Comment, labels, Move to, Delete), **Delete** deletes it.
@@ -79,16 +79,21 @@ The board's "…" in the board menu > **Duplicate board**: a name (`<board> copy
 
 ## The plan document
 
-**+ View** > **Document**: the board written as a plan for the client, in plain words, changing as the board changes (Claude's edits too, within about two seconds):
+**+ View** > **Plan**: the board written as a plan for the client, in plain words, changing as the board changes (Claude's edits too, within about two seconds). Every section is worked out from the board (`plan` in `src/plan.ts`), in this order, and a section with nothing in it is left out:
 
-1. the board's name, its start and its delivery;
-2. the phases in the order the work happens, each activity with what it is (the first paragraph of its description: keep internal notes after it), its steps (its checklist items, without ticks), how long and when, and who if set;
-3. what the client does, apart: the cards without hours, as in the proposal;
-4. the open questions: a card labelled Ricerca (or Research), or with no days (no days of its own and no hours, or days 0).
+1. **The project**: the board's name, for whom, and a short **description**. Until you write one, the plan writes it from the board, the client and the phases ("The App prenotazioni project for Studio Rossi runs in 3 phases: Analisi, Sviluppo and Rilascio."); click it to write your own (a few lines, kept on the board; emptied, the plan writes it again).
+2. **Key figures**: start, delivery, phases, activities.
+3. **Timeline**: one bar per phase over the weeks, from its first to its last working day, in the phase's colour (printed too).
+4. **Milestones**: the end of each phase, and the cards titled or labelled Milestone (or Traguardo), by date; the last one says Delivery.
+5. **The work, phase by phase**: the phases in the order the work happens, each activity with what it is (the first paragraph of its description: keep internal notes after it), its steps (its checklist items, without ticks), how long and when, and who if set.
+6. **What you will do**: the cards without hours, the client's own activities.
+7. **Open questions**: a card labelled Ricerca (or Research), said as something whose outcome can change the plan, or a card with no days; never one already done (In produzione, Done).
+8. **Price and payments**, only when **Prices** is on (in the plan's bar, or in Share; off until you switch it on): the hours and euro of each phase at the workspace's rate, the total, the payments (the workspace's split, 30 / 40 / 30 with their moments, the last taking the rounding cents) and the VAT and warranty lines.
+9. **Next steps**: what is in progress now (the cards in In corso, or In progress), then what starts first from today on.
 
-Never prices, hours, comments, activity or files. **English** or **Italiano** at the top (kept in the view); every sentence of it lives in `PLAN_TEXT`, `src/plan.ts`.
+Why this order: what and when first (a client reads the head and the timeline, and stops there if that is all he needs), then the detail, then what is asked of him, then what is still open, the money, and what happens next as the last thing he reads. Never comments, activity, files or a description past its first paragraph; hours and prices only with Prices on. **English** or **Italiano** at the top (kept in the view); every sentence of it lives in `PLAN_TEXT`, `src/plan.ts`. Printed (Download PDF) it is A4, black on white, no heading left alone at the foot of a page.
 
-You plan in it too: an activity's title, its first paragraph, its hours and its days are edited where they stand and written to the card, and **Add activity** under a phase makes a card in that phase that waits for the last activity of it. **Share**, at the top right, opens on the plan from here.
+You plan in it too: the description, an activity's title, its first paragraph, its hours and its days are edited where they stand and written to the board and the card, and **Add activity** under a phase makes a card in that phase that waits for the last activity of it. **Share**, at the top right, opens on the plan from here.
 
 ## The Dashboard
 
@@ -96,42 +101,30 @@ You plan in it too: an activity's title, its first paragraph, its hours and its 
 
 ## Share
 
-**Share**, at the top right, is the one way out, in every view. Its dialog starts on the view on screen (a Document on the plan, a Gantt on the Gantt, a Kanban on the board, a Dashboard on its tiles) and lets you pick what to send:
+**Share**, at the top right, is the one way out, in every view. **What to send** is a list of checkboxes, the view on screen ticked first (the Plan on a Document, the Gantt on a Gantt, the Board on a Kanban, the Dashboard on its tiles); tick more to send them together, one at least:
 
-- **Plan**: the plan document, in its language (English or Italiano, set here or in the Document), with no prices.
-- **Proposal**: with the price and the payments, in Italian (below).
-- **Gantt**: the cards with days as bars, by phase, with their dates. No hours, people or descriptions.
+- **Plan**: the plan document, in its language (English or Italiano, set here or in the Document), with prices only if **Prices and payments in the plan** is on (the same switch as the Document's).
 - **Board**: every column with its cards' titles, labels, due dates and checklist counts ("1 of 2 steps done"). No descriptions, hours, people or files.
-- **Dashboard**: the tiles of a Dashboard view (the one on screen, else the board's first) as they are now, its filters on, as numbers of cards and checklist items. A tile of hours or euro stays out: hours and prices go only in the proposal. A board with no Dashboard view says so and can't pick it.
+- **Gantt**: the cards with days as bars, by phase, with their dates. No hours, people or descriptions.
+- **Dashboard**: the tiles of a Dashboard view (the one on screen, else the board's first) as they are now, its filters on, as numbers of cards and checklist items. A tile of hours or euro stays out. A board with no Dashboard view says so and can't pick it.
 
-The preview on the right is the page the client gets. Every choice goes out the same ways (PDF, page, link, below, and online, after them), never with comments, activity, files, checklist names or a description past its first paragraph. In the code the share is built once (`src/share.ts`, one `Share` with a `kind`) and each output reads it.
-
-### The proposal
-
-The proposal turns the board into an offer for the client, in Italian, read-only:
-
-- the project (the workspace and board names, the date);
-- the phases: the cards with hours, in the order the work happens (the timeline's; cards without days after, in board order), with hours and euro at the workspace's rate;
-- the cards without hours apart, as «A cura vostra», with no price (the dialog counts them, so a forgotten estimate does not slip through);
-- a timeline from the board's start date (next Monday until set; set here, in the Gantt or in the Document): working days, each card's days after the cards it waits for, also through a card without days; weekends and Italy's national holidays skipped;
-- the price (hours × rate) and the payments (the workspace's split, e.g. 30 / 40 / 30, the last one taking the rounding cents), and the warranty;
-- if you keep it in, the board's columns with their cards' titles, labels and covers.
-
-Comments, activity, checklists, people and other attachments never go in. The dialog shows the proposal as the client will see it.
+The preview on the right is the page the client gets: with several views, a tab for each across the top, the first open. Every choice goes out the same ways (below, and online after them), never with comments, activity, files, checklist names or a description past its first paragraph. In the code the share is built once (`src/share.ts`: one `Share` with a `kind`, and a `bundle` holding several, each checked by its own kind's sanitizer) and each output reads it.
 
 **Rate and payments** are the workspace's: set them in the board menu, from the workspace's "…" (euro an hour, payment shares that add up to 100, none meaning paid in one go, and the **hours of work a day**, more than 0 and at most 24). A new workspace starts at 55 € an hour, paid 30 / 40 / 30, 8 hours a day; a workspace from before this version has 8 hours a day. A card with hours and no days lasts its hours over the hours a day, rounded up to whole working days, in the Gantt, the Document and every share.
 
-- **Download PDF** opens the print window on the page alone: A4, black on white (the proposal a page per section). Pick «Save as PDF».
-- **Download page** saves one `.html` file to attach to an email: the page with its styles, its fonts (Inter and JetBrains Mono, about 120 KB) and its covers inside, no script, nothing loaded from the network, so it opens offline, on a phone too, and looks as it does in the app.
-- **Copy link** packs the share (a proposal without its covers) into the link's address, after `#share=`; nothing is stored anywhere. It is a copy as it is now: it does not follow the board. The link opens on the shares site (`SHARE_BASE` in `src/proposal.ts`, below), the page alone with a button to print it. Links made before this version (`#proposal=`, `#plan=`) still open there. «Open it here» opens it in this Buildplan.
+- **Download PDF** opens the print window on the page alone: A4, black on white; with several views, each on its own pages, in order. Pick «Save as PDF».
+- **Download page** saves one `.html` file to attach to an email: the page with its styles, its fonts (Inter and JetBrains Mono, about 120 KB) and its covers inside, no script, nothing loaded from the network, so it opens offline, on a phone too, and looks as it does in the app. With several views, the tabs work in it too (CSS only: it runs no script), the first open.
+- **Snapshot link** packs the share into the link's address, after `#share=`; nothing is stored anywhere. It is a copy as it is now: it does not follow the board. The link opens on the shares site (`SHARE_BASE` in `src/proposal.ts`, below), the page alone with a button to print it; with several views, the tab the client picks goes into the address (`&v=board`), so a reload or a forwarded link opens on it. Links made before this version (`#proposal=`, `#plan=`, a `#share=` of one view) still open there. «Open it here» opens it in this Buildplan.
+
+**The proposal left Share** (phase 15): the plan with Prices on is the offer now, in English or Italian. Proposals already sent, as a link or online, still open and still follow the board; `proposal` in `src/proposal.ts` keeps their rules (the schedule, the split, the warranty), which the plan's price uses.
 
 ### Online: a link that follows the board
 
-**Who can open it**, in the Share dialog: anyone with the link, no accounts. **Share the Plan online** (or the Proposal, the Gantt, the Board, a Dashboard: what is picked above, with its options) makes a link that follows the board, and copies it:
+**Who can open it**, in the Share dialog: anyone with the link, no accounts. **Share the Plan online** (or "Share the Plan + Board online": what is ticked above, with its options, as one link) makes a link that follows the board, and copies it:
 
 - The share is encrypted **on this computer** (AES-GCM, a 256-bit key, the browser's and Node's Web Crypto), then pushed to the public repo [alessio-create/buildplan-shares](https://github.com/alessio-create/buildplan-shares), which GitHub Pages serves for free at https://alessio-create.github.io/buildplan-shares/.
 - **The key is only in the link**, after the `#`: `…/buildplan-shares/#s=<id>&k=<key>`. A browser never sends that part to any server, so GitHub never has it. The page that opens the link (`src/viewer.tsx`, published as the repo's `index.html`) fetches `s/<id>.json`, decrypts it in the reader's browser, checks it as a link is checked, and shows it. Anyone browsing the repo sees files named with random ids holding `{ v, iv, data }`: no title, board or client name in a file name, a file or a commit ("update", by the same noreply author).
-- **It follows the board.** While Buildplan runs (`npm run dev` or `npm run preview`), each online share is rebuilt from its board every minute and a few seconds after any save, the app's or Claude's. When what the client sees changed, a new version goes online with a line in **What changed**, by date: «18 Dec, 14:02 · Delivery moved from 29 Jan to 2 Feb · Added Login with Google» (the start and the delivery, activities added, how many were removed (never their titles), an activity's dates or days, a card's column on the Board, the price in the Proposal, the counts on a Dashboard; the Plan and the Proposal in their language, the rest in English). The page says "Updated" with the time of the last version and keeps the last 50.
+- **It follows the board.** While Buildplan runs (`npm run dev` or `npm run preview`), each online share is rebuilt from its board every minute and a few seconds after any save, the app's or Claude's. When what the client sees changed, a new version goes online with a line in **What changed**, by date: «18 Dec, 14:02 · Delivery moved from 29 Jan to 2 Feb · Added Login with Google» (the start and the delivery, activities added, how many were removed (never their titles), an activity's dates or days, a card's column on the Board, the price in a Proposal, the counts on a Dashboard; the Plan and the Proposal in their language, the rest in English; with several views, each line after its view's name: «Plan · Delivery moved…»). The page says "Updated" with the time of the last version and keeps the last 50.
 - The dialog lists the board's online shares: what each sends, "Updated 14:02" or why it is not (offline), **Copy link**, **Update now** and **Stop sharing** (asked first). Stopping deletes the file: the link then says sharing was stopped. A share whose board or workspace cannot be read (deleted, a sync placeholder, a restore, an undo) stays online as it was and the dialog says so; it stops by itself only after 24 hours of that, and goes on as before if the board comes back.
 
 What this costs and where its limits are, said plainly:
@@ -144,7 +137,7 @@ What this costs and where its limits are, said plainly:
 - **The repo keeps only the current files.** Each push starts from what is online (the remote's `main`, fetched), changes only this computer's share files (each one written, or removed when stopped here) and goes as a single commit with no parent: there is no history, so a stopped share leaves no older version behind ("What changed" lives inside each file). GitHub may keep objects no commit points to for a while, but no one has their ids. Every commit is "update" by the same noreply author and committer, whatever this computer's git identity.
 - **Shares from other computers stay online.** Another computer, or another `BUILDPLAN_HOME`, can publish to the same repo: a push never removes a share file it did not make. It goes with a lease on the `main` it started from: if anyone pushed meanwhile, it is dropped and the next round (a minute later) starts again from theirs.
 - The keys are kept in `~/.buildplan/shares.json`, beside the workspaces and never inside them, never online; a bare git repo in `~/.buildplan/shares-repo` (objects only, no working tree) is only a cache: a broken one is made again. Pushes use the git credentials already on this computer.
-- A proposal online has no card covers (as in a link). The repo and its author are Alessio's: a copy of Buildplan used by someone else needs its own repo (`BUILDPLAN_SHARES_REPO`, and `SHARE_BASE` and the author in the code).
+- A proposal online (one shared before phase 15) has no card covers (as in a link). The repo and its author are Alessio's: a copy of Buildplan used by someone else needs its own repo (`BUILDPLAN_SHARES_REPO`, and `SHARE_BASE` and the author in the code).
 - The page that opens the links is published with `npm run shares:viewer` (build, then the same single-commit push; the share files online are left as they are), after a change to how shares look.
 
 The money and the dates follow the same rules as the planning script Buildplan's proposals come from (`gantt.mjs`), tested on its own numbers in `src/proposal.test.ts`.
@@ -192,9 +185,9 @@ The local server answers only this computer, even when started with `--host`: re
 - One person per computer: no accounts, no live editing by several people. Clients get read-only pages, not logins; a share can't be limited to some people yet.
 - Boards are not synced between computers: copy the `~/.buildplan` folder to move them.
 - The Kanban, Dashboard, Gantt and Document views; List is in the data model but not built. The Gantt draws no lines between the cards that wait for each other.
-- A Document view or a phase label is read only by this version and later: a Buildplan from before it (or an MCP server started from an older copy) refuses that workspace's file until it is updated.
+- A Document view, a phase label, a Document's Prices or a board's description is read only by the version that brought it and later: a Buildplan from before it (or an MCP server started from an older copy) refuses that workspace's file until it is updated.
 - A share link (Copy link) is a copy made when it was sent: it does not follow the board. An online share does, but only while Buildplan runs on this computer, a minute or two behind, and anyone with its link can open it (no accounts, no list of people).
-- The proposal is in Italian and its payment steps and warranty text are fixed; the plan is English or Italian; the Gantt, board and Dashboard pages are in English, like the app.
+- The plan's payment moments and warranty text are fixed (English and Italian); the plan is English or Italian; the Gantt, board and Dashboard pages are in English, like the app.
 - A deleted card, checklist or label comes back with Undo for 8 seconds only; deleting a board, a workspace, a column, a comment or a file cannot be undone (the dialog says so).
 - The chat needs Claude Code on this computer; a static copy of the app (no local server) shows the boards' menu but keeps no boards.
 - Agents connect over stdio on this computer only: ChatGPT, which needs a server on the web, cannot. An agent is known by the name its client sends, which the client chooses: a client that sends another's name is shown as that agent. "Connected" means it has started the server at least once, not that it is running now.
