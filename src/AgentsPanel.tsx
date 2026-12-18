@@ -15,7 +15,7 @@ import './agents.css';
 const ROWS: AgentId[] = ['claude', 'codex', 'gemini', 'cursor', 'copilot', 'windsurf', 'chatgpt'];
 
 /** What /api/agents answers; null while it loads, an error when no Buildplan runs on this computer. */
-type Known = { agents: AgentSeen[]; mcp: string };
+type Known = { agents: AgentSeen[]; mcp: string; home?: string };
 
 export async function readAgentsApi(): Promise<Known> {
   const r = await fetch('/api/agents', { headers: { 'x-buildplan': '1' } });
@@ -51,6 +51,7 @@ export default function AgentsPanel({ onClose }: { onClose: () => void }) {
   useEffect(() => { readAgentsApi().then(setKnown, () => setKnown('off')); }, []);
   const seen = known && known !== 'off' ? known.agents : [];
   const mcp = known && known !== 'off' ? known.mcp : '<path to buildplan>/server/mcp.ts';
+  const home = known && known !== 'off' ? known.home : undefined; // set only when the app keeps its data elsewhere
   const others = seen.filter((s) => s.agent === 'other');
 
   return (
@@ -64,7 +65,7 @@ export default function AgentsPanel({ onClose }: { onClose: () => void }) {
         {known === 'off' && <p className="ag-off">Buildplan on this computer did not answer, so who connected is not known. Start it with npm run dev.</p>}
         <ul className="ag-list" aria-busy={known === null}>
           {ROWS.map((id) => {
-            const how = connectHow(id, mcp);
+            const how = connectHow(id, mcp, home);
             const mine = seen.filter((s) => s.agent === id);
             return (
               <li key={id} className="ag-row" data-agent={id}>

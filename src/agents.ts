@@ -43,21 +43,34 @@ export function agentOf(client?: string): AgentId {
 }
 
 /**
- * The agent of an activity line or a comment: its own `agent`, else the one legacy rule. Entries from before phase 14
- * carry none: "Claude" was Claude (the only agent then), a name ending in " · agent" was some other agent; anyone
- * else is a person.
+ * The agent of an activity line, a comment or an attachment, the one place the app reads it: its own `agent` (one this
+ * Buildplan does not know, written by a newer one, reads as "other"), else the one legacy rule. Entries from before phase
+ * 14 carry none: "Claude" was Claude (the only agent then), a name ending in " · agent" was some other agent; anyone else
+ * is a person. No cutoff date is needed: since phase 14 every write through the MCP server carries `agent` (server/mcp.ts
+ * always passes its caller), and the app's requests can no longer sign with those names (signsAsAgent, server/bridge.ts),
+ * so a new entry with no `agent` never matches the rule.
  */
-export function agentIn(name: string, agent?: AgentId): AgentId | undefined {
-  if (agent) return agent;
+export function agentIn(name: string, agent?: string): AgentId | undefined {
+  if (agent) return isAgent(agent) ? agent : 'other';
   if (name === 'Claude') return 'claude';
   if (name.endsWith(' · agent')) return 'other';
   return undefined;
 }
 
 /** The agents that worked on a card, from its activity and comments, the most recent first. */
-export function agentsOn(card: { activity?: { by: string; at: string; agent?: AgentId }[]; comments: { author: string; at: string; agent?: AgentId }[] }): AgentId[] {
+export function agentsOn(card: { activity?: { by: string; at: string; agent?: string }[]; comments: { author: string; at: string; agent?: string }[] }): AgentId[] {
   const all = [...(card.activity ?? []).map((a) => ({ at: a.at, id: agentIn(a.by, a.agent) })), ...card.comments.map((m) => ({ at: m.at, id: agentIn(m.author, m.agent) }))];
   return [...new Set(all.sort((x, y) => y.at.localeCompare(x.at)).flatMap((x) => (x.id ? [x.id] : [])))];
+}
+
+/**
+ * Whether a name is one only an agent signs with: Claude, any agent's name (AGENTS, any case), or one marked " · agent".
+ * The app's requests are a person's, so server/bridge.ts refuses these in `by`, a comment's author and x-by.
+ */
+export function signsAsAgent(name: unknown): boolean {
+  if (typeof name !== 'string') return false;
+  const n = name.trim().replace(/\s+/g, ' ').toLowerCase();
+  return Object.values(AGENTS).some((a) => a.name.toLowerCase() === n) || /·\s*agent$/.test(n);
 }
 
 /** One MCP client that connected to this computer's Buildplan, kept in ~/.buildplan/agents.json (server/store.ts seeAgent). */
@@ -72,12 +85,15 @@ const json = (servers: object) => JSON.stringify({ mcpServers: { buildplan: serv
  * Cursor cursor.com/docs/mcp; VS Code with Copilot code.visualstudio.com (MCP configuration reference, the portable
  * Copilot file); Windsurf docs.windsurf.com/windsurf/cascade/mcp. ChatGPT has none: it reaches only an MCP server on the
  * web (a URL or OpenAI's tunnel), and this one runs on this computer over stdio (the Agents panel says so).
+ * `home`: the app's data folder when it is not the default (BUILDPLAN_HOME), so the agent writes to the same boards:
+ * `-e` for Claude Code and `--env` for Codex (their `mcp add --help`), an `env` key in the JSON forms.
  */
-export function connectHow(agent: AgentId, mcp: string): ConnectHow | null {
-  const node = { command: 'node', args: [mcp] };
+export function connectHow(agent: AgentId, mcp: string, home?: string): ConnectHow | null {
+  const node = { command: 'node', args: [mcp], ...(home ? { env: { BUILDPLAN_HOME: home } } : {}) };
+  const set = (flag: string) => (home ? ` ${flag} "BUILDPLAN_HOME=${home}"` : '');
   switch (agent) {
-    case 'claude': return { app: 'Claude Code', where: 'Run once in a terminal: every Claude Code session gets it.', code: `claude mcp add buildplan -s user -- node "${mcp}"` };
-    case 'codex': return { app: 'Codex CLI', where: 'Run once in a terminal: it goes in ~/.codex/config.toml.', code: `codex mcp add buildplan -- node "${mcp}"` };
+    case 'claude': return { app: 'Claude Code', where: 'Run once in a terminal: every Claude Code session gets it.', code: `claude mcp add buildplan -s user${set('-e')} -- node "${mcp}"` };
+    case 'codex': return { app: 'Codex CLI', where: 'Run once in a terminal: it goes in ~/.codex/config.toml.', code: `codex mcp add buildplan${set('--env')} -- node "${mcp}"` };
     case 'gemini': return { app: 'Gemini CLI', where: 'Add to ~/.gemini/settings.json, keeping what is there.', code: json(node) };
     case 'cursor': return { app: 'Cursor', where: 'Add to ~/.cursor/mcp.json, keeping what is there.', code: json({ type: 'stdio', ...node }) };
     case 'copilot': return { app: 'VS Code with Copilot', where: 'Add to ~/.copilot/mcp-config.json (Copilot Global), keeping what is there.', code: json({ type: 'stdio', ...node, tools: ['*'] }) };

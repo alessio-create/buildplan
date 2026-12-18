@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { AGENT_IDS, agentIn, agentOf, agentsOn, connectHow } from './agents.ts';
@@ -113,7 +113,7 @@ test('agents.json: one record per client, first seen kept, last seen moved; a br
   writeFileSync(file, kept);
 });
 
-test('old files load unchanged; an unknown agent is refused at the boundary; an app request cannot set one', () => {
+test('old files load unchanged; a malformed agent is refused at the boundary; an app request cannot set one', () => {
   const ws = newWorkspace('Old');
   const b = newBoard('Old board');
   ws.boards.push(b);
@@ -128,8 +128,9 @@ test('old files load unchanged; an unknown agent is refused at the boundary; an 
   assert.deepEqual(agentsOn(back.boards[0].cards[0]), ['claude'], 'and its "Claude" reads as Claude');
 
   const bad = structuredClone(ws);
-  (bad.boards[0].cards[0].activity![0] as { agent?: string }).agent = 'skynet';
-  assert.throws(() => checkWorkspace(bad), /Not a Buildplan workspace/);
+  (bad.boards[0].cards[0].activity![0] as { agent?: string }).agent = 'Sky net';
+  assert.throws(() => checkWorkspace(bad), /Not a Buildplan workspace/, 'an agent is a short lowercase word (an unknown one loads: below)');
+  // Read any agent, write only a known one.
   assert.throws(() => applyLogged(b, { kind: 'card', cardId: 'oldc0001', hours: 1 }, 'X', 'skynet' as never), /Not an agent/);
 
   // The app's requests reach changeBoard with no agent: one put in the op itself is not read.
@@ -163,4 +164,125 @@ test('connect lines carry this computer\'s path; ChatGPT has none', () => {
   for (const a of ['gemini', 'cursor', 'copilot', 'windsurf'] as const) assert.deepEqual(JSON.parse(connectHow(a, p)!.code).mcpServers.buildplan.args, [p], a);
   assert.equal(connectHow('chatgpt', p), null);
   assert.equal(connectHow('other', p), null);
+});
+
+// ---------- Review fixes (PR #18) ----------
+
+/** The app's local API on a free port, over the same handler Vite mounts (server/bridge.ts). */
+async function bridge() {
+  const { createServer } = await import('node:http');
+  const { handler } = await import('../server/bridge.ts');
+  const server = createServer((req, res) => handler(req as never, res, () => { res.statusCode = 404; res.end(); }));
+  await new Promise<void>((ok) => server.listen(0, '127.0.0.1', ok));
+  const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  const api = (method: string, path: string, body?: object, headers: Record<string, string> = {}) =>
+    fetch(base + path, { method, headers: { 'x-buildplan': '1', 'content-type': 'application/json', ...headers }, body: body && JSON.stringify(body) });
+  return { api, stop: () => new Promise((ok) => server.close(ok)) };
+}
+
+test('an agent this Buildplan does not know (a newer one wrote it) loads as "other", and the list still answers', async (t) => {
+  const ws = newWorkspace('Newer');
+  const b = newBoard('Board');
+  ws.boards.push(b);
+  applyLogged(b, { kind: 'addCard', columnId: b.columns[0].id, title: 'By Kiro', id: 'kiro0001' }, 'Kiro', 'other');
+  applyLogged(b, { kind: 'addComment', cardId: 'kiro0001', author: 'Kiro', text: 'Hi', id: 'kirom001' }, 'Kiro', 'other');
+  const raw = JSON.parse(JSON.stringify(ws));
+  raw.boards[0].cards[0].activity[0].agent = 'kiro';
+  raw.boards[0].cards[0].comments[0].agent = 'kiro';
+  mkdirSync(join(home, 'workspaces'), { recursive: true });
+  const file = join(home, 'workspaces', `${ws.id}.json`);
+  writeFileSync(file, JSON.stringify(raw, null, 1));
+  t.after(() => rmSync(file)); // the other tests list every workspace: none is left broken for them
+  const back = store.readWorkspace(ws.id)!;
+  assert.equal(back.boards[0].cards[0].comments[0].agent, 'kiro', 'kept as written, for the Buildplan that knows it');
+  assert.deepEqual(agentsOn(back.boards[0].cards[0]), ['other']);
+  assert.equal(agentIn('Kiro', 'kiro'), 'other');
+  assert.ok(store.listWorkspaces().some((w) => w.id === ws.id));
+  const s = await bridge();
+  try { assert.equal((await s.api('GET', '/api/workspaces')).status, 200); } finally { await s.stop(); }
+  const bad = structuredClone(raw);
+  bad.boards[0].cards[0].activity[0].agent = 'Sky Net <b>';
+  assert.throws(() => checkWorkspace(bad), /Not a Buildplan workspace/, 'still a short lowercase word');
+});
+
+test('the app\'s requests cannot sign as an agent: Claude, an agent\'s name, "… · agent", in by, author or x-by', async () => {
+  const w = store.createWorkspace('Signing');
+  const b = store.createBoard(w.id, 'Board');
+  store.changeBoard(w.id, b.id, { kind: 'addCard', columnId: b.columns[0].id, title: 'Card', id: 'sign0001' });
+  const at = `/api/workspaces/${w.id}/boards/${b.id}`;
+  const s = await bridge();
+  try {
+    for (const name of ['Claude', 'claude', 'Copilot', 'Other agent', 'Agent 7 · agent']) {
+      const r1 = await s.api('POST', `${at}/cards/sign0001/comments`, { author: name, text: 'x', by: 'Alessio' });
+      assert.equal(r1.status, 400, `author ${name}`);
+      assert.match(((await r1.json()) as { error: string }).error, /agent/);
+      assert.equal((await s.api('PATCH', `${at}/cards/sign0001`, { hours: 2, by: name })).status, 400, `by ${name}`);
+      assert.equal((await s.api('POST', `${at}/cards/sign0001/attachments`, undefined, { 'content-type': 'text/plain', 'x-file-name': 'a.txt', 'x-by': encodeURIComponent(name) })).status, 400, `x-by ${name}`);
+      assert.equal((await s.api('POST', `/api/workspaces/${w.id}/boards`, { from: b.id, name: `Copy ${name.length}`, by: name })).status, 400, `duplicate by ${name}`);
+    }
+    assert.equal((await s.api('POST', `${at}/cards/sign0001/comments`, { author: 'Alessio', text: 'Mine', by: 'Alessio' })).status, 201);
+    assert.equal((await s.api('PATCH', `${at}/cards/sign0001`, { hours: 2, by: 'Claudia' })).status, 200, 'a name that only starts like one is a person\'s');
+  } finally { await s.stop(); }
+  assert.ok(!store.readWorkspace(w.id)!.boards[0].cards[0].comments.some((m) => m.author !== 'Alessio'));
+});
+
+test('remove_attachment goes by the attachment\'s agent field, not its name', () => {
+  const w = store.createWorkspace('Files');
+  const b = store.createBoard(w.id, 'Board');
+  store.changeBoard(w.id, b.id, { kind: 'addCard', columnId: b.columns[0].id, title: 'Card', id: 'file0001' });
+  const codex = { agent: 'codex' as const, client: 'codex-mcp-client' };
+  // A person attached it in the app under the name "Copilot" (before people were refused agents' names).
+  const person = store.attachFile(w.id, b.id, 'file0001', Buffer.from('hi'), 'person.txt', 'text/plain', 'Copilot').attachment;
+  assert.equal(person.agent, undefined);
+  const r = callTool('remove_attachment', { card: 'file0001', attachment: person.id }, codex);
+  assert.equal(r.isError, true, r.content[0].text);
+  // An agent's own file: its field set from the caller, and it may remove it.
+  const path = join(home, 'notes.txt');
+  writeFileSync(path, 'notes');
+  assert.ok(!callTool('attach_file', { card: 'file0001', path }, codex).isError);
+  const mine = store.readWorkspace(w.id)!.boards[0].cards[0].attachments!.find((a) => a.name === 'notes.txt')!;
+  assert.deepEqual([mine.by, mine.agent], ['Codex', 'codex']);
+  const gone = callTool('remove_attachment', { card: 'file0001', attachment: mine.id }, { agent: 'gemini', client: 'gemini-cli-mcp-client' });
+  assert.ok(!gone.isError, gone.content[0].text);
+  // An old one signed "Claude", with no field: an agent's, as before phase 14.
+  const old = store.attachFile(w.id, b.id, 'file0001', Buffer.from('old'), 'old.txt', 'text/plain', 'Claude').attachment;
+  assert.ok(!callTool('remove_attachment', { card: 'file0001', attachment: old.id }, codex).isError);
+  assert.deepEqual(store.readWorkspace(w.id)!.boards[0].cards[0].attachments!.map((a) => a.name), ['person.txt']);
+});
+
+test('connect lines carry the data folder when BUILDPLAN_HOME is set, and nothing more otherwise', async () => {
+  const p = 'C:/Users/me/buildplan/server/mcp.ts';
+  const h = 'D:/Work data/buildplan';
+  assert.equal(connectHow('claude', p, h)!.code, `claude mcp add buildplan -s user -e "BUILDPLAN_HOME=${h}" -- node "${p}"`);
+  assert.equal(connectHow('codex', p, h)!.code, `codex mcp add buildplan --env "BUILDPLAN_HOME=${h}" -- node "${p}"`);
+  for (const a of ['gemini', 'cursor', 'copilot', 'windsurf'] as const) {
+    assert.deepEqual(JSON.parse(connectHow(a, p, h)!.code).mcpServers.buildplan.env, { BUILDPLAN_HOME: h }, a);
+    assert.equal(JSON.parse(connectHow(a, p)!.code).mcpServers.buildplan.env, undefined, a);
+  }
+  assert.ok(!connectHow('claude', p)!.code.includes('BUILDPLAN_HOME'));
+  assert.ok(!connectHow('codex', p)!.code.includes('BUILDPLAN_HOME'));
+  // This test runs with BUILDPLAN_HOME set: the API says where the data is.
+  const s = await bridge();
+  try {
+    const k = (await (await s.api('GET', '/api/agents')).json()) as { home?: string };
+    assert.equal(k.home, home.split('\\').join('/'));
+  } finally { await s.stop(); }
+});
+
+test('the app cannot edit or delete an agent\'s comment; a person\'s own stays theirs to edit', () => {
+  const w = store.createWorkspace('Comments');
+  const b = store.createBoard(w.id, 'Board');
+  store.changeBoard(w.id, b.id, { kind: 'addCard', columnId: b.columns[0].id, title: 'Card', id: 'cmts0001' });
+  callTool('add_comment', { card: 'cmts0001', text: 'Codex was here.' }, { agent: 'codex', client: 'codex-mcp-client' });
+  const theirs = store.readWorkspace(w.id)!.boards[0].cards[0].comments[0];
+  assert.deepEqual([theirs.author, theirs.agent], ['Codex', 'codex']);
+  // The app's request reaches changeBoard with no agent, whatever author it says.
+  assert.throws(() => store.changeBoard(w.id, b.id, { kind: 'comment', cardId: 'cmts0001', commentId: theirs.id, author: 'Codex', text: 'Edited' }, 'Codex'), /agent/);
+  assert.throws(() => store.changeBoard(w.id, b.id, { kind: 'deleteComment', cardId: 'cmts0001', commentId: theirs.id }, 'Alessio'), /agent/);
+  assert.equal(store.readWorkspace(w.id)!.boards[0].cards[0].comments[0].text, 'Codex was here.');
+  const saved = store.changeBoard(w.id, b.id, { kind: 'addComment', cardId: 'cmts0001', author: 'Alessio', text: 'Mine', id: 'cmtm0001' }, 'Alessio');
+  assert.ok(saved);
+  store.changeBoard(w.id, b.id, { kind: 'comment', cardId: 'cmts0001', commentId: 'cmtm0001', author: 'Alessio', text: 'Mine, edited' }, 'Alessio');
+  store.changeBoard(w.id, b.id, { kind: 'deleteComment', cardId: 'cmts0001', commentId: 'cmtm0001' }, 'Alessio');
+  assert.deepEqual(store.readWorkspace(w.id)!.boards[0].cards[0].comments.map((m) => m.text), ['Codex was here.']);
 });

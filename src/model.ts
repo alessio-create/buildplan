@@ -54,15 +54,22 @@ export interface Card {
 /** `hideDone`: its ticked items are folded away on the card (files from before 0.0.3 have none: shown). */
 export interface Checklist { id: Id; title: string; items: ChecklistItem[]; hideDone?: boolean }
 export interface ChecklistItem { id: Id; text: string; done: boolean; due?: string; who?: string }
-/** `agent`: the agent that wrote it, set only by the MCP server (applyLogged); none for a person or an older comment (agents.ts agentIn). */
-export interface Comment { id: Id; author: string; text: string; at: string; edited?: string; agent?: AgentId }
-/** A file on a card: its name, its type (mime; an image type only when the bytes are one), its size in bytes, when and by whom. */
-export interface Attachment { id: Id; name: string; type: string; size: number; at: string; by: string }
+/**
+ * `agent`: the agent that wrote it, set only by the MCP server (applyLogged); none for a person or an older comment. An
+ * AgentId when this Buildplan wrote it, any short word when a newer one did: read it through agents.ts agentIn. Only that
+ * agent may edit or delete it, never the app.
+ */
+export interface Comment { id: Id; author: string; text: string; at: string; edited?: string; agent?: string }
+/**
+ * A file on a card: its name, its type (mime; an image type only when the bytes are one), its size in bytes, when and by
+ * whom, and `agent` when an agent attached it (as Comment.agent): only those may an agent remove (server/tools.ts).
+ */
+export interface Attachment { id: Id; name: string; type: string; size: number; at: string; by: string; agent?: string }
 /**
  * One change to a card in a sentence ("moved from In coda to In corso"), by whom, when (ISO), and by which agent when an
  * agent made it (as Comment.agent). Written by the server (applyLogged).
  */
-export interface Activity { id: Id; at: string; by: string; text: string; agent?: AgentId }
+export interface Activity { id: Id; at: string; by: string; text: string; agent?: string }
 
 export interface View {
   id: Id;
@@ -156,14 +163,16 @@ const isId = (v: unknown) => str(v) && ID.test(v as string);
 const named = (o: Record<string, unknown>) => isId(o.id) && cleanName(o.name) === o.name;
 const day = (v: unknown) => str(v) && /^\d{4}-\d{2}-\d{2}$/.test(v as string);
 const oneOf = (v: unknown, list: string[]) => list.includes(v as string);
+/** An agent id: any short lowercase word, so a file a newer Buildplan wrote (another agent) still loads; agentIn reads it. */
+const agentWord = (v: unknown) => str(v) && /^[a-z][a-z0-9-]{0,23}$/.test(v as string);
 
 const checklistOk = (c: unknown) => isObj(c) && isId(c.id) && str(c.title) && opt(c.hideDone, (v) => typeof v === 'boolean')
   && arr(c.items, (i) => isObj(i) && isId(i.id) && str(i.text) && typeof i.done === 'boolean' && opt(i.due, day) && opt(i.who, str));
 const cardOk = (c: unknown) => isObj(c) && isId(c.id) && isId(c.columnId) && num(c.order) && str(c.title) && str(c.description)
   && arr(c.labelIds, isId) && opt(c.due, day) && opt(c.hours, num) && opt(c.days, num) && arr(c.dependsOn, isId) && opt(c.who, str)
-  && arr(c.checklists, checklistOk) && arr(c.comments, (m) => isObj(m) && isId(m.id) && str(m.author) && str(m.text) && str(m.at) && opt(m.edited, str) && opt(m.agent, isAgent))
-  && str(c.createdAt) && opt(c.activity, (a) => arr(a, (x) => isObj(x) && isId(x.id) && str(x.at) && str(x.by) && str(x.text) && opt(x.agent, isAgent)))
-  && opt(c.attachments, (a) => arr(a, (x) => isObj(x) && isId(x.id) && str(x.name) && str(x.type) && num(x.size) && str(x.at) && str(x.by)))
+  && arr(c.checklists, checklistOk) && arr(c.comments, (m) => isObj(m) && isId(m.id) && str(m.author) && str(m.text) && str(m.at) && opt(m.edited, str) && opt(m.agent, agentWord))
+  && str(c.createdAt) && opt(c.activity, (a) => arr(a, (x) => isObj(x) && isId(x.id) && str(x.at) && str(x.by) && str(x.text) && opt(x.agent, agentWord)))
+  && opt(c.attachments, (a) => arr(a, (x) => isObj(x) && isId(x.id) && str(x.name) && str(x.type) && num(x.size) && str(x.at) && str(x.by) && opt(x.agent, agentWord)))
   && opt(c.cover, isId);
 const widgetOk = (w: unknown) => isObj(w) && isId(w.id) && oneOf(w.kind, ['pie', 'bar', 'total', 'progress'])
   && oneOf(w.by, ['column', 'label-priority', 'label-type', 'who', 'due-week']) && oneOf(w.measure, ['cards', 'hours', 'euro']) && opt(w.title, str);
@@ -844,14 +853,20 @@ export function describe(op: Op, before: Board): string | null {
  * applyOp, then one line in the card's activity for what it did (describe), by `by`: what the server runs. A refused op
  * throws and logs nothing. A label renamed, recoloured, moved or deleted is said on every card that held it; a new label
  * is on no card yet, so it is said nowhere. `agent`: the agent that made it (the MCP server's caller), kept on each line
- * and on a comment it adds; a person's change has none.
+ * and on a comment or attachment it adds; a person's change has none. An agent's comment is edited or deleted only by
+ * that agent: never by the app, whose changes have no agent (the MCP tools have no way to edit one today either).
  */
 export function applyLogged(b: Board, op: Op, by: string, agent?: AgentId): void {
   if (agent !== undefined && !isAgent(agent)) throw new Error('Not an agent Buildplan knows.');
+  if (op.kind === 'comment' || op.kind === 'deleteComment') {
+    const m = b.cards.find((c) => c.id === op.cardId)?.comments.find((x) => x.id === op.commentId);
+    if (m?.agent && m.agent !== agent) throw new Error(`${m.author} wrote this comment: an agent's comment stays as the agent wrote it.`);
+  }
   const before = structuredClone(b);
   applyOp(b, op);
   const tag = agent ? { agent } : {};
   if (op.kind === 'addComment' && agent) b.cards.find((c) => c.id === op.cardId)!.comments.at(-1)!.agent = agent;
+  if (op.kind === 'addAttachment' && agent) b.cards.find((c) => c.id === op.cardId)!.attachments!.at(-1)!.agent = agent;
   const text = describe(op, before);
   const card = op.kind === 'addCard' ? b.cards.at(-1) : 'cardId' in op ? b.cards.find((c) => c.id === op.cardId) : undefined;
   const log = (c: Card, t: string) => { c.activity = [...(c.activity ?? []), { id: newId(), at: new Date().toISOString(), by, text: t, ...tag }].slice(-ACTIVITY_MAX); };

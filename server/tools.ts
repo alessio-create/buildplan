@@ -6,13 +6,16 @@
 import { readFileSync, statSync } from 'node:fs';
 import { basename, extname, resolve } from 'node:path';
 import * as z from 'zod/v4';
-import { AGENTS, AGENT_IDS, type AgentId } from '../src/agents.ts';
+import { AGENTS, agentIn, type AgentId } from '../src/agents.ts';
 import { DIR, attachFile, createBoard, createWorkspace, editBoard, listWorkspaces, readWorkspace } from './store.ts';
 import { FILE_MAX, ID, LABEL_COLORS, LABEL_MAX, applyLogged, byOk, cardsIn, isImage, newId, type Attachment, type Board, type Card, type Op, type WorkspaceInfo } from '../src/model.ts';
 
 const NO_DELETE = 'Nothing is deleted through these tools (but a file an agent attached, remove_attachment): a person deletes cards, boards and workspaces in the app.';
-/** An attachment an agent made: only those may an agent remove. */
-const byAgent = (a: Attachment) => a.by.endsWith(' · agent') || AGENT_IDS.some((id) => id !== 'other' && AGENTS[id].name === a.by);
+/**
+ * An attachment an agent made: only those may an agent remove. Told by its `agent` field (set by attachFile from the MCP
+ * caller), never by the name it shows; one from before phase 14 has none and goes by the legacy rule (agents.ts agentIn).
+ */
+const byAgent = (a: Attachment) => agentIn(a.by, a.agent) !== undefined;
 const sizeText = (n: number) => (n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${Math.round(n / 1024)} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
 /** The type a file says it is by its extension; images are told by their bytes (store.ts typeOf), so they need none here. */
 const TYPES: Record<string, string> = {
