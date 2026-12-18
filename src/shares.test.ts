@@ -461,3 +461,14 @@ test('PR #21 review, finding 1: a board made since phase 16 (MCP create_board), 
   assert.deepEqual([shares.listShares(w.id, b.id)[0].options.lang, shares.listShares(w.id, b.id)[0].options.prices], ['it', true], 'the Plan\'s Italian and Prices on');
   await shares.stopShare(made.id);
 });
+
+test('npm run shares:viewer: a viewer folder given relative to where the command runs is found', async () => {
+  const from = join(home, 'dist-viewer');
+  mkdirSync(join(from, 'assets'), { recursive: true });
+  writeFileSync(join(from, 'viewer.html'), '<!doctype html><title>viewer 2</title>');
+  writeFileSync(join(from, 'assets', 'v2.js'), 'console.log(2)');
+  const was = process.cwd();
+  process.chdir(home);
+  try { await shares.publishViewer('dist-viewer'); } finally { process.chdir(was); }
+  assert.ok(files().includes('assets/v2.js'), 'the relative folder was not published');
+});
