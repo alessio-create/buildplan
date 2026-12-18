@@ -3,7 +3,7 @@ import { ChevronDown, Columns3, Eye, Link2, WandSparkles } from 'lucide-react';
 import { Popover } from './Bar.tsx';
 import BoardMenu, { ConfirmDelete, type Doomed } from './BoardMenu.tsx';
 import { api, pickOpen, readOpen, saveOpen, serial, withPending, type Open, type Pending } from './boards.ts';
-import { FILE_MAX, HOURS_A_DAY, applyOp, hoursADay, undoOf, type Board, type Op, type WorkspaceInfo } from './model.ts';
+import { FILE_MAX, HOURS_A_DAY, applyOp, hoursADay, inBatches, undoOf, undoOps, type Board, type Changed, type Op, type WorkspaceInfo } from './model.ts';
 import { liveSearch, searching, type Search } from './dashboard.ts';
 import Kanban from './Kanban.tsx';
 import Dashboard, { ViewTabs } from './Dashboard.tsx';
@@ -202,14 +202,15 @@ export default function App() {
     send(p.op, p, keepalive, true);
   };
   // ---------- Undo after an archive or a change to several cards: sent at once, put back by the changes that undo it ----------
-  type Undoable = Open & { said: string; ops: Op[] };
+  type Undoable = Open & { said: string; changes: Changed[] };
   const [undoable, setUndoable] = useState<Undoable | null>(null);
   const undoNow = useRef<Undoable | null>(null);
   const undoableTimer = useRef(0);
   const dropUndo = () => { clearTimeout(undoableTimer.current); undoNow.current = null; setUndoable(null); };
   /**
    * Changes to cards as one (the selection bar, an archive): applied and sent in one go (a batch), with "Undo" in the toast
-   * for UNDO_MS, which sends the changes that put those cards back as they were (model.ts undoOf), also in one go.
+   * for UNDO_MS. It keeps what the batch changed (model.ts undoOf) and reverses only that, on the board as it is when pressed
+   * (undoOps): what changed since stays. Sent in one go, or in batches of BATCH_MAX when bigger.
    */
   const changeMany = (ops: Op[], said: string) => {
     commit();
@@ -220,7 +221,7 @@ export default function App() {
     try { applyOp(after, op); } catch (e) { return flash((e as Error).message); }
     send(op);
     dropUndo();
-    const u: Undoable = { ...at, said, ops: undoOf(before, after, ops.map((o) => ('cardId' in o ? o.cardId : ''))) };
+    const u: Undoable = { ...at, said, changes: undoOf(before, after, ops.map((o) => ('cardId' in o ? o.cardId : ''))) };
     undoNow.current = u;
     setUndoable(u);
     undoableTimer.current = window.setTimeout(dropUndo, UNDO_MS);
@@ -229,7 +230,11 @@ export default function App() {
     const u = undoNow.current;
     if (!u) return;
     dropUndo();
-    if (u.ws === openNow.current?.ws && u.board === openNow.current.board && u.ops.length) change(u.ops.length === 1 ? u.ops[0] : { kind: 'batch', ops: u.ops });
+    const b = boardNow.current;
+    if (u.ws !== openNow.current?.ws || u.board !== openNow.current.board || !b) return;
+    const ops = undoOps(b, u.changes);
+    if (!ops.length) flash('Nothing to undo: those cards changed since');
+    else inBatches(ops).forEach(change);
   };
   useEffect(() => { if (undoNow.current && (undoNow.current.ws !== open?.ws || undoNow.current.board !== open?.board)) dropUndo(); }, [open?.ws, open?.board]);
   /** Delete a card, a checklist or a label now on screen, with "Undo" in the toast; nothing is asked and nothing is sent yet. */

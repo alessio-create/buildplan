@@ -277,8 +277,8 @@ export type Op =
   | { kind: 'deleteCard'; cardId: Id }
   /** Off the board into Board.archived, kept whole; the cards that wait for it keep the link, which counts for nothing while it is archived. */
   | { kind: 'archiveCard'; cardId: Id }
-  /** Back from Board.archived to the end of its column, or of the first column when its own is gone. */
-  | { kind: 'restoreCard'; cardId: Id }
+  /** Back from Board.archived to its column (the first when its own is gone), at `index` among its cards, default the end. */
+  | { kind: 'restoreCard'; cardId: Id; index?: number }
   /** Several card changes (BATCH_KINDS only) in one go, all or none: the selection bar's, and its Undo. */
   | { kind: 'batch'; ops: Op[] }
   /** A new checklist; with `from`, a copy of that checklist of a card of this board: its title (unless `title` is given) and its items, unticked. */
@@ -396,17 +396,64 @@ const allOrNothing = (b: Board, run: (copy: Board) => void) => {
   Object.assign(b, copy);
 };
 /**
- * What puts cards `ids` back as they are on `before` once `after` changed them (the Undo of an archive or of the selection
- * bar): each archived one restored, then each set back to its column and place, its labels, who and due date. In their
- * order on the board, so each lands where it was among the others.
+ * What a batch changed on one card, old and new, and nothing else: what its Undo reverses (undoOps). `place`: where it was
+ * (its column, its index among that column's cards) when the batch moved it (`to` its new column) or archived it (`to` null).
  */
-export function undoOf(before: Board, after: Board, ids: Id[]): Op[] {
-  const was = before.cards.filter((c) => ids.includes(c.id)).sort((x, y) => x.order - y.order);
-  return [
-    ...was.filter((c) => after.archived?.some((a) => a.id === c.id)).map((c): Op => ({ kind: 'restoreCard', cardId: c.id })),
-    ...was.map((c): Op => ({ kind: 'card', cardId: c.id, columnId: c.columnId, index: c.order, labelIds: c.labelIds, who: c.who ?? null, due: c.due ?? null })),
-  ];
+export type Changed = {
+  cardId: Id;
+  place?: { columnId: Id; index: number; to: Id | null };
+  added?: Id[]; removed?: Id[];
+  who?: [was: string | null, now: string | null];
+  due?: [was: string | null, now: string | null];
+};
+/** What a batch (or an archive) changed on cards `ids`, `before` to `after`: the record its Undo is made from, later. */
+export function undoOf(before: Board, after: Board, ids: Id[]): Changed[] {
+  return [...new Set(ids)].flatMap((id) => {
+    const was = before.cards.find((c) => c.id === id), now = allCards(after).find((c) => c.id === id);
+    if (!was || !now) return [];
+    const ch: Changed = { cardId: id };
+    const index = cardsIn(before, was.columnId).indexOf(was), gone = !after.cards.includes(now);
+    if (gone || now.columnId !== was.columnId || cardsIn(after, now.columnId).indexOf(now) !== index) ch.place = { columnId: was.columnId, index, to: gone ? null : now.columnId };
+    const added = now.labelIds.filter((l) => !was.labelIds.includes(l)), removed = was.labelIds.filter((l) => !now.labelIds.includes(l));
+    if (added.length) ch.added = added;
+    if (removed.length) ch.removed = removed;
+    if ((was.who ?? null) !== (now.who ?? null)) ch.who = [was.who ?? null, now.who ?? null];
+    if ((was.due ?? null) !== (now.due ?? null)) ch.due = [was.due ?? null, now.due ?? null];
+    return Object.keys(ch).length > 1 ? [ch] : [];
+  });
 }
+/**
+ * The Undo of `changes` on the board as it is NOW: each field put back only while it still holds what the batch set (one
+ * changed since is left alone), a label deleted since skipped, a card gone skipped, an archived card restored to its old
+ * place (one op). In the order of those places, so each lands where it was among the others. [] when nothing is left to undo.
+ */
+export function undoOps(b: Board, changes: Changed[]): Op[] {
+  const group = (id: Id) => b.labels.find((l) => l.id === id)?.group;
+  return changes.flatMap((ch) => {
+    const p = ch.place, ops: Op[] = [];
+    let c = b.cards.find((x) => x.id === ch.cardId);
+    const shelved = b.archived?.find((x) => x.id === ch.cardId);
+    if (p && p.to === null && shelved) { ops.push({ kind: 'restoreCard', cardId: ch.cardId, index: p.index }); c = shelved; }
+    if (!c) return [];
+    const f: Extract<Op, { kind: 'card' }> = { kind: 'card', cardId: ch.cardId };
+    if (p?.to && c.columnId === p.to && b.columns.some((x) => x.id === p.columnId)) { f.columnId = p.columnId; f.index = p.index; }
+    if (ch.added || ch.removed) {
+      const ls = c.labelIds.filter((l) => !ch.added?.includes(l));
+      for (const l of ch.removed ?? []) {
+        const g = group(l);
+        if (g && !ls.includes(l) && !(ONE_OF.includes(g) && ls.some((x) => group(x) === g))) ls.push(l);
+      }
+      if (ls.length !== c.labelIds.length || ls.some((l) => !c.labelIds.includes(l))) f.labelIds = ls;
+    }
+    if (ch.who && (c.who ?? null) === ch.who[1]) f.who = ch.who[0];
+    if (ch.due && (c.due ?? null) === ch.due[1]) f.due = ch.due[0];
+    if (Object.keys(f).length > 2) ops.push(f);
+    return ops.length ? [{ at: p?.index ?? -1, ops }] : [];
+  }).sort((x, y) => x.at - y.at).flatMap((x) => x.ops);
+}
+/** Ops sent as batches of BATCH_MAX at most, in order (a big Undo); a lone op goes as itself. */
+export const inBatches = (ops: Op[]): Op[] => Array.from({ length: Math.ceil(ops.length / BATCH_MAX) }, (_, i) => ops.slice(i * BATCH_MAX, (i + 1) * BATCH_MAX))
+  .map((o): Op => (o.length === 1 ? o[0] : { kind: 'batch', ops: o }));
 
 /** A column's cards, top to bottom. */
 export const cardsIn = (b: Board, columnId: Id) => b.cards.filter((c) => c.columnId === columnId).sort((x, y) => x.order - y.order);
@@ -630,11 +677,14 @@ export function applyOp(b: Board, op: Op): void {
       const card = find(b.archived ?? [], op.cardId, 'archived card');
       const col = b.columns.find((c) => c.id === card.columnId) ?? b.columns[0];
       if (!col) throw new Error('This board has no column to put it back in: add a column first.');
+      const rest = cardsIn(b, col.id);
+      const at = op.index === undefined ? rest.length : place(op.index, rest.length);
       b.archived = b.archived!.filter((c) => c !== card);
       if (!b.archived.length) delete b.archived;
       delete card.archived;
       card.columnId = col.id;
-      card.order = cardsIn(b, col.id).length;
+      rest.splice(at, 0, card);
+      rest.forEach((c, i) => { c.order = i; });
       b.cards.push(card);
       break;
     }

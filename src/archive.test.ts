@@ -1,14 +1,14 @@
 // Phase 17: archive instead of delete, quick edits, several cards changed as one with one Undo. Archived cards leave the
 // board and every view and share but stay in the file whole (their files too); Restore puts them back; Delete for good
 // takes them and the waits on them; a card that waits for an archived one keeps the link, which counts for nothing while
-// it is archived. A batch is all or nothing; undoOf puts the cards back. Agents archive and restore, never delete.
+// it is archived. A batch is all or nothing; undoOps puts back what it changed. Agents archive and restore, never delete.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  applyLogged, applyOp, cardsIn, checkWorkspace, newBoard, newWorkspace, undoOf, waitsFor, type Board, type Op,
+  applyLogged, applyOp, cardsIn, checkWorkspace, newBoard, newWorkspace, undoOf, undoOps, waitsFor, type Board, type Op,
 } from './model.ts';
 import { tileData } from './dashboard.ts';
 import { plan } from './plan.ts';
@@ -173,7 +173,7 @@ test('quick edits are the card op: labels, due date and who from the card, each 
   ]);
 });
 
-test('a batch is all or nothing, each change logged; undoOf puts the cards back in one go, places included', () => {
+test('a batch is all or nothing, each change logged; undoOps puts the cards back in one go, places included', () => {
   const { b, coda, corso, alta } = seeded();
   const was = structuredClone(b);
   const ids = ['alfa0001', 'gamm0001'];
@@ -184,7 +184,7 @@ test('a batch is all or nothing, each change logged; undoOf puts the cards back 
   assert.deepEqual(titles(b, coda), ['Beta']);
   assert.deepEqual(titles(b, corso), ['Delta', 'Alfa', 'Gamma']);
   assert.equal(b.cards.find((c) => c.id === 'alfa0001')!.activity!.at(-1)!.text, 'moved from In coda to In corso');
-  applyLogged(b, { kind: 'batch', ops: undoOf(was, after, ids) }, 'Alessio');
+  applyLogged(b, { kind: 'batch', ops: undoOps(b, undoOf(was, after, ids)) }, 'Alessio');
   assert.deepEqual(titles(b, coda), ['Alfa', 'Beta', 'Gamma']);
   assert.deepEqual(titles(b, corso), ['Delta']);
 
@@ -199,7 +199,7 @@ test('a batch is all or nothing, each change logged; undoOf puts the cards back 
   applyOp(mid, { kind: 'batch', ops });
   applyOp(b, { kind: 'batch', ops });
   assert.deepEqual(titles(b, coda), ['Gamma']);
-  applyOp(b, { kind: 'batch', ops: undoOf(snap, mid, all) });
+  applyOp(b, { kind: 'batch', ops: undoOps(b, undoOf(snap, mid, all)) });
   const strip = (x: Board) => x.cards.map(({ activity: _, ...c }) => c).sort((p, q) => p.id.localeCompare(q.id));
   assert.deepEqual(strip(b), strip(snap));
   assert.equal(b.archived, undefined);
