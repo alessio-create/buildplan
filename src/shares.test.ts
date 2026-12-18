@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -353,4 +353,34 @@ test('review 2, finding 5: an empty remote (no commit) gets its first publish', 
   assert.ok(files(empty).includes(`s/${first.id}.json`));
   assert.ok(files(empty).includes('README.md'));
   assert.equal(commits(empty), 1);
+});
+
+test('review 3, finding 1: a board missing across a restart gets 24 hours of watching, not of the time Buildplan was closed', () => {
+  const r = elsewhere('restart', `
+    const w = store.createWorkspace('Restart'), b = store.createBoard(w.id, 'Board');
+    const made = await shares.createShare({ ws: w.id, board: b.id, kind: 'board', lang: 'en', withBoard: true });
+    const { readFileSync, writeFileSync, renameSync } = await import('node:fs');
+    const list = JSON.parse(readFileSync(shares.REGISTRY, 'utf8'));
+    list.find((e) => e.id === made.id).missingSince = new Date(Date.now() - 3 * 24 * 3_600_000).toISOString(); // seen missing, then closed for 3 days
+    writeFileSync(shares.REGISTRY, JSON.stringify(list));
+    const file = process.env.BUILDPLAN_HOME + '/workspaces/' + w.id + '.json';
+    renameSync(file, file + '.away'); // not synced back yet when this Buildplan starts
+    await shares.updateShare(made.id);
+    const e = JSON.parse(readFileSync(shares.REGISTRY, 'utf8')).find((x) => x.id === made.id);
+    return { id: made.id, stopped: !!e.stopped };
+  `);
+  assert.equal(r.stopped, false, 'stopped on its first round after a restart');
+  assert.ok(files().includes(`s/${r.id}.json`), 'taken offline on its first round after a restart');
+});
+
+test('review 3, finding 2: a damaged cache is made again: one failed round, then the next one publishes', async () => {
+  const made = await shares.createShare({ ws: ws.id, board: board.id, kind: 'gantt', lang: 'en', withBoard: true });
+  const objects = join(gitDir(), 'objects');
+  for (const d of readdirSync(objects)) if (/^[0-9a-f]{2}$/.test(d)) for (const f of readdirSync(join(objects, d))) { chmodSync(join(objects, d, f), 0o644); writeFileSync(join(objects, d, f), 'damaged'); }
+  store.changeBoard(ws.id, board.id, { kind: 'card', cardId: 'card0001', days: 4 });
+  await shares.updateShare(made.id); // may fail on the damaged cache
+  await shares.updateShare(made.id);
+  const e = registry().find((x) => x.id === made.id)!;
+  assert.equal(e.lastError, undefined, `still failing: ${e.lastError}`);
+  await shares.stopShare(made.id);
 });

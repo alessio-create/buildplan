@@ -101,6 +101,8 @@ const git = (...args: string[]) => run(CLONE, args, { GIT_DIR: CLONE });
  */
 const LOCK_STALE = 5 * 60_000;
 let token: string | undefined;
+/** Since when this process has seen each share's board missing: the 24 hours count only while Buildplan runs and watches. */
+const watchedMissing = new Map<string, number>();
 function lock(): boolean {
   mkdirSync(DIR, { recursive: true });
   const mine = `${process.pid} ${randomUUID()}`;
@@ -170,10 +172,12 @@ async function round(viewer?: string) {
     try {
       const share = shareOf(e);
       if (!share) { // its board or workspace cannot be read: online as it was, stopped after 24 hours of that
-        const since = e.missingSince ?? at;
-        got.push(now - Date.parse(since) >= DAY ? { e, gone: true, work: true } : { e, missing: since });
+        const since = e.missingSince ?? at; // shown in the dialog
+        if (!watchedMissing.has(e.id)) watchedMissing.set(e.id, now); // a restart counts again: not the time Buildplan was closed
+        got.push(now - watchedMissing.get(e.id)! >= DAY ? { e, gone: true, work: true } : { e, missing: since });
         continue;
       }
+      watchedMissing.delete(e.id);
       const hash = await shareHash(share);
       got.push({ e, share, hash, work: hash !== e.lastHash });
     } catch (err) { got.push({ e, error: (err as Error).message }); }
@@ -229,7 +233,11 @@ async function round(viewer?: string) {
         }
       }
       pushed = !lost;
-    } catch (err) { failure = redact((err as Error).message); } finally { unlock(); rmSync(tmp, { recursive: true, force: true }); }
+    } catch (err) {
+      failure = redact((err as Error).message);
+      // A cache: a damaged one (git's own check fails) is fetched again next round; an offline round keeps it.
+      if (!(await git('fsck', '--no-progress').then(() => true, () => false))) rmSync(CLONE, { recursive: true, force: true });
+    } finally { unlock(); rmSync(tmp, { recursive: true, force: true }); }
   } else if (viewer) throw new Error('Another Buildplan is publishing: try again in a minute.');
   if (viewer && failure) throw new Error(failure);
   if (viewer && lost) throw new Error('Another Buildplan published meanwhile: try again in a minute.');
