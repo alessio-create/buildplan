@@ -92,10 +92,12 @@ export interface View {
   widgets?: Widget[];         // dashboard only
 }
 
+/** What a tile groups its cards by: the one list the type, the file check and the tile menu read. */
+export const TILE_BYS = ['column', 'label-priority', 'label-type', 'label-phase', 'who', 'due-week'] as const;
 export interface Widget {
   id: Id;
   kind: 'pie' | 'bar' | 'total' | 'progress';
-  by: 'column' | 'label-priority' | 'label-type' | 'who' | 'due-week';
+  by: (typeof TILE_BYS)[number];
   measure: 'cards' | 'hours' | 'euro';
   title?: string;             // the tile's own name; none = its auto title (src/dashboard.ts autoTitle)
 }
@@ -231,7 +233,7 @@ const cardOk = (c: unknown) => isObj(c) && isId(c.id) && isId(c.columnId) && num
   && opt(c.attachments, (a) => arr(a, (x) => isObj(x) && isId(x.id) && str(x.name) && str(x.type) && num(x.size) && str(x.at) && str(x.by) && opt(x.agent, agentWord)))
   && opt(c.cover, isId) && opt(c.archived, str);
 const widgetOk = (w: unknown) => isObj(w) && isId(w.id) && oneOf(w.kind, ['pie', 'bar', 'total', 'progress'])
-  && oneOf(w.by, ['column', 'label-priority', 'label-type', 'who', 'due-week']) && oneOf(w.measure, ['cards', 'hours', 'euro']) && opt(w.title, str);
+  && oneOf(w.by, [...TILE_BYS]) && oneOf(w.measure, ['cards', 'hours', 'euro']) && opt(w.title, str);
 // Any kind of view in lowercase letters: one a newer Buildplan made still loads (and is kept on save); the app shows it as a Kanban.
 const viewOk = (v: unknown) => isObj(v) && named(v) && str(v.type) && /^[a-z]{1,24}$/.test(v.type as string) && isObj(v.filter) && opt(v.lang, (x) => oneOf(x, ['en', 'it']))
   && opt(v.prices, (x) => x === true) && opt(v.widgets, (w) => arr(w, widgetOk));

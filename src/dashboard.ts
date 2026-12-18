@@ -52,10 +52,10 @@ export function tileData(board: Board, rate: number, widget: Pick<Widget, 'by' |
   if (widget.by === 'column') {
     groups = board.columns.map((c) => ({ key: c.id, name: c.name, color: c.color }));
     of = (c) => [c.columnId];
-  } else if (widget.by === 'label-priority' || widget.by === 'label-type') {
-    const group = widget.by === 'label-priority' ? 'priority' : 'type';
+  } else if (widget.by in LABEL_BYS) {
+    const [group, none] = LABEL_BYS[widget.by as keyof typeof LABEL_BYS];
     const labels = board.labels.filter((l) => l.group === group);
-    groups = [...labels.map((l) => ({ key: l.id, name: l.name, color: l.color })), { key: 'none', name: group === 'priority' ? 'No priority' : 'No type', color: NONE }];
+    groups = [...labels.map((l) => ({ key: l.id, name: l.name, color: l.color })), { key: 'none', name: none, color: NONE }];
     of = (c) => { const on = labels.filter((l) => c.labelIds.includes(l.id)).map((l) => l.id); return on.length ? on : ['none']; };
   } else if (widget.by === 'who') {
     // ponytail: a seventh person on shares the grey of "Unassigned"; the legend names each, fold into "Other" if teams grow.
@@ -141,7 +141,9 @@ export const hours = (n: number) => it(n, 0, 2);
 export const measured = (n: number, m: Widget['measure']) => (m === 'euro' ? euro(n) : m === 'hours' ? `${hours(n)} h` : it(n, 0, 0));
 
 export const KINDS: [Widget['kind'], string][] = [['pie', 'Pie'], ['bar', 'Bars'], ['total', 'Total'], ['progress', 'Progress']];
-export const BYS: [Widget['by'], string][] = [['column', 'Column'], ['label-priority', 'Priority'], ['label-type', 'Type'], ['who', 'Person'], ['due-week', 'Due week']];
+export const BYS: [Widget['by'], string][] = [['column', 'Column'], ['label-priority', 'Priority'], ['label-type', 'Type'], ['label-phase', 'Phase'], ['who', 'Person'], ['due-week', 'Due week']];
+/** The tiles that group by a label group: that group, and the name of the slice for cards with none of its labels. */
+const LABEL_BYS = { 'label-priority': ['priority', 'No priority'], 'label-type': ['type', 'No type'], 'label-phase': ['phase', 'No phase'] } as const;
 export const MEASURES: [Widget['measure'], string][] = [['cards', 'Cards'], ['hours', 'Hours'], ['euro', 'Euro']];
 const name = <T extends string>(list: [T, string][], v: T) => list.find(([k]) => k === v)?.[1] ?? v;
 
