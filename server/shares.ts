@@ -236,7 +236,8 @@ async function round(viewer?: string) {
     } catch (err) {
       failure = redact((err as Error).message);
       // A cache: a damaged one (git's own check fails) is fetched again next round; an offline round keeps it.
-      if (!(await git('fsck', '--no-progress').then(() => true, () => false))) rmSync(CLONE, { recursive: true, force: true });
+      // Only while the lock is ours: never under another process's fetch or push.
+      if (ours() && !(await git('fsck', '--no-progress').then(() => true, () => false))) rmSync(CLONE, { recursive: true, force: true });
     } finally { unlock(); rmSync(tmp, { recursive: true, force: true }); }
   } else if (viewer) throw new Error('Another Buildplan is publishing: try again in a minute.');
   if (viewer && failure) throw new Error(failure);
