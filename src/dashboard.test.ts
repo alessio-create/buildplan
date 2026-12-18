@@ -7,7 +7,7 @@ import { createServer } from 'node:http';
 import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { applyOp, newBoard, NotFound, type Board, type Card, type Widget } from './model.ts';
+import { applyOp, newBoard, NotFound, TILE_BYS, type Board, type Card, type Widget } from './model.ts';
 import { autoTitle, euro, hours, matches, NONE, PEOPLE, shares, tileData, weekOf } from './dashboard.ts';
 
 process.env.BUILDPLAN_HOME = mkdtempSync(join(tmpdir(), 'bp-dashboard-'));
@@ -91,6 +91,19 @@ test('priority and type splits; a card with two types counts in both, once in th
   assert.equal(run(b, 'label-type', 'cards').total, 6);
 });
 
+test('phase split: phases in the board order, a card with no phase under "No phase", a tile by phase saves', () => {
+  const { b } = known();
+  b.labels.push({ id: 'phasebuild0', name: 'Build', color: '#338ced', group: 'phase' }, { id: 'phaselaunch', name: 'Launch', color: '#00a888', group: 'phase' });
+  const on = (title: string, id: string) => b.cards.find((c) => c.title === title)!.labelIds.push(id);
+  on('A', 'phasebuild0'); on('C', 'phasebuild0'); on('B', 'phaselaunch'); on('F', 'phaselaunch');
+  assert.deepEqual(pairs(b, 'label-phase', 'hours'), [['Build', 22.5], ['Launch', 10], ['No phase', 6.5]]);
+  assert.deepEqual(pairs(b, 'label-phase', 'cards'), [['Build', 2], ['Launch', 2], ['No phase', 2]]);
+  assert.equal(autoTitle({ kind: 'bar', by: 'label-phase', measure: 'euro' }), 'Euro per phase');
+  const dash = b.views.find((v) => v.type === 'dashboard')!;
+  applyOp(b, { kind: 'view', viewId: dash.id, widgets: [{ id: 'tilephase01', kind: 'bar', by: 'label-phase', measure: 'euro' }] });
+  assert.deepEqual(dash.widgets!.map((w) => w.by), ['label-phase']);
+});
+
 test('due weeks against today, and their euro', () => {
   const { b } = known();
   assert.deepEqual(pairs(b, 'due-week', 'cards'), [['Overdue', 1], ['This week', 2], ['Next week', 1], ['Later', 1], ['No due date', 1]]);
@@ -151,7 +164,7 @@ test('filters: labels, people, columns; each set must match, any of its list', (
 });
 
 test('an empty board: no slices, every number 0', () => {
-  for (const by of ['column', 'label-priority', 'label-type', 'who', 'due-week'] as const) {
+  for (const by of TILE_BYS) {
     assert.deepEqual(tileData(newBoard('Empty'), 55, { by, measure: 'euro' }, {}, TODAY), { slices: [], total: 0, cards: 0, done: 0, items: 0, itemCards: 0, hourCards: 0 });
   }
 });
