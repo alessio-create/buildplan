@@ -3,7 +3,7 @@
 // Its dates come from the same schedule as the proposal and the Gantt (proposal.ts boardSchedule). Every sentence of it
 // is in PLAN_TEXT, in English and Italian. No prices, comments, activity, attachments or notes past a description's
 // first paragraph: the proposal's rule.
-import { applyOp, cardsIn, newId, type Board, type Card, type Label, type Op } from './model.ts';
+import { applyOp, cardsIn, daysOf, hoursADay, newId, type Board, type Card, type Label, type Op } from './model.ts';
 import { A, D, N, O, S, boardSchedule, byDay, longDate, noDash, short, startOf } from './proposal.ts';
 
 export type Lang = 'en' | 'it';
@@ -90,16 +90,16 @@ export function phasesOf(board: Board, cards: Card[], when: Map<string, { start:
 }
 
 /** The plan of `board` in `ws`, in `lang`, made on `today` (YYYY-MM-DD): what the Document view and its share show. */
-export function plan(ws: { name: string }, board: Board, options: { today: string; lang: Lang }): Plan {
+export function plan(ws: { name: string; hoursADay?: number }, board: Board, options: { today: string; lang: Lang }): Plan {
   const T = PLAN_TEXT[options.lang];
   const start = startOf(board, options.today);
-  const rows = boardSchedule(board, start);
+  const rows = boardSchedule(board, start, hoursADay(ws));
   const when = new Map(rows.map((r) => [r.card.id, r]));
   const cards = board.columns.flatMap((col) => cardsIn(board, col.id));
   const labelOf = (id: string) => board.labels.find((l) => l.id === id);
   const activity = (c: Card): PlanActivity => ({
     id: c.id, title: noDash(c.title), text: short(c.description, 600), steps: c.checklists.flatMap((l) => l.items.map((i) => noDash(i.text))),
-    ...((c.days ?? 0) > 0 && { days: c.days }), ...(when.has(c.id) && { start: when.get(c.id)!.start, last: when.get(c.id)!.last }), ...(c.who && { who: noDash(c.who) }),
+    ...(when.has(c.id) && { days: when.get(c.id)!.days, start: when.get(c.id)!.start, last: when.get(c.id)!.last }), ...(c.who && { who: noDash(c.who) }),
   });
   const billed = cards.filter((c) => (c.hours ?? 0) > 0);
   return {
@@ -110,7 +110,7 @@ export function plan(ws: { name: string }, board: Board, options: { today: strin
     })),
     yours: phasesOf(board, cards.filter((c) => !((c.hours ?? 0) > 0)), when).flatMap((g) => g.cards.map(activity)),
     questions: cards.flatMap((c): Plan['questions'] => (c.labelIds.some((id) => isResearch(labelOf(id))) ? [{ title: noDash(c.title), why: 'research' as const }]
-      : (c.days ?? 0) > 0 ? [] : [{ title: noDash(c.title), why: 'days' as const }])),
+      : daysOf(c, hoursADay(ws)) !== undefined ? [] : [{ title: noDash(c.title), why: 'days' as const }])),
   };
 }
 
@@ -161,14 +161,14 @@ export function withFirst(description: string, typed: string) {
  * phase to day one. One with no phase waits for the last activity with no phase; `wait` false (the client's own
  * activities): for nothing. Tried on a copy of the board first: anything refused throws and nothing is sent.
  */
-export function activityOps(b: Board, labelId: string | undefined, a: { title: string; hours?: number; days?: number }, today: string, wait = true): Op[] {
+export function activityOps(b: Board, labelId: string | undefined, a: { title: string; hours?: number; days?: number }, today: string, perDay: number, wait = true): Op[] {
   if (!b.columns.length) throw new Error('This board has no column: add one in the Kanban, then the activity.');
   const id = newId();
   const phases = b.labels.filter((l) => l.group === 'phase');
   const label = phases.find((l) => l.id === labelId);
   const before = label ? phases.slice(0, phases.indexOf(label) + 1) : [];
   const inPhase = (ls: typeof phases) => (c: Card) => (c.hours ?? 0) > 0 && (label ? c.labelIds.some((x) => ls.some((l) => l.id === x)) : !c.labelIds.some((x) => phases.some((l) => l.id === x)));
-  const rows = boardSchedule(b, startOf(b, today));
+  const rows = boardSchedule(b, startOf(b, today), perDay);
   const own = rows.filter((r) => inPhase(label ? [label] : [])(r.card));
   const last = (own.length ? own : label ? rows.filter((r) => inPhase(before)(r.card)) : []).reduce<typeof rows[number] | undefined>((x, r) => (!x || r.last > x.last ? r : x), undefined);
   const ops: Op[] = [

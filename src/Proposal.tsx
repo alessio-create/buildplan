@@ -9,7 +9,7 @@ import { ChartGantt, ChartPie, Columns3, Copy, Download, ExternalLink, FileText,
 import { StartDate, asModal } from './Bar.tsx';
 import { api, fileUrl, online } from './boards.ts';
 import type { OnlineEntry } from './online.ts';
-import { isImage, type Attachment, type Board, type Op, type View, type Workspace } from './model.ts';
+import { daysOf, hoursADay, isImage, type Attachment, type Board, type Op, type View, type Workspace } from './model.ts';
 import { SHARE_BASE, WARRANTY, article, euro, longDate, num, startOf, type Proposal } from './proposal.ts';
 import { PlanView } from './Plan.tsx';
 import { PLAN_TEXT, dayText, type Lang } from './plan.ts';
@@ -524,7 +524,7 @@ export function ShareDialog({ ws, board, view, onOp, onClose }: { ws: string; bo
     try { await navigator.clipboard.writeText(url); setSnapped((n) => n + 1); } catch { prompt('Copy this link', url); }
   };
 
-  const noDays = board.cards.filter((c) => !((c.days ?? 0) > 0)).length;
+  const noDays = board.cards.filter((c) => daysOf(c, hoursADay(w ?? undefined)) === undefined).length;
   const sum = w?.payments.reduce((a, b) => a + b, 0) ?? 100;
   const notes: ReactNode[] = !w || !s ? [] : s.kind === 'plan' ? [
     'The phases in time order, each activity with what it is, its steps, how long and when; the client\'s own activities apart; the open questions. Never prices, hours, comments, activity or files.',

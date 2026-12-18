@@ -63,15 +63,17 @@ test('hours and prices only in the proposal; the person only in the plan', () =>
   }
 });
 
-test('the Gantt: bars and dates by phase, the cards without days counted, never drawn', () => {
+test('the Gantt: bars and dates by phase (a card with hours and no days from its hours), the cards without days counted, never drawn', () => {
   const { ws, b, opts } = seeded();
   const g = buildShare('gantt', ws, b, opts) as GanttShare;
   assert.deepEqual(g.phases.map((p) => [p.name, p.color, p.bars.map((x) => [x.title, x.start, x.last, x.days, x.yours])]), [
     ['Analisi', '#0ea5e9', [['Requisiti', '2027-01-11', '2027-01-12', 2, false]]],
-    ['No phase', undefined, [['Testi', '2027-01-11', '2027-01-11', 1, true]]],
+    ['No phase', undefined, [['Contatti', '2027-01-11', '2027-01-11', 1, false], ['Testi', '2027-01-11', '2027-01-11', 1, true]]],
   ]);
   assert.equal(g.end, '2027-01-12');
-  assert.equal(g.undated, 1);
+  assert.equal(g.undated, 0, 'Contatti has 3 h: 1 day at 8 h a day');
+  applyOp(b, { kind: 'card', cardId: 'cont0001', days: 0 });
+  assert.equal((buildShare('gantt', ws, b, opts) as GanttShare).undated, 1, 'days 0: none, never drawn');
 });
 
 test('the board: every column, its cards\' titles, labels (phase first), due dates and checklist counts, nothing else', () => {

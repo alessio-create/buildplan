@@ -194,15 +194,19 @@ export function createWorkspace(raw: unknown): Workspace {
 export const renameWorkspace = (id: string, raw: unknown) => { const n = name(raw); change(id, (w) => { w.name = n; }); };
 /**
  * The workspace's price: euro an hour (0 to 10,000) and the payments, shares of the total that add up to 100 (at most 6;
- * none = paid in one go). What a shared proposal prices with.
+ * none = paid in one go), and the hours of work in a day (more than 0, at most 24; not sent: kept as it is), which a card
+ * with hours and no days is planned by. What a shared proposal prices and dates with.
  */
-export function priceWorkspace(id: string, rate: unknown, payments: unknown) {
+export function priceWorkspace(id: string, rate: unknown, payments: unknown, hoursADay?: unknown) {
   if (typeof rate !== 'number' || !Number.isFinite(rate) || rate < 0 || rate > 10_000) throw new Error('The rate is a number of euro an hour, 0 to 10,000.');
   if (!Array.isArray(payments) || payments.length > 6 || !payments.every((p) => typeof p === 'number' && Number.isFinite(p) && p > 0)
     || (payments.length && Math.abs(payments.reduce((a: number, b: number) => a + b, 0) - 100) > 1e-9)) {
     throw new Error('Payments are up to 6 shares of the total that add up to 100, e.g. 30 / 40 / 30.');
   }
-  change(id, (w) => { w.rate = rate; w.payments = payments as number[]; });
+  if (hoursADay !== undefined && (typeof hoursADay !== 'number' || !Number.isFinite(hoursADay) || hoursADay <= 0 || hoursADay > 24)) {
+    throw new Error('Hours a day are a number of hours, more than 0 and at most 24.');
+  }
+  change(id, (w) => { w.rate = rate; w.payments = payments as number[]; if (hoursADay !== undefined) w.hoursADay = hoursADay as number; });
 }
 export function deleteWorkspace(id: string) {
   withLock(() => {

@@ -103,7 +103,8 @@ export type Due = 'late' | 'week' | 'none';
 export interface Search { text?: string; labelIds?: string[]; who?: string[]; due?: Due[] }
 export const DUES: [Due, string][] = [['late', 'Late'], ['week', 'This week'], ['none', 'No date']];
 /** Lowercase, accents off: "citta" finds «Città». */
-const fold = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+/** Words compared with case and accents ignored: the find bar's and the dropdowns' search. */
+export const fold = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 /**
  * Does card `c` pass search `s` on `today` (YYYY-MM-DD)? Every word typed is in its title or description; each list
  * set (labels, people, due) holds the card's, any of the list, as the Dashboard's filters do. Late: due before today;

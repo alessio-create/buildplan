@@ -90,26 +90,34 @@ export function ConfirmDelete({ what, onDelete, onClose }: { what: Doomed; onDel
 }
 
 /**
- * A workspace's price, in its row: euro an hour and the payment shares ("30 / 40 / 30", adding up to 100; empty = paid in
- * one go). Save or Enter keeps it, Escape leaves it as it was. The server checks it again (server/store.ts priceWorkspace).
+ * A workspace's price, in its row: euro an hour, the payment shares ("30 / 40 / 30", adding up to 100; empty = paid in
+ * one go) and the hours of work in a day (a card with hours and no days is planned by them). Save or Enter keeps it,
+ * Escape leaves it as it was. The server checks it again (server/store.ts priceWorkspace).
  */
-function PriceFields({ w, onSave, onDone }: { w: WorkspaceInfo; onSave: (rate: number, payments: number[]) => void; onDone: () => void }) {
+function PriceFields({ w, onSave, onDone }: { w: WorkspaceInfo; onSave: (rate: number, payments: number[], hoursADay: number) => void; onDone: () => void }) {
   const [rate, setRate] = useState(String(w.rate));
   const [pay, setPay] = useState(w.payments.join(' / '));
+  const [perDay, setPerDay] = useState(String(w.hoursADay));
+  // Opened in the menu's scrolling list: the whole form comes into view, its Save row too.
+  const form = useRef<HTMLFormElement>(null);
+  useEffect(() => { form.current?.scrollIntoView({ block: 'nearest' }); }, []);
   const shares = pay.split(/[\s/,;%]+/).filter(Boolean).map(Number);
   const sum = shares.reduce((a, b) => a + b, 0);
   const rateOk = rate.trim() !== '' && Number(rate) >= 0 && Number(rate) <= 10_000;
   const payOk = shares.length <= 6 && shares.every((n) => n > 0) && (!shares.length || Math.abs(sum - 100) < 1e-9);
+  const perDayOk = perDay.trim() !== '' && Number(perDay) > 0 && Number(perDay) <= 24;
   return (
-    <form className="ws-price" aria-label={`Price of ${w.name}`}
-      onSubmit={(e) => { e.preventDefault(); if (rateOk && payOk) { onSave(Number(rate), shares); onDone(); } }}
+    <form ref={form} className="ws-price" aria-label={`Price of ${w.name}`}
+      onSubmit={(e) => { e.preventDefault(); if (rateOk && payOk && perDayOk) { onSave(Number(rate), shares, Number(perDay)); onDone(); } }}
       onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); onDone(); } }}>
       <label>Euro an hour<input type="number" min={0} max={10000} step="any" value={rate} autoFocus onChange={(e) => setRate(e.target.value)} /></label>
       <label>Payments, % of the total<input value={pay} placeholder="30 / 40 / 30" onChange={(e) => setPay(e.target.value)} /></label>
       <p className={payOk ? '' : 'error'}>{!payOk ? `They add up to ${sum}%. Use up to 6 shares that make 100, like 30 / 40 / 30.` : shares.length ? `${shares.length} payment${shares.length === 1 ? '' : 's'}, as a shared proposal lists them.` : 'Paid in one go.'}</p>
+      <label>Hours of work a day<input type="number" min={0} max={24} step="any" value={perDay} onChange={(e) => setPerDay(e.target.value)} /></label>
+      <p className={perDayOk ? '' : 'error'}>{perDayOk ? `A card with hours and no days is planned at ${Number(perDay)} h a day, in whole working days.` : 'Hours a day are more than 0 and at most 24, like 8.'}</p>
       <div className="ws-price-row">
         <button type="button" className="ghost small" onClick={onDone}>Cancel</button>
-        <button type="submit" className="primary small" disabled={!rateOk || !payOk}>Save</button>
+        <button type="submit" className="primary small" disabled={!rateOk || !payOk || !perDayOk}>Save</button>
       </div>
     </form>
   );
@@ -148,7 +156,7 @@ type Act =
 
 export default function BoardMenu(p: {
   close: () => void; list: WorkspaceInfo[] | null; error: string; open: Open | null; onShown: () => void;
-  onOpen: (o: Open) => void; onRenameWorkspace: (ws: string, name: string) => void; onPriceWorkspace: (ws: string, rate: number, payments: number[]) => void; onRenameBoard: (ws: string, board: string, name: string) => void;
+  onOpen: (o: Open) => void; onRenameWorkspace: (ws: string, name: string) => void; onPriceWorkspace: (ws: string, rate: number, payments: number[], hoursADay: number) => void; onRenameBoard: (ws: string, board: string, name: string) => void;
   onNewWorkspace: (name: string) => void; onNewBoard: (ws: string, name: string) => void; onAskDelete: (what: Doomed) => void;
   /** A new board in `ws` from board `from`, then opened (App). */
   onDuplicateBoard: (ws: string, from: string, name: string, cards: boolean) => void;
@@ -186,12 +194,12 @@ export default function BoardMenu(p: {
                   {wMode === 'more' && (
                     <div className="map-more">
                       <button className="pop-item compact" onClick={() => setAct({ kind: 'ws', id: w.id, mode: 'rename' })}><Pencil size={14} /> Rename</button>
-                      <button className="pop-item compact" onClick={() => setAct({ kind: 'ws', id: w.id, mode: 'price' })}><Euro size={14} /> Rate and payments<small>{w.rate} €/h · {w.payments.join(' / ') || 'one go'}</small></button>
+                      <button className="pop-item compact" onClick={() => setAct({ kind: 'ws', id: w.id, mode: 'price' })}><Euro size={14} /> Rate and payments<small>{w.rate} €/h · {w.payments.join(' / ') || 'one go'} · {w.hoursADay} h a day</small></button>
                       <button className="pop-item compact" onClick={() => setAct({ kind: 'new-board', ws: w.id })}><Plus size={14} /> New board</button>
                       <button className="pop-item compact danger" onClick={() => ask({ kind: 'workspace', ws: w.id, name: w.name, boards: w.boards.length })}><Trash2 size={14} /> Delete workspace</button>
                     </div>
                   )}
-                  {wMode === 'price' && <PriceFields w={w} onSave={(rate, payments) => p.onPriceWorkspace(w.id, rate, payments)} onDone={() => setAct(null)} />}
+                  {wMode === 'price' && <PriceFields w={w} onSave={(rate, payments, hours) => p.onPriceWorkspace(w.id, rate, payments, hours)} onDone={() => setAct(null)} />}
                 </div>
                 {w.boards.map((b) => {
                   const on = p.open?.ws === w.id && p.open.board === b.id;

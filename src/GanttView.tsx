@@ -6,7 +6,7 @@
 import { useRef, useState, type CSSProperties, type PointerEvent } from 'react';
 import { CalendarX2 } from 'lucide-react';
 import { Popover, StartDate, ViewTip, deliveryMeta, words } from './Bar.tsx';
-import { cardsIn, today, type Board, type Op } from './model.ts';
+import { cardsIn, daysOf, today, type Board, type Card, type Op } from './model.ts';
 import { phasesOf } from './plan.ts';
 import { boardSchedule, holidaysOf, startOf, workingDays } from './proposal.ts';
 import './gantt.css';
@@ -15,14 +15,16 @@ const DAY = 86400000;
 const dayN = (iso: string) => Date.parse(`${iso}T00:00:00Z`) / DAY;
 const isoOf = (n: number) => new Date(n * DAY).toISOString().slice(0, 10);
 const daysText = (n: number) => (n === 1 ? '1 day' : `${n} days`);
+/** A bar's length in words: "3 days", or "2 days from 14 h" when the card has hours and no days of its own. */
+const lengthText = (c: Card, days: number) => `${daysText(days)}${c.days === undefined ? ` from ${c.hours} h` : ''}`;
 
-export default function GanttView({ board, title, onOp, onOpenCard }: { board: Board; title: string; onOp: (op: Op) => void; onOpenCard: (id: string) => void }) {
+export default function GanttView({ board, perDay, title, onOp, onOpenCard }: { board: Board; perDay: number; title: string; onOp: (op: Op) => void; onOpenCard: (id: string) => void }) {
   const now = today();
   const start = startOf(board, now);
-  const rows = boardSchedule(board, start);
+  const rows = boardSchedule(board, start, perDay);
   const when = new Map(rows.map((r) => [r.card.id, r]));
   const groups = phasesOf(board, rows.map((r) => r.card), when);
-  const noDays = board.columns.flatMap((col) => cardsIn(board, col.id)).filter((c) => !((c.days ?? 0) > 0));
+  const noDays = board.columns.flatMap((col) => cardsIn(board, col.id)).filter((c) => daysOf(c, perDay) === undefined);
   const end = rows.reduce<string | undefined>((a, r) => (!a || r.last > a ? r.last : a), undefined);
   const holidays = holidaysOf(board, start);
 
@@ -59,7 +61,9 @@ export default function GanttView({ board, title, onOp, onOpenCard }: { board: B
       setDrag(null);
       if (!dragged.current) return;
       const days = Math.max(1, workingDays(first, at(u.clientX), holidays));
-      if (days !== board.cards.find((c) => c.id === id)?.days) onOp({ kind: 'card', cardId: id, days });
+      // compared with its days as planned (from its hours when it has none): letting go where it was changes nothing
+      const card = board.cards.find((c) => c.id === id);
+      if (card && days !== daysOf(card, perDay)) onOp({ kind: 'card', cardId: id, days });
     };
   };
 
@@ -76,7 +80,7 @@ export default function GanttView({ board, title, onOp, onOpenCard }: { board: B
                 <div className="pop-label">No days: not on the Gantt</div>
                 {noDays.length ? (
                   <>
-                    <p className="map-none">Open one and set its Days to put it on the plan.</p>
+                    <p className="map-none">Open one and set its Days or its Hours to put it on the plan.</p>
                     {noDays.map((c) => <button key={c.id} type="button" className="pop-item compact" onClick={() => onOpenCard(c.id)}><span className="gt-ell">{c.title}</span></button>)}
                   </>
                 ) : <p className="map-none">Every card has days.</p>}
@@ -113,11 +117,11 @@ export default function GanttView({ board, title, onOp, onOpenCard }: { board: B
                   return (
                     <div key={c.id} className="gt-row" data-card={c.id}>
                       <button type="button" className="gt-name" title={c.title} onClick={() => onOpenCard(c.id)}>{c.title}</button>
-                      <span className="gt-dates">{r.start === r.last ? words(r.start) : `${words(r.start)} to ${words(r.last)}`} · {daysText(c.days!)}{yours ? ' · client' : ''}</span>
+                      <span className="gt-dates">{r.start === r.last ? words(r.start) : `${words(r.start)} to ${words(r.last)}`} · {lengthText(c, r.days)}{yours ? ' · client' : ''}</span>
                       <div className="gt-track">
                         <button type="button" className={`gt-bar${yours ? ' yours' : ''}${drag?.id === c.id ? ' dragging' : ''}`}
                           style={{ left: pct(dayN(r.start)), width: `${((dayN(last) + 1 - dayN(r.start)) / span) * 100}%`, '--a': g.label?.color ?? '#ececec' } as CSSProperties}
-                          aria-label={`${c.title}: ${words(r.start)} to ${words(r.last)}, ${daysText(c.days!)}. Open the card`}
+                          aria-label={`${c.title}: ${words(r.start)} to ${words(r.last)}, ${lengthText(c, r.days)}. Open the card`}
                           onClick={() => { if (dragged.current) { dragged.current = false; return; } onOpenCard(c.id); }}>
                           {drag?.id === c.id && <span className="gt-readout">{daysText(Math.max(1, workingDays(r.start, last, holidays)))}</span>}
                           <span className="gt-handle" title="Drag to change its days" onPointerDown={(e) => grab(e, c.id, r.start)} />
@@ -132,7 +136,7 @@ export default function GanttView({ board, title, onOp, onOpenCard }: { board: B
           {rows.some((r) => !((r.card.hours ?? 0) > 0)) && <p className="gt-legend"><span><i />Your work, in its phase's colour</span><span><i className="yours" />The client's (no hours)</span></p>}
         </div>
       ) : (
-        <div className="board-empty"><b>Nothing to draw yet</b><span>A card with Days goes on the Gantt, from the start date, after the cards it waits for.</span></div>
+        <div className="board-empty"><b>Nothing to draw yet</b><span>A card with Days or Hours goes on the Gantt, from the start date, after the cards it waits for.</span></div>
       )}
     </section>
   );

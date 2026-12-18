@@ -156,7 +156,7 @@ test('timeline: a dependency on a card without days passes through to what that 
     return c.id;
   };
   const a = add('A', 2);
-  const mid = add('Senza giorni', null, [a]);
+  const mid = add('Senza giorni', 0, [a]); // days 0: no length, its hour aside
   add('C', 1, [mid]);
   const t = proposal(ws, b, { start: '2027-01-11', withBoard: false, today: '2026-12-17' }).timeline;
   assert.deepEqual(t.map((x) => [x.title, x.start, x.last]), [['A', '2027-01-11', '2027-01-12'], ['C', '2027-01-13', '2027-01-13']]);

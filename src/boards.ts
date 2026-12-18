@@ -36,7 +36,7 @@ export const api = {
   get: (ws: string) => call<Workspace>(`/${ws}`),
   createWorkspace: (name: string) => call<Workspace>('', 'POST', { name }),
   renameWorkspace: (ws: string, name: string) => call<object>(`/${ws}`, 'PATCH', { name }),
-  priceWorkspace: (ws: string, rate: number, payments: number[]) => call<object>(`/${ws}`, 'PATCH', { rate, payments }),
+  priceWorkspace: (ws: string, rate: number, payments: number[], hoursADay: number) => call<object>(`/${ws}`, 'PATCH', { rate, payments, hoursADay }),
   deleteWorkspace: (ws: string) => call<object>(`/${ws}`, 'DELETE'),
   createBoard: (ws: string, name: string) => call<Board>(`/${ws}/boards`, 'POST', { name }),
   /** A new board from `from`: its columns, labels and views, and with `cards` its cards (server/store.ts duplicateBoard). */

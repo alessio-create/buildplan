@@ -4,6 +4,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Check, Pencil, Plus, Trash2 } from 'lucide-react';
 import type { Doomed } from './BoardMenu.tsx';
+import { Pick } from './Pick.tsx';
 import { LABEL_COLORS, LABEL_MAX, ONE_OF, newId, toggledLabels, type Board, type Card, type Label, type Op } from './model.ts';
 import './labels.css';
 
@@ -42,9 +43,7 @@ function LabelForm({ board, draft, onDone, onOp, onAskDelete }: {
       <div className="lb-top">
         <input className="lb-name" autoFocus maxLength={LABEL_MAX} value={d.name} placeholder="Label name" aria-label="Label name" aria-invalid={!!error}
           onChange={(e) => setD({ ...d, name: e.target.value })} />
-        <select className="lb-group" value={d.group} aria-label="Group" onChange={(e) => setD({ ...d, group: e.target.value as Label['group'] })}>
-          {GROUPS.map(([g, n]) => <option key={g} value={g}>{n}</option>)}
-        </select>
+        <Pick className="lb-group" label="Group" value={d.group} groups={[{ options: GROUPS.map(([g, n]) => ({ value: g, label: n })) }]} onPick={(v) => setD({ ...d, group: v as Label['group'] })} />
       </div>
       <div className="lb-swatches" role="group" aria-label="Colour">
         {LABEL_COLORS.map(([hex, n]) => (

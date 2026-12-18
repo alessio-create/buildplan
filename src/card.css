@@ -28,6 +28,7 @@
 .cw h3 .ghost.small { margin-left: auto; text-transform: none; letter-spacing: 0; font-family: 'Inter Variable', system-ui, sans-serif; }
 .cw .cd-num { font: 500 11.5px 'JetBrains Mono Variable', ui-monospace, monospace; letter-spacing: 0; text-transform: none; color: var(--muted); }
 .cw .cd-num.all { color: var(--ok); }
+.cw .cd-derived { margin-top: -6px; font-size: 12px; color: var(--muted); }
 .cw .cd-hint { margin-top: -6px; font-size: 11.5px; line-height: 1.45; color: var(--muted); }
 .cw :is(input, select, textarea) { min-width: 0; }
 .cw :is(input[type='date'], select) { color-scheme: dark; }
@@ -65,10 +66,11 @@
 
 /* The properties column: labelled fields stacked, 34px high. */
 .cw .cw-side label, .cw .cw-side-label { display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: var(--muted); }
-.cw .cw-side :is(input:not([type='checkbox']), select) {
+.cw .cw-side :is(input:not([type='checkbox'], .pick-q), select) { /* .pick-q: a dropdown's search field, styled by its list */
   width: 100%; height: 34px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--raise); font-size: 13px; color: var(--text);
 }
 .cw .cw-side :is(input, select):focus { border-color: var(--line-strong); }
+.cw .cw-side .pick-btn { width: 100%; height: 34px; border-color: var(--line); }
 .cw .cw-side input::placeholder { color: var(--muted); }
 .cw .cw-two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
 .cw .cd-with-clear { display: flex; align-items: center; gap: 4px; min-width: 0; }
@@ -78,7 +80,7 @@
 .cw .cw-created { font-size: 12px; color: var(--muted); }
 .cw .cw-side-foot .danger { margin-left: -8px; color: var(--danger); }
 
-/* Waits for: the cards as chips (a click opens one), then a select to add one. */
+/* Waits for: the cards as chips (a click opens one), then a searchable dropdown to add one. */
 .cw .cd-chips { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
 .cw .cd-dep { display: inline-flex; align-items: center; max-width: 100%; height: 26px; border-radius: 8px; border: 1px solid var(--line); background: var(--raise); }
 .cw .cd-dep-name {
@@ -87,7 +89,8 @@
 .cw .cd-dep-name:hover { text-decoration: underline; text-underline-offset: 2px; }
 .cw .cd-dep-x { flex: none; display: grid; place-items: center; width: 22px; height: 22px; margin-right: 2px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--muted); }
 .cw .cd-dep-x:hover { background: var(--hover); color: var(--text); }
-.cw .cw-side .cd-dep-add { color: var(--muted); }
+.cw .cw-side .cd-dep-add { border-style: dashed; border-color: var(--line-strong); color: var(--muted); } /* dashed: add here */
+.cw .cw-side .cd-dep-add:hover, .cw .cw-side .cd-dep-add[aria-expanded='true'] { color: var(--text); }
 
 /* Description: read as formatted text, a click edits it. It and the comment boxes are the window's tonal fields. */
 .cw :is(.cd-desc, .cw-comment) {
@@ -162,16 +165,14 @@
 .cw .cd-add-row .cd-copy {
   max-width: 100%; height: 26px; padding: 0 8px; border-radius: 8px; border: 1px solid var(--line); background: none; font-size: 12px; color: var(--muted);
 }
-.cw .cd-add-row .cd-copy:hover, .cw .cd-add-row .cd-copy:focus { color: var(--text); border-color: var(--line-strong); }
+.cw .cd-add-row .cd-copy:hover, .cw .cd-add-row .cd-copy[aria-expanded='true'] { color: var(--text); border-color: var(--line-strong); }
 .cw-pick.cd-menu { width: 232px; }
 .cw-pick .cw-pick-item svg { flex: none; color: var(--muted); }
 .cw-pick .cw-pick-item:disabled { color: var(--faint); }
 .cw-pick .cw-pick-item:disabled:hover { background: none; }
 .cw-pick .cw-pick-item.danger, .cw-pick .cw-pick-item.danger svg { color: var(--danger); }
 .cw-pick .cd-menu-move { display: flex; flex-direction: column; gap: 6px; margin-bottom: 4px; padding: 6px 9px 10px; border-bottom: 1px solid var(--line); font-size: 12px; color: var(--muted); }
-.cw-pick .cd-menu-move select {
-  width: 100%; height: 30px; padding: 0 6px; border-radius: 8px; border: 1px solid var(--line-strong); background: var(--raise); color: var(--text); font-size: 13px; color-scheme: dark;
-}
+.cw-pick .cd-menu-move .pick-btn { width: 100%; height: 30px; }
 .cw .cd-list .cd-add-item { height: 32px; padding: 0 8px; border: 1px dashed var(--line); border-radius: 8px; background: none; font-size: 13px; }
 .cw .cd-list .cd-add-item:focus { border-style: solid; border-color: var(--line-strong); background: var(--raise); }
 .cw .cd-list .cd-add-item::placeholder { color: var(--muted); }
