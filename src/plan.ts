@@ -50,7 +50,7 @@ export const PLAN_TEXT = {
     steps: 'Steps', who: 'Who', days: (n: number) => (n === 1 ? '1 working day' : `${num(n, 'en')} working days`),
     when: (s: string, l: string) => (s === l ? `on ${s}` : `from ${s} to ${l}`), noDates: 'Dates to be set',
     yours: 'What you will do', yoursNote: 'These activities are in your hands: the work waits for them where the plan needs them.',
-    questions: 'Open questions', research: 'to be researched before it can be planned', noDays: 'how long it takes is not set yet',
+    questions: 'Open questions', research: 'to be researched: what it finds can change the plan', noDays: 'how long it takes is not set yet',
     foot: 'Plan prepared with Buildplan.', bad: 'This link is not valid or is incomplete: ask whoever sent it to send it again.', print: 'Download PDF',
     about: (board: string, client: string, phases: string[]) => (phases.length
       ? `The ${board} project for ${client} runs in ${phases.length === 1 ? 'one phase' : `${phases.length} phases`}: ${list(phases, 'and')}.`
@@ -72,7 +72,7 @@ export const PLAN_TEXT = {
     steps: 'Passaggi', who: 'Chi', days: (n: number) => (n === 1 ? '1 giorno lavorativo' : `${num(n, 'it')} giorni lavorativi`),
     when: (s: string, l: string) => elide(s === l ? `il ${s}` : `dal ${s} al ${l}`), noDates: 'Date da definire',
     yours: 'A cura vostra', yoursNote: 'Attività che restano a voi: il lavoro le attende dove il piano ne ha bisogno.',
-    questions: 'Domande aperte', research: 'da approfondire prima di poterla pianificare', noDays: 'la durata non è ancora stabilita',
+    questions: 'Domande aperte', research: 'da approfondire: quello che emerge può cambiare il piano', noDays: 'la durata non è ancora stabilita',
     foot: 'Piano preparato con Buildplan.', bad: 'Questo link non è valido o è incompleto: chiedete a chi ve l\'ha mandato di inviarlo di nuovo.', print: 'Scarica PDF',
     about: (board: string, client: string, phases: string[]) => (phases.length
       ? `Il progetto ${board} per ${client} si svolge in ${phases.length === 1 ? 'una fase' : `${phases.length} fasi`}: ${list(phases, 'e')}.`
@@ -154,7 +154,7 @@ export function plan(ws: { name: string; hoursADay?: number; rate?: number; paym
   // Milestones: each phase's last day, then the cards named or labelled so, all by date (undated last).
   const milestones: Plan['milestones'] = [
     ...phases.flatMap((f) => (f.labelId && f.last ? [{ title: f.name, date: f.last, end: true as const }] : [])),
-    ...cards.filter((c) => isMilestone(c, labelOf)).map((c) => ({ title: noDash(c.title.trim().replace(/^(milestone|traguardo)\s*[:.,-]?\s*(?=\S)/i, '')), ...((when.get(c.id)?.last ?? c.due) && { date: when.get(c.id)?.last ?? c.due }) })),
+    ...cards.filter((c) => isMilestone(c, labelOf)).map((c) => ({ title: noDash(c.title.trim().replace(/^(milestone|traguardo)\s*[:.,-]?\s*(?=\S)/i, '').replace(/^./, (x) => x.toUpperCase())), ...((when.get(c.id)?.last ?? c.due) && { date: when.get(c.id)?.last ?? c.due }) })),
   ].sort((x, y) => byDay(x.date, y.date));
   // Next steps: what is under way now, then what starts first from today on (not done, not under way).
   const column = (c: Card) => board.columns.find((col) => col.id === c.columnId)?.name.trim() ?? '';

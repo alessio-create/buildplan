@@ -87,7 +87,7 @@ The board's "…" in the board menu > **Duplicate board**: a name (`<board> copy
 4. **Milestones**: the end of each phase, and the cards titled or labelled Milestone (or Traguardo), by date; the last one says Delivery.
 5. **The work, phase by phase**: the phases in the order the work happens, each activity with what it is (the first paragraph of its description: keep internal notes after it), its steps (its checklist items, without ticks), how long and when, and who if set.
 6. **What you will do**: the cards without hours, the client's own activities.
-7. **Open questions**: a card labelled Ricerca (or Research), or with no days.
+7. **Open questions**: a card labelled Ricerca (or Research), said as something whose outcome can change the plan, or a card with no days; never one already done (In produzione, Done).
 8. **Price and payments**, only when **Prices** is on (in the plan's bar, or in Share; off until you switch it on): the hours and euro of each phase at the workspace's rate, the total, the payments (the workspace's split, 30 / 40 / 30 with their moments, the last taking the rounding cents) and the VAT and warranty lines.
 9. **Next steps**: what is in progress now (the cards in In corso, or In progress), then what starts first from today on.
 

@@ -258,7 +258,7 @@ test('the plan\'s sections on a seeded board: description, milestones, next step
   assert.deepEqual(p.milestones, [
     { title: 'Analisi', date: '2027-01-12', end: true },
     { title: 'Sviluppo', date: '2027-01-15', end: true },
-    { title: 'go live', date: '2027-01-18' },
+    { title: 'Go live', date: '2027-01-18' },
   ]);
   assert.deepEqual(p.next, [
     { title: 'Requisiti', start: '2027-01-11', last: '2027-01-12', now: true },
