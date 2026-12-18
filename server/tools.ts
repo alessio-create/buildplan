@@ -378,7 +378,7 @@ export const TOOLS: Record<string, Tool> = {
     },
   },
   create_board: {
-    description: `Make a board with the ticket columns (Ricevuto, In coda, In corso, Serve feedback, Staging, Da rilasciare, In produzione, In attesa) and the priority and type labels, in a workspace given by name: made too when there is none. Then create_cards fills it. ${NO_DELETE}`,
+    description: `Make a board with the ticket columns (Ricevuto, In coda, In corso, Serve feedback, Staging, Da rilasciare, In produzione, In attesa), the priority and type labels and the four views every board has (Kanban, Gantt, Dashboard, Plan), in a workspace given by name: made too when there is none. Then create_cards fills it. ${NO_DELETE}`,
     input: { workspace: z.string().describe('Workspace name (the client); made when missing'), board: z.string().describe('The new board name') },
     write: true,
     run: (a, s) => {
@@ -388,7 +388,7 @@ export const TOOLS: Record<string, Tool> = {
       if (twin) throw new Error(`${ws[0].name} already has a board «${twin.name}» [${twin.id}]: add to it with create_cards, or pick another name.`);
       const w = ws[0] ?? createWorkspace(a.workspace);
       const b = createBoard(w.id, a.board);
-      return `${ws[0] ? '' : `Made workspace ${w.name} [${w.id}]. `}Made board ${b.name} [${b.id}] in ${w.name}. Columns: ${names(b.columns)}. Labels: ${names(b.labels)}.`;
+      return `${ws[0] ? '' : `Made workspace ${w.name} [${w.id}]. `}Made board ${b.name} [${b.id}] in ${w.name}. Columns: ${names(b.columns)}. Labels: ${names(b.labels)}. Views: ${names(b.views)}.`;
     },
   },
   create_label: {

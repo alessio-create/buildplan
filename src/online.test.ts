@@ -23,7 +23,6 @@ function seeded() {
   applyOp(b, { kind: 'addChecklist', cardId: 'card0001', title: 'Passi', id: 'list0001' });
   applyOp(b, { kind: 'addItem', cardId: 'card0001', checklistId: 'list0001', text: 'Google', id: 'item0001' });
   applyOp(b, { kind: 'addItem', cardId: 'card0001', checklistId: 'list0001', text: 'Email', id: 'item0002' });
-  applyOp(b, { kind: 'addView', name: 'Numbers', type: 'dashboard', id: 'dash0001' });
   return { ws, b };
 }
 const opts = (b: Board, lang: 'en' | 'it' = 'en') => ({ today: '2026-12-17', start: b.start!, lang, withBoard: true, dashboard: b.views.find((v) => v.type === 'dashboard') });

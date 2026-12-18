@@ -147,8 +147,7 @@ test('no shared page carries an agent: every kind built from a board that agents
   applyLogged(b, { kind: 'addCard', columnId: b.columns[0].id, title: 'Slots', id: 'slot0001' }, 'Codex', 'codex');
   applyLogged(b, { kind: 'card', cardId: 'slot0001', hours: 4, days: 1 }, 'Gemini', 'gemini');
   applyLogged(b, { kind: 'addComment', cardId: 'slot0001', author: 'Claude', text: 'Checked', id: 'cmt00001' }, 'Claude', 'claude');
-  applyLogged(b, { kind: 'addView', name: 'Numbers', type: 'dashboard', id: 'dash0001' }, 'Claude', 'claude');
-  const opts = { today: '2026-12-18', start: '2027-01-11', lang: 'en' as const, withBoard: true, dashboard: b.views.find((v) => v.id === 'dash0001') };
+  const opts = { today: '2026-12-18', start: '2027-01-11', lang: 'en' as const, withBoard: true, dashboard: b.views.find((v) => v.type === 'dashboard') };
   for (const kind of ['plan', 'proposal', 'gantt', 'board', 'dashboard'] as const) {
     const json = JSON.stringify(buildShare(kind, ws, b, opts));
     assert.ok(!json.includes('"agent"'), `${kind} has an agent field`);

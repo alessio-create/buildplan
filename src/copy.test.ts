@@ -1,6 +1,6 @@
 // A new board from another (src/model.ts boardCopy, server/store.ts duplicateBoard), the Gantt and Document views and the
-// board's start date (addView, view, start), and files written before them: they load, take the new views and keep a view
-// or a label group of a kind this version does not know.
+// board's start date (view, start), and files written before them: they load, take the four views (fixViews) and keep a
+// label group of a kind this version does not know.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -30,14 +30,14 @@ function full() {
   applyLogged(b, { kind: 'addComment', cardId: 'home1111', author: 'Alessio', text: 'Ok', id: 'comm1111' }, 'Alessio');
   applyOp(b, { kind: 'addAttachment', cardId: 'logo1111', id: 'file1111', name: 'logo.png', type: 'image/png', size: 10, by: 'Alessio' });
   applyOp(b, { kind: 'card', cardId: 'logo1111', cover: 'file1111' });
-  applyOp(b, { kind: 'addView', name: 'Numbers', type: 'dashboard', id: 'dash1111' });
-  applyOp(b, { kind: 'view', viewId: 'dash1111', filter: { labelIds: [lab('Alta')], columnIds: [col('In coda')], who: ['Giuseppe'] } });
+  // a Dashboard filter as a file from before phase 16 holds it (the app no longer sets one)
+  b.views.find((v) => v.type === 'dashboard')!.filter = { labelIds: [lab('Alta')], columnIds: [col('In coda')], who: ['Giuseppe'] };
   return b;
 }
 const allIds = (b: Board) => [b.id, ...b.columns, ...b.labels, ...b.views, ...b.views.flatMap((v) => v.widgets ?? []), ...b.cards,
   ...b.cards.flatMap((c) => [...c.checklists, ...c.checklists.flatMap((l) => l.items)])].map((x) => (typeof x === 'string' ? x : x.id));
 
-test('a board made from another has its columns, labels and views (filters and tiles) under new ids, and no cards unasked', () => {
+test('a board made from another has its columns, labels and views (tiles, no filter) under new ids, and no cards unasked', () => {
   const from = full();
   const was = structuredClone(from);
   const b = boardCopy(from, 'Sito Bianchi', false, 'Alessio');
@@ -51,7 +51,7 @@ test('a board made from another has its columns, labels and views (filters and t
   const old = new Set(allIds(from));
   assert.ok(allIds(b).every((id) => !old.has(id)), 'every id is new');
   const dash = b.views.find((v) => v.type === 'dashboard')!;
-  assert.deepEqual(dash.filter, { labelIds: [b.labels.find((l) => l.name === 'Alta')!.id], columnIds: [b.columns.find((c) => c.name === 'In coda')!.id], who: ['Giuseppe'] });
+  assert.deepEqual(dash.filter, {}, 'a view\'s old filter is not copied: the app reads none');
 });
 
 test('with its cards: new ids, same columns, order, fields, labels and waits; checklists unticked; no comments, files, cover or old activity', () => {
@@ -93,24 +93,19 @@ test('the store makes the copy right after its board, under the lock; the source
   assert.throws(() => store.duplicateBoard('nothere1', src.id, 'X', true), store.NotFound);
 });
 
-test('a Gantt and a Document view are added, renamed and deleted like the others; only a Document has a language', () => {
+test('a board has its Gantt and its Plan; only a Document has a language, only a Dashboard tiles', () => {
   const b = newBoard('Plan');
-  applyOp(b, { kind: 'addView', name: ' Gantt ', type: 'gantt', id: 'gantt111' });
-  applyOp(b, { kind: 'addView', name: 'Piano', type: 'document', id: 'docu1111' });
-  assert.deepEqual(b.views.slice(1), [{ id: 'gantt111', name: 'Gantt', type: 'gantt', filter: {} }, { id: 'docu1111', name: 'Piano', type: 'document', filter: {} }]);
-  applyOp(b, { kind: 'view', viewId: 'docu1111', lang: 'it' });
-  assert.equal(b.views[2].lang, 'it');
-  applyOp(b, { kind: 'view', viewId: 'docu1111', lang: 'en' });
-  assert.equal(b.views[2].lang, undefined, 'English is the default: nothing kept');
+  const gantt = b.views.find((v) => v.type === 'gantt')!.id, doc = b.views.find((v) => v.type === 'document')!.id;
+  assert.deepEqual(b.views.slice(1, 4).map((v) => [v.name, v.type]), [['Gantt', 'gantt'], ['Dashboard', 'dashboard'], ['Plan', 'document']]);
+  applyOp(b, { kind: 'view', viewId: doc, lang: 'it' });
+  assert.equal(b.views[3].lang, 'it');
+  applyOp(b, { kind: 'view', viewId: doc, lang: 'en' });
+  assert.equal(b.views[3].lang, undefined, 'English is the default: nothing kept');
   const same = structuredClone(b);
-  assert.throws(() => applyOp(b, { kind: 'view', viewId: 'gantt111', name: 'X', lang: 'it' }), /Only a Document has a language/);
-  assert.throws(() => applyOp(b, { kind: 'view', viewId: 'docu1111', lang: 'fr' as 'it' }), /Only a Document has a language/);
-  assert.throws(() => applyOp(b, { kind: 'view', viewId: 'docu1111', widgets: [] }), /Only a Dashboard/);
-  assert.throws(() => applyOp(b, { kind: 'addView', name: 'L', type: 'list' as 'kanban' }), /Kanban, a Dashboard, a Gantt or a Document/);
+  assert.throws(() => applyOp(b, { kind: 'view', viewId: gantt, lang: 'it' }), /Only a Document has a language/);
+  assert.throws(() => applyOp(b, { kind: 'view', viewId: doc, lang: 'fr' as 'it' }), /Only a Document has a language/);
+  assert.throws(() => applyOp(b, { kind: 'view', viewId: doc, widgets: [] }), /Only a Dashboard/);
   assert.deepEqual(b, same, 'a refusal changes nothing');
-  applyOp(b, { kind: 'deleteView', viewId: 'gantt111' });
-  applyOp(b, { kind: 'deleteView', viewId: 'docu1111' });
-  assert.equal(b.views.length, 1);
 });
 
 test('the board\'s start date: set to a day that exists, cleared with null; never on a card\'s activity', () => {
@@ -124,7 +119,7 @@ test('the board\'s start date: set to a day that exists, cleared with null; neve
   assert.equal('start' in b, false);
 });
 
-// A workspace as Buildplan 0.1.0 wrote it: no Gantt or Document view, no phase label, an itemToCard description.
+// A workspace as Buildplan 0.1.0 wrote it: no Gantt or Document view, no phase label, an itemToCard description, a filtered Dashboard.
 const OLD = {
   id: 'oldws0001', name: 'Studio Vecchio', color: '#3b82f6', rate: 55, payments: [30, 40, 30],
   boards: [{
@@ -139,35 +134,34 @@ const OLD = {
   }],
 };
 
-test('a file from 0.1.0 loads, keeps a colour outside the palette, takes the new views, a phase label and a start, and its labels change', () => {
+test('a file from 0.1.0 loads, keeps a colour outside the palette, takes the four views, a phase label and a start, and its labels change', () => {
   mkdirSync(join(home, 'workspaces'), { recursive: true });
   const file = join(home, 'workspaces', 'oldws0001.json');
   writeFileSync(file, JSON.stringify(OLD));
   const w = store.readWorkspace('oldws0001')!;
-  assert.deepEqual(w, OLD);
-  store.changeBoard('oldws0001', 'oldboard01', { kind: 'addView', name: 'Gantt', type: 'gantt', id: 'newgant001' });
-  store.changeBoard('oldws0001', 'oldboard01', { kind: 'addView', name: 'Plan', type: 'document', id: 'newdocu001' });
+  assert.deepEqual({ ...w, boards: [{ ...w.boards[0], views: OLD.boards[0].views }] }, OLD, 'only the views are made the four');
+  assert.deepEqual(w.boards[0].views.map((v) => [v.id, v.type]), [['oldview001', 'kanban'], ['gantoldboard01', 'gantt'], ['oldview002', 'dashboard'], ['docuoldboard01', 'document']]);
   store.changeBoard('oldws0001', 'oldboard01', { kind: 'addLabel', name: 'Analisi', color: '#0ea5e9', group: 'phase', id: 'newphas001' });
   store.changeBoard('oldws0001', 'oldboard01', { kind: 'start', start: '2027-01-11' });
   store.changeBoard('oldws0001', 'oldboard01', { kind: 'label', labelId: 'oldlab0002', name: 'Mio' }); // its colour, not in the palette, is kept
   store.changeBoard('oldws0001', 'oldboard01', { kind: 'deleteLabel', labelId: 'oldlab0001' });
   const b = store.readWorkspace('oldws0001')!.boards[0];
-  assert.deepEqual(b.views.map((v) => v.type), ['kanban', 'dashboard', 'gantt', 'document']);
+  assert.deepEqual(b.views.map((v) => v.type), ['kanban', 'gantt', 'dashboard', 'document']);
   assert.equal(b.start, '2027-01-11');
   assert.deepEqual(b.labels, [{ id: 'oldlab0002', name: 'Mio', color: '#a3e635', group: 'other' }, { id: 'newphas001', name: 'Analisi', color: '#0ea5e9', group: 'phase' }]);
   assert.deepEqual(b.cards[0].labelIds, ['oldlab0002']);
   assert.equal(b.cards[0].description, 'From the checklist «A» of «B»', 'old text is the person\'s now: never rewritten');
-  assert.deepEqual(b.views[1].filter, { labelIds: ['oldlab0002'] });
+  assert.deepEqual(b.views[2].filter, { labelIds: ['oldlab0002'] }, 'its old filter kept in the file, for its online shares made before');
 });
 
-test('a view or a label group of a kind a newer Buildplan made loads and is kept on save; a malformed one is still refused', () => {
+test('a label group of a kind a newer Buildplan made loads and is kept on save; a view of a kind this version has not is dropped; a malformed one is refused', () => {
   const newer = structuredClone(OLD);
   newer.boards[0].views.push({ id: 'timeline01', name: 'Timeline', type: 'timeline', filter: {} });
   newer.boards[0].labels.push({ id: 'milestone1', name: 'Milestone', color: '#3b82f6', group: 'milestone' });
   writeFileSync(join(home, 'workspaces', 'oldws0001.json'), JSON.stringify(newer));
   store.renameBoard('oldws0001', 'oldboard01', 'App 2');
   const saved = JSON.parse(readFileSync(join(home, 'workspaces', 'oldws0001.json'), 'utf8'));
-  assert.deepEqual(saved.boards[0].views.at(-1), { id: 'timeline01', name: 'Timeline', type: 'timeline', filter: {} });
+  assert.deepEqual(saved.boards[0].views.map((v: { type: string }) => v.type), ['kanban', 'gantt', 'dashboard', 'document']);
   assert.equal(saved.boards[0].labels.at(-1).group, 'milestone');
   for (const type of ['', 'Kanban', 'a b', 42]) {
     const bad = structuredClone(OLD) as { boards: { views: { type: unknown }[] }[] };

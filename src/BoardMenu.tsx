@@ -53,7 +53,7 @@ export function NameField({ value, onSave, onDone, label, className = '', placeh
 export type Doomed = { kind: 'workspace'; ws: string; name: string; boards: number } | { kind: 'board'; ws: string; board: string; name: string }
   | { kind: 'card'; card: string; name: string } | { kind: 'column'; column: string; name: string; cards: number }
   | { kind: 'checklist'; card: string; checklist: string; name: string; items: number } | { kind: 'comment'; card: string; comment: string; name: string }
-  | { kind: 'view'; view: string; name: string } | { kind: 'attachment'; card: string; attachment: string; name: string }
+  | { kind: 'attachment'; card: string; attachment: string; name: string }
   | { kind: 'label'; label: string; name: string; cards: number };
 
 /** Delete, asked in a dialog of the browser's own: Tab stays inside, Escape or Cancel keeps it. */
@@ -73,7 +73,7 @@ export function ConfirmDelete({ what, onDelete, onClose }: { what: Doomed; onDel
   const tail = what.kind === 'board' ? 'and every card on it'
     : what.kind === 'workspace' && what.boards ? `and its ${what.boards === 1 ? 'board' : `${what.boards} boards`}, with every card on them,`
       : what.kind === 'checklist' ? `and its ${what.items === 1 ? 'item' : `${what.items} items`}` : '';
-  const where = what.kind === 'workspace' || what.kind === 'board' ? 'from this computer' : what.kind === 'card' || what.kind === 'view' ? 'from this board' : 'from this card';
+  const where = what.kind === 'workspace' || what.kind === 'board' ? 'from this computer' : what.kind === 'card' ? 'from this board' : 'from this card';
   return (
     <dialog ref={asModal} className="modal-back" aria-label={`Delete ${what.name}?`} onClose={onClose} onClick={onClose}>
       <form method="dialog" className="modal confirm" onClick={(e) => e.stopPropagation()} onSubmit={(e) => { e.preventDefault(); onDelete(); }}>

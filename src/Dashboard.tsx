@@ -1,16 +1,16 @@
 // The board's views and the Dashboard view.
-// ViewTabs, in the middle of the top bar: the board's saved views as tabs, each with a × to delete it, dragged (or Alt + arrows)
-// to another place, renamed with a double click; "…" renames, moves or deletes any of them; "+ View" adds a Kanban, a
-// Dashboard, a Gantt or a Plan (never deleting the board's last Kanban view, src/model.ts).
+// ViewTabs, in the middle of the top bar: the board's four views (Kanban, Gantt, Dashboard, Plan: src/model.ts
+// FIXED_VIEWS) as tabs with fixed names, dragged (or Alt + left and right) to another place; never added, renamed or deleted.
 // Dashboard: tiles over the dot grid, like an Airtable interface. Each tile's numbers come from tileData (src/dashboard.ts);
-// here they are only drawn, in plain SVG and CSS. The filter row above the tiles scopes every tile; it is saved in the view.
+// here they are only drawn, in plain SVG and CSS. The filter bar (Filters.tsx), the board's, scopes every tile.
 // Every change is an Op ({ kind: 'view' }), applied at once by App and saved by the server.
 import { useState, type ReactNode } from 'react';
-import { CalendarClock, ChartBar, ChartGantt, ChartPie, Check, ChevronDown, ChevronUp, Columns3, Ellipsis, FileText, ListChecks, Pencil, Plus, Sigma, Tag, Trash2, Users, X, type LucideIcon } from 'lucide-react';
+import { ChartBar, ChartGantt, ChartPie, Check, Ellipsis, FileText, ListChecks, Pencil, Plus, Sigma, Trash2 } from 'lucide-react';
 import { Popover } from './Bar.tsx';
-import { NameField, type Doomed } from './BoardMenu.tsx';
+import { NameField } from './BoardMenu.tsx';
+import { FilterBar } from './Filters.tsx';
 import { Pick } from './Pick.tsx';
-import { BYS, KINDS, MEASURES, autoTitle, euro, measured, people, shares, tileData, type TileData } from './dashboard.ts';
+import { BYS, KINDS, MEASURES, autoTitle, countText, euro, measured, searching, shares, tileData, type Search, type TileData } from './dashboard.ts';
 import { newId, type Board, type Op, type View, type Widget } from './model.ts';
 import './dashboard.css';
 
@@ -24,35 +24,13 @@ const NEW_TILE: Record<Widget['kind'], Omit<Widget, 'id' | 'kind'>> = {
 
 // ---------- The views, in the top bar ----------
 
-/** Each kind of view: its icon, the name a new one gets, what it is in a line ("+ View" lists them). */
-const VIEW_KINDS: [Exclude<View['type'], 'list'>, string, string][] = [
-  ['kanban', 'Kanban', 'cards in columns'], ['dashboard', 'Dashboard', 'tiles of numbers'],
-  ['gantt', 'Gantt', 'cards over working days'], ['document', 'Plan', 'the document for the client'],
-];
 const viewIcon = (type: View['type'], size = 14) => (type === 'dashboard' ? <ChartPie size={size} /> : type === 'gantt' ? <ChartGantt size={size} /> : type === 'document' ? <FileText size={size} /> : <ColumnsIcon />);
 
 /**
- * The board's views as tabs. A tab shows a × on hover or keyboard focus to delete it (asked first); drag a tab to move it
- * (a line shows where it lands), or Alt + left and right on a focused tab; double-click it to rename it where it stands.
- * "…" lists every view to rename, move or delete, the way on a phone; "+ View" adds one of the four kinds, opens it and
- * puts its name in a field. The board's last Kanban stays (src/model.ts): it has no ×, and its Delete is off. The order
- * is the board's (the view op's index), saved like any change.
+ * The board's four views as tabs. Drag a tab to move it (a line shows where it lands), or Alt + left and right on a
+ * focused tab. The order is the board's (the view op's index), saved like any change.
  */
-export function ViewTabs({ board, current, onPick, onOp, onAskDelete }: {
-  board: Board; current: View; onPick: (id: string) => void; onOp: (op: Op) => void; onAskDelete: (what: Doomed) => void;
-}) {
-  const [renaming, setRenaming] = useState<string | null>(null); // the tab whose name is in a field
-  const [listRenaming, setListRenaming] = useState<string | null>(null); // the row of "…" whose name is in a field
-  const kept = (v: View) => v.type === 'kanban' && board.views.filter((x) => x.type === 'kanban').length === 1;
-  const add = (type: Exclude<View['type'], 'list'>) => {
-    const id = newId();
-    const name = VIEW_KINDS.find(([t]) => t === type)![1];
-    const n = board.views.filter((v) => v.type === type).length;
-    onOp({ kind: 'addView', name: n ? `${name} ${n + 1}` : name, type, id });
-    onPick(id);
-    setRenaming(id);
-  };
-  const ask = (v: View) => onAskDelete({ kind: 'view', view: v.id, name: v.name });
+export function ViewTabs({ board, current, onPick, onOp }: { board: Board; current: View; onPick: (id: string) => void; onOp: (op: Op) => void }) {
   /** The tab being dragged, and where it would land: before or after the tab under the pointer. */
   const [drag, setDrag] = useState<{ id: string; over?: string; after?: boolean } | null>(null);
   /** Move view `v` to `to` among the views, its tab keeping the focus. */
@@ -73,62 +51,26 @@ export function ViewTabs({ board, current, onPick, onOp, onAskDelete }: {
   return (
     <nav className="view-tabs" aria-label="Views">
       <div className="seg views" role="tablist">
-        {board.views.map((v) => (v.id === renaming
-          ? <NameField key={v.id} value={v.name} label="View name" className="view-name-field" autoFocus
-            onSave={(name) => onOp({ kind: 'view', viewId: v.id, name })} onDone={() => setRenaming(null)} />
-          : (
-            <div key={v.id} data-view={v.id} draggable
-              className={`view-tab${v.id === current.id ? ' on' : ''}${drag?.id === v.id ? ' dragging' : ''}${drag?.over === v.id && drag.id !== v.id ? (drag.after ? ' drop-after' : ' drop-before') : ''}`}
-              onDragStart={(e) => { e.dataTransfer.setData('text/plain', v.name); e.dataTransfer.effectAllowed = 'move'; setDrag({ id: v.id }); }}
-              onDragOver={(e) => {
-                if (!drag) return;
-                e.preventDefault();
-                const r = e.currentTarget.getBoundingClientRect(), after = e.clientX > r.left + r.width / 2;
-                if (drag.over !== v.id || drag.after !== after) setDrag({ ...drag, over: v.id, after });
-              }}
-              onDrop={(e) => { e.preventDefault(); if (drag) drop(v, e.clientX > e.currentTarget.getBoundingClientRect().left + e.currentTarget.getBoundingClientRect().width / 2); }}
-              onDragEnd={() => setDrag(null)}>
-              <button type="button" role="tab" aria-selected={v.id === current.id} className={v.id === current.id ? 'on' : ''} aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight"
-                title={`${v.name}: double-click to rename, drag or Alt + arrows to move`} onClick={() => onPick(v.id)} onDoubleClick={() => { onPick(v.id); setRenaming(v.id); }}
-                onKeyDown={(e) => { if (e.altKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { e.preventDefault(); move(v, board.views.indexOf(v) + (e.key === 'ArrowLeft' ? -1 : 1)); } }}>
-                {viewIcon(v.type)}<span>{v.name}</span>
-              </button>
-              {!kept(v) && <button type="button" className="view-x" aria-label={`Delete view ${v.name}`} title={`Delete ${v.name}`} onClick={() => ask(v)}><X size={12} /></button>}
-            </div>
-          )))}
+        {board.views.map((v) => (
+          <div key={v.id} data-view={v.id} draggable
+            className={`view-tab${v.id === current.id ? ' on' : ''}${drag?.id === v.id ? ' dragging' : ''}${drag?.over === v.id && drag.id !== v.id ? (drag.after ? ' drop-after' : ' drop-before') : ''}`}
+            onDragStart={(e) => { e.dataTransfer.setData('text/plain', v.name); e.dataTransfer.effectAllowed = 'move'; setDrag({ id: v.id }); }}
+            onDragOver={(e) => {
+              if (!drag) return;
+              e.preventDefault();
+              const r = e.currentTarget.getBoundingClientRect(), after = e.clientX > r.left + r.width / 2;
+              if (drag.over !== v.id || drag.after !== after) setDrag({ ...drag, over: v.id, after });
+            }}
+            onDrop={(e) => { e.preventDefault(); if (drag) drop(v, e.clientX > e.currentTarget.getBoundingClientRect().left + e.currentTarget.getBoundingClientRect().width / 2); }}
+            onDragEnd={() => setDrag(null)}>
+            <button type="button" role="tab" aria-selected={v.id === current.id} className={v.id === current.id ? 'on' : ''} aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight"
+              title={`${v.name}: drag, or Alt + left and right, to change the order`} onClick={() => onPick(v.id)}
+              onKeyDown={(e) => { if (e.altKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { e.preventDefault(); move(v, board.views.indexOf(v) + (e.key === 'ArrowLeft' ? -1 : 1)); } }}>
+              {viewIcon(v.type)}<span>{v.name}</span>
+            </button>
+          </div>
+        ))}
       </div>
-      <Popover className="view-menu" align="right" label={<Ellipsis size={15} aria-label="Manage views" />}>
-        {() => (
-          <div className="pop-section">
-            <div className="pop-label">Manage views</div>
-            <ul className="vm-list">
-              {board.views.map((v, i) => (
-                <li key={v.id} className={`vm-row${v.id === current.id ? ' on' : ''}`}>
-                  {viewIcon(v.type)}
-                  {listRenaming === v.id
-                    ? <NameField value={v.name} label="View name" className="vm-field" autoFocus onSave={(name) => onOp({ kind: 'view', viewId: v.id, name })} onDone={() => setListRenaming(null)} />
-                    : <button type="button" className="vm-name" title={`Open ${v.name}`} onClick={() => onPick(v.id)}>{v.name}</button>}
-                  <button type="button" className="ghost icon small" aria-label={`Rename ${v.name}`} title="Rename" onClick={() => setListRenaming(v.id)}><Pencil size={13} /></button>
-                  <button type="button" className="ghost icon small" aria-label={`Move ${v.name} left`} title="Move left" disabled={i === 0} onClick={() => onOp({ kind: 'view', viewId: v.id, index: i - 1 })}><ChevronUp size={14} /></button>
-                  <button type="button" className="ghost icon small" aria-label={`Move ${v.name} right`} title="Move right" disabled={i === board.views.length - 1} onClick={() => onOp({ kind: 'view', viewId: v.id, index: i + 1 })}><ChevronDown size={14} /></button>
-                  <button type="button" className="ghost icon small danger" aria-label={`Delete ${v.name}`} disabled={kept(v)}
-                    title={kept(v) ? 'A board keeps one Kanban view at least' : 'Delete'} onClick={() => ask(v)}><Trash2 size={13} /></button>
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
-      </Popover>
-      <Popover className="view-add" align="right" label={<><Plus size={14} /> View</>}>
-        {(close) => (
-          <div className="pop-section">
-            <div className="pop-label">Add a view of this board</div>
-            {VIEW_KINDS.map(([type, name, what]) => (
-              <button key={type} type="button" className="pop-item compact" onClick={() => { close(); add(type); }}>{viewIcon(type, 15)} {name}<small>{what}</small></button>
-            ))}
-          </div>
-        )}
-      </Popover>
     </nav>
   );
 }
@@ -140,35 +82,23 @@ const ColumnsIcon = () => (
 
 // ---------- The Dashboard ----------
 
-export default function Dashboard({ board, rate, view, title, onOp }: { board: Board; rate: number; view: View; title: string; onOp: (op: Op) => void }) {
+/** `filter`: the board's filter bar (App.tsx), on every tile; `onFilter` sets it. */
+export default function Dashboard({ board, rate, view, title, filter, onFilter, onOp }: {
+  board: Board; rate: number; view: View; title: string; filter: Search; onFilter: (s: Search) => void; onOp: (op: Op) => void;
+}) {
   const tiles = view.widgets ?? [];
   const setTiles = (widgets: Widget[]) => onOp({ kind: 'view', viewId: view.id, widgets });
-  const setFilter = (filter: View['filter']) => onOp({ kind: 'view', viewId: view.id, filter });
-  const f = view.filter;
-  const shown = tileData(board, rate, { by: 'column', measure: 'cards' }, f).cards;
-  const filtering = !!(f.labelIds?.length || f.who?.length || f.columnIds?.length);
-  const toggle = (k: keyof View['filter'], v: string) => {
-    const list = f[k] ?? [];
-    setFilter({ ...f, [k]: list.includes(v) ? list.filter((x) => x !== v) : [...list, v] });
-  };
+  const shown = tileData(board, rate, { by: 'column', measure: 'cards' }, filter).cards;
   return (
     <section className="dashboard" aria-label={`${title}, ${view.name}`}>
       <div className="db-head view-bar">
         <h1 className="db-title view-title">{title}</h1>
-        <span className="db-total view-meta">{shown === 1 ? '1 card' : `${shown} cards`}{filtering && ` of ${board.cards.length}`}</span>
-        <div className="db-filters view-tools" role="toolbar" aria-label="Filter the tiles">
-          <FilterPick name="Labels" on={f.labelIds ?? []} onToggle={(id) => toggle('labelIds', id)}
-            options={board.labels.map((l) => ({ id: l.id, name: l.name, color: l.color }))} />
-          <FilterPick name="People" on={f.who ?? []} onToggle={(id) => toggle('who', id)}
-            options={[...new Set([...people(board), ...(f.who ?? [])])].map((p) => ({ id: p, name: p }))} />
-          <FilterPick name="Columns" on={f.columnIds ?? []} onToggle={(id) => toggle('columnIds', id)}
-            options={board.columns.map((c) => ({ id: c.id, name: c.name, color: c.color }))} />
-          {filtering && <button type="button" className="ghost small" onClick={() => setFilter({})}><X size={13} /> Clear filters</button>}
-        </div>
+        <span className="db-total view-meta" role="status">{countText(shown, board.cards.length, searching(filter))}</span>
+        <FilterBar board={board} filter={filter} onFilter={onFilter} />
       </div>
       <div className="db-grid">
         {tiles.map((w) => (
-          <Tile key={w.id} w={w} data={tileData(board, rate, w, f)} rate={rate}
+          <Tile key={w.id} w={w} data={tileData(board, rate, w, filter)} rate={rate}
             onChange={(next) => setTiles(tiles.map((t) => (t.id === w.id ? next : t)))}
             onRemove={() => setTiles(tiles.filter((t) => t.id !== w.id))} />
         ))}
@@ -186,28 +116,6 @@ export default function Dashboard({ board, rate, view, title, onOp }: { board: B
         </Popover>
       </div>
     </section>
-  );
-}
-
-/** One filter: a menu of checkboxes; its button says how many are on. The Kanban's search uses it too. */
-/** Each filter's icon, so Labels, People, Due and Columns read at a glance. */
-const FILTER_ICON: Record<string, LucideIcon> = { Labels: Tag, People: Users, Due: CalendarClock, Columns: Columns3 };
-
-export function FilterPick({ name, options, on, onToggle }: { name: string; options: { id: string; name: string; color?: string }[]; on: string[]; onToggle: (id: string) => void }) {
-  return (
-    <Popover className={`db-filter${on.length ? ' set' : ''}`} label={<>{(() => { const I = FILTER_ICON[name]; return I && <I size={13} aria-hidden="true" />; })()}{name}{on.length > 0 && <span className="db-n">{on.length}</span>}</>}>
-      {() => (
-        <div className="pop-section">
-          {!options.length && <p className="map-none">Nothing to pick yet.</p>}
-          {options.map((o) => (
-            <label key={o.id} className="pop-item compact db-check">
-              <input type="checkbox" checked={on.includes(o.id)} onChange={() => onToggle(o.id)} />
-              {o.color && <i style={{ background: o.color }} aria-hidden="true" />}<span>{o.name}</span>
-            </label>
-          ))}
-        </div>
-      )}
-    </Popover>
   );
 }
 

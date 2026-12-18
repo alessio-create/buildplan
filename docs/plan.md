@@ -7,7 +7,7 @@ Decided by Alessio on 16/12/2026: black like Funnelplan, the name Buildplan, a p
 ## What it does
 
 - **Workspaces**: one per client, plus your own. Each keeps its hourly rate and its payment split.
-- **Boards** inside a workspace, one per deliverable or product, each with several **views** of the same cards: Kanban, List, Dashboard, Gantt.
+- **Boards** inside a workspace, one per deliverable or product, each with four **views** of the same cards: Kanban, Gantt, Dashboard and Plan (since phase 16, fixed, in the order dragged).
 - **Kanban** that reads like a ticket board: columns with a count, cards with coloured priority and type labels, due date, comments count; drag to move.
 - **Cards** with a title, a description, labels, due date, hours, days, dependencies, who, comments, and **checklists** (several per card, items with done / not done, due date, person: the sub-tasks).
 - **Dashboard view**, like an Airtable interface: tiles you choose and save per view (cards per column as a pie, hours per person as bars, hours and € totals, checklist progress).
@@ -37,7 +37,7 @@ interface Board {
   columns: Column[];          // order = position
   labels: Label[];
   cards: Card[];
-  views: View[];              // at least one Kanban view
+  views: View[];              // exactly one each of Kanban, Gantt, Dashboard, Plan (FIXED_VIEWS), in the order dragged; fixViews on every read
   start?: string;             // YYYY-MM-DD: when the work starts, for the Gantt, the plan and the proposal (none: next Monday)
   holidays?: string[];
   description?: string;       // the project in a few lines for the client (the plan's); none: the plan writes one from the board
@@ -79,9 +79,9 @@ interface Attachment { id: Id; name: string; type: string; size: number; at: str
 
 interface View {
   id: Id;
-  name: string;
-  type: "kanban" | "list" | "dashboard" | "gantt" | "document";   // any lowercase kind loads: a newer one is kept, shown as a Kanban
-  filter: { labelIds?: Id[]; who?: string[]; columnIds?: Id[] };
+  name: string;               // fixed since phase 16: Kanban, Gantt, Dashboard, Plan
+  type: "kanban" | "dashboard" | "gantt" | "document";   // any lowercase kind loads; since phase 16 one this version has not is dropped, as is a second of a kind
+  filter: { labelIds?: Id[]; who?: string[]; columnIds?: Id[] };   // since phase 16 never set nor read by the app: a Dashboard's from before is taken once into its old online shares
   widgets?: Widget[];         // dashboard only
   lang?: "en" | "it";         // document only; none = English
   prices?: true;              // document only: the plan's price and payments section is on; none = off
@@ -130,7 +130,7 @@ Default columns of a new software board (the ticket flow Alessio chose on 16/12)
 
 ## Phases
 
-Each phase is one pull request into `main`, with typecheck, tests and a look in a real browser. Alessio merges. Phases 1 to 9 are 0.1.0 (17/12/2026, [CHANGELOG.md](../CHANGELOG.md)); phase 10 is for daily use, after it; phase 11 adds the plan (Gantt and Document views) and labels you manage; phase 12 shares any view; phase 13 puts a share online, following the board; phase 15 structures the plan and sends several views in one share.
+Each phase is one pull request into `main`, with typecheck, tests and a look in a real browser. Alessio merges. Phases 1 to 9 are 0.1.0 (17/12/2026, [CHANGELOG.md](../CHANGELOG.md)); phase 10 is for daily use, after it; phase 11 adds the plan (Gantt and Document views) and labels you manage; phase 12 shares any view; phase 13 puts a share online, following the board; phase 15 structures the plan and sends several views in one share; phase 16 fixes the four views and gives them one filter bar.
 
 | # | Phase | Done when | Status |
 |---|---|---|---|
@@ -149,6 +149,7 @@ Each phase is one pull request into `main`, with typecheck, tests and a look in 
 | 13 | **Online shares**: Share online in the dialog, for any kind; the share sealed on this computer (AES-GCM 256, the key only in the link's fragment) and pushed to the public repo `buildplan-shares`, served free by GitHub Pages; it follows the board while Buildplan runs (every minute and after any save, the app's or Claude's), each new version with "What changed" by date; Copy link, Update now, Stop sharing (the file deleted; the repo keeps no history: one commit, pushed with a lease on the tip it started from, changing only this registry's files; a board missing for 24 hours stops its shares); the viewer opens `#s=`, `#share=`, `#proposal=`, `#plan=` links | round trip, a wrong key, no board word in the file or the repo, what changed per kind, the publisher against a local repo, in `npm run check`; on the real Pages site: share, change, see What changed, stop, grep the repo | in review |
 | 14 | **Agents with their marks**: the MCP server knows which agent calls (clientInfo.name: Claude Code, Codex, Gemini CLI, Cursor, VS Code / Copilot, Windsurf, ChatGPT, else "Other agent") and records it on each activity line and comment (`agent`), `by` defaulting to its name; the agent's mark beside its name in a card's activity and comments, a quiet stack on Kanban cards; Display > Agents: each agent with "Connected · last seen" (`~/.buildplan/agents.json`) or "Not connected" and its connect line with this computer's path; ChatGPT said plainly (it needs a server on the web, not built) | mapping, an MCP write with its agent, the legacy "Claude", agents.json, old files and no agent in any share in `npm run check` (`src/agents.test.ts`); browser checks at 1366x650 and 390, seeded through the real MCP server, plus phases 10, 11 and 12; design review | in review |
 | 15 | **A structured plan, several views in one share, tabs you order and rename**: the plan's sections from the board (a description, the board's own or written from it; key figures; a timeline by phase; milestones; the phases with their activities; what the client does; open questions; price and payments only with the Document's Prices on, the proposal's rate, 30 / 40 / 30 split and warranty; next steps), English or Italian, A4 black on white; the proposal out of Share (its links and online shares still open); "What to send" as checkboxes, several views as one `bundle` share (each view checked by its kind's sanitizer) with a tab per view in the preview, the downloaded page (CSS only), the PDF (each view on its own pages), the snapshot link and online (What changed by view, the tab in the address `&v=`); view tabs dragged or moved with Alt + arrows, renamed with a double click | no internal data in any bundle, prices only with Prices on, the old links, the plan's sections, tab order kept, a bundle sealed, diffed and published (`npm run check`); a p15 browser suite at 1366 and 390 plus phases 10 to 13 (13 against a local repo); design review. After the merge: `npm run shares:viewer` | in review |
+| 16 | **Four fixed views, one filter bar**: every board has exactly a Kanban, a Gantt, a Dashboard and a Plan (Kanban, Gantt, Dashboard, Plan on a new board, MCP `create_board` and a duplicate), named by their kind, ordered by dragging a tab or Alt + arrows; + View, Manage views, the tab's × and renaming removed, the old add / rename / delete requests refused with why; a board from before gets the missing ones on read (`fixViews`: kept views keep id, settings and order; a missing one after its default neighbour; a second of a kind dropped); one filter bar (`src/Filters.tsx`: words, Labels by group, People with Unassigned, Due, Columns, Clear) in the Kanban, the Gantt (bars hidden, "N of M") and the Dashboard, the board's, kept in the tab, never in the file or a share; the Plan without one; a view's saved filter no longer read (refused when sent), taken once into the old online Dashboard shares; a second Dashboard's tiles join the first's | his four board shapes, duplicates, reads, new boards (app, duplicate, MCP), old ops refused, the shared filter, a second Dashboard's tiles merged, old shares adopting their filter and Plan, shares unaffected (`src/views.test.ts`, `npm run check`); a p16 browser suite at 1366 and 390 plus phases 10 to 15; design review | in review |
 
 Direction from Alessio on 16/12/2026: simple like kan.bn, only the kanban and task management; agents work on the boards and leave comments as they do today through the script.
 

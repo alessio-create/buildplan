@@ -7,7 +7,7 @@ import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, 
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import {
-  FILE_MAX, ID, IMAGE_TYPES, NotFound, applyLogged, boardCopy, byOk, checkWorkspace, cleanName, fileName, infoOf, mimeOk, newBoard, newId, newWorkspace,
+  FILE_MAX, ID, IMAGE_TYPES, NotFound, applyLogged, boardCopy, byOk, checkWorkspace, cleanName, fileName, fixViews, infoOf, mimeOk, newBoard, newId, newWorkspace,
   type Attachment, type Board, type Op, type Workspace, type WorkspaceInfo,
 } from '../src/model.ts';
 import { agentOf, isAgent, type AgentId, type AgentSeen } from '../src/agents.ts';
@@ -27,12 +27,14 @@ const fileOf = (id: string) => {
 
 /**
  * A workspace, or null when there is none under that id. A file that cannot be read, or is not a workspace, throws:
- * read as empty, the next save would write that empty workspace over the person's boards.
+ * read as empty, the next save would write that empty workspace over the person's boards. `asSaved`: its boards' views as
+ * the file holds them, before fixViews (server/shares.ts adopt).
  */
-export function readWorkspace(id: string): Workspace | null {
+export function readWorkspace(id: string, asSaved = false): Workspace | null {
   const file = fileOf(id);
   if (!existsSync(file)) return null;
-  try { return checkWorkspace(JSON.parse(readFileSync(file, 'utf8'))); } catch (e) {
+  // Each board with its four views (src/model.ts fixViews): saved so by the next change, read the same way until then.
+  try { const w = checkWorkspace(JSON.parse(readFileSync(file, 'utf8'))); if (!asSaved) w.boards.forEach(fixViews); return w; } catch (e) {
     throw new Error(`The workspace file ${file} cannot be read (${(e as Error).message}). Nothing was saved over it.`);
   }
 }

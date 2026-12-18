@@ -20,7 +20,7 @@ export interface Board {
   columns: Column[];          // order = position
   labels: Label[];
   cards: Card[];
-  views: View[];              // at least one Kanban view
+  views: View[];              // exactly one of each FIXED_VIEWS type, in the order the person dragged them to (fixViews)
   start?: string;             // YYYY-MM-DD: when the work starts, for the Gantt, the plan and the proposal (none: next Monday)
   holidays?: string[];
   description?: string;       // the project in a few lines, for the client: the plan's description (none: the plan writes one from the board)
@@ -75,7 +75,11 @@ export interface Activity { id: Id; at: string; by: string; text: string; agent?
 export interface View {
   id: Id;
   name: string;
-  type: 'kanban' | 'list' | 'dashboard' | 'gantt' | 'document';
+  type: 'kanban' | 'dashboard' | 'gantt' | 'document';
+  /**
+   * Since phase 16 never set nor shown by the app: the filter bar is the board's, kept in the tab (src/dashboard.ts Search).
+   * A Dashboard's from before is read once as the tab's filter (App.tsx) and by its online shares made before (server/shares.ts).
+   */
   filter: { labelIds?: Id[]; who?: string[]; columnIds?: Id[] };
   lang?: 'en' | 'it';         // a Document's language (none: English)
   prices?: true;              // a Document's price and payments section is on (none: off)
@@ -127,13 +131,57 @@ export const labelsOf = (b: Board, ids: Id[]) => LABEL_ORDER.flatMap((g) => b.la
 const WORKSPACE_COLORS = ['#3b82f6', '#22c55e', '#f59e0b', '#0ea5e9', '#ef4444', '#14b8a6', '#d97706'];
 
 export function newBoard(name: string): Board {
-  return {
+  return fixViews({
     id: newId(), name,
     columns: DEFAULT_COLUMNS.map(([n, color]) => ({ id: newId(), name: n, color })),
     labels: DEFAULT_LABELS.map(([n, color, group]) => ({ id: newId(), name: n, color, group })),
     cards: [],
-    views: [{ id: newId(), name: 'Kanban', type: 'kanban', filter: {} }],
-  };
+    views: [],
+  });
+}
+
+// ---------- The four views of every board (phase 16) ----------
+
+/** Every board's views, each with its fixed name, in the order a new board shows them: the Plan last. */
+export const FIXED_VIEWS: [View['type'], string][] = [['kanban', 'Kanban'], ['gantt', 'Gantt'], ['dashboard', 'Dashboard'], ['document', 'Plan']];
+/**
+ * The id of a view fixViews adds: made from the board's, so two reads of the same file give the same id (a read not
+ * saved yet and the next one agree, and the view picked in the app stays picked).
+ */
+export const addedViewId = (b: Pick<Board, 'id'>, type: View['type']) => `${type.slice(0, 4)}${b.id}`.slice(0, 24);
+/**
+ * Board `b` with exactly one view of each FIXED_VIEWS type, changed in place (every read of a workspace goes through here,
+ * server/store.ts). The first view of each type is kept with its id, tiles, language and prices, in the order the person
+ * gave them: views are never moved against each other. Each takes its type's name (names are fixed). A second view of a
+ * type, or of a type this version does not know, is dropped; a second Dashboard's tiles join the first's (one of two
+ * identical tiles, at most TILES_MAX), so none is lost. A missing type is put right after the view of the type before it
+ * in FIXED_VIEWS (a missing Kanban: first): [Kanban] becomes Kanban, Gantt, Dashboard, Plan; [Kanban, Plan, Gantt]
+ * becomes Kanban, Plan, Gantt, Dashboard. An added Dashboard has the default tiles.
+ */
+export function fixViews(b: Board): Board {
+  const kept: View[] = [];
+  for (const v of b.views) {
+    const first = kept.find((k) => k.type === v.type);
+    if (!first) { if (FIXED_VIEWS.some(([t]) => t === v.type)) kept.push(v); continue; }
+    if (v.type !== 'dashboard') continue;
+    const tiles = (first.widgets ??= []);
+    for (const w of v.widgets ?? []) {
+      if (tiles.length < TILES_MAX && !tiles.some((t) => t.id === w.id || (t.kind === w.kind && t.by === w.by && t.measure === w.measure && t.title === w.title))) tiles.push(w);
+    }
+  }
+  FIXED_VIEWS.forEach(([type, name], i) => {
+    let v = kept.find((k) => k.type === type);
+    if (!v) {
+      const taken = (id: Id) => [...b.cards, ...b.columns, ...b.labels, ...kept].some((x) => x.id === id);
+      let id = addedViewId(b, type);
+      for (let n = 1; taken(id); n++) id = `${type.slice(0, 4)}${n}${b.id}`.slice(0, 24); // the same id on every read
+      v = { id, name, type, filter: {}, ...(type === 'dashboard' && { widgets: DEFAULT_TILES.map((w, n) => ({ id: `t${n}${id}`.slice(0, 24), ...w })) }) };
+      kept.splice(i ? kept.findIndex((k) => k.type === FIXED_VIEWS[i - 1][0]) + 1 : 0, 0, v);
+    }
+    v.name = name;
+  });
+  b.views = kept;
+  return b;
 }
 
 /** The hours of work in a day when a workspace sets none (files from before 0.1.1 have none). */
@@ -184,7 +232,7 @@ const viewOk = (v: unknown) => isObj(v) && named(v) && str(v.type) && /^[a-z]{1,
 const boardOk = (b: unknown) => isObj(b) && named(b)
   && arr(b.columns, (c) => isObj(c) && named(c) && str(c.color))
   && arr(b.labels, (l) => isObj(l) && named(l) && str(l.color) && str(l.group) && /^[a-z]{1,24}$/.test(l.group as string)) // a group a newer Buildplan made loads too
-  && arr(b.cards, cardOk) && arr(b.views, viewOk) && (b.views as unknown[]).length > 0
+  && arr(b.cards, cardOk) && arr(b.views, viewOk) // none, or two of a type: fixViews makes them the four
   && opt(b.start, day) && opt(b.holidays, (h) => arr(h, day)) && opt(b.description, str);
 
 /** The workspace, when it has the shape above; throws otherwise. Everything the server writes or reads goes through here. */
@@ -251,15 +299,19 @@ export type Op =
   | { kind: 'column'; columnId: Id; name?: string; index?: number }
   /** Only an empty column: its cards are never deleted with it, nor moved anywhere unasked. */
   | { kind: 'deleteColumn'; columnId: Id }
-  /** A view of the board: a Kanban, a Dashboard with the default tiles (DEFAULT_TILES), a Gantt, or a Document (the board as a plan). */
-  | { kind: 'addView'; name: string; type: 'kanban' | 'dashboard' | 'gantt' | 'document'; id?: Id }
-  /** Rename, the filter (whole), the tiles (the whole list, a Dashboard's only). Never a card change: nothing is logged. */
-  | { kind: 'view'; viewId: Id; name?: string; filter?: View['filter']; widgets?: Widget[]; lang?: 'en' | 'it'; prices?: boolean; index?: number }
+  /** Refused since phase 16 (FIXED_SAID): kept so an older app, file or agent that sends it hears why. */
+  | { kind: 'addView'; name: string; type: View['type']; id?: Id }
+  /**
+   * The tiles (the whole list, a Dashboard's only), a Document's language and prices, the place among the tabs (`index`).
+   * A `name` other than the view's own is refused (FIXED_SAID), and so is a `filter` (NO_FILTER_SAID). Never a card
+   * change: nothing is logged.
+   */
+  | { kind: 'view'; viewId: Id; name?: string; filter?: unknown; widgets?: Widget[]; lang?: 'en' | 'it'; prices?: boolean; index?: number }
   /** When the work starts (YYYY-MM-DD, a day that exists); null: next Monday, as before it was set. Never logged on a card. */
   | { kind: 'start'; start: string | null }
   /** The board's description for the client (the plan's), up to ABOUT_MAX characters; empty: none, the plan writes one. Never logged on a card. */
   | { kind: 'about'; description: string }
-  /** Never the board's last Kanban view. */
+  /** Refused since phase 16, as addView. */
   | { kind: 'deleteView'; viewId: Id }
   /** A label of the board: a name no other label has (1 to LABEL_MAX characters), a colour of LABEL_COLORS, its group. */
   | { kind: 'addLabel'; name: string; color: string; group: Label['group']; id?: Id }
@@ -420,28 +472,10 @@ export const DEFAULT_TILES: Omit<Widget, 'id'>[] = [
   { kind: 'total', by: 'column', measure: 'hours' }, { kind: 'total', by: 'column', measure: 'euro' }, { kind: 'progress', by: 'column', measure: 'cards' },
 ];
 export const TILES_MAX = 24;
-const viewName = (v: unknown) => {
-  const n = cleanName(v);
-  if (!n) throw new Error(`A view name is 1 to ${NAME_MAX} characters.`);
-  return n;
-};
-/** A filter as sent: labels and columns of this board, people's names; empty lists dropped, anything else refused. */
-const filterOk = (b: Board, v: unknown): View['filter'] => {
-  if (!isObj(v)) throw new Error('A filter is { labelIds?, who?, columnIds? }.');
-  const ids = (list: unknown, of: { id: Id }[], what: string) => {
-    if (!Array.isArray(list)) throw new Error(`The filter's ${what}s are a list of ids.`);
-    return [...new Set(list)].map((id) => find(of, id, what).id);
-  };
-  const out: View['filter'] = {};
-  if (v.labelIds !== undefined) out.labelIds = ids(v.labelIds, b.labels, 'label');
-  if (v.columnIds !== undefined) out.columnIds = ids(v.columnIds, b.columns, 'column');
-  if (v.who !== undefined) {
-    if (!Array.isArray(v.who) || v.who.length > 200) throw new Error("The filter's people are a list of names.");
-    out.who = [...new Set(v.who.map((w) => { const n = cleanName(w); if (!n) throw new Error(`A name is 1 to ${NAME_MAX} characters.`); return n; }))];
-  }
-  for (const k of ['labelIds', 'columnIds', 'who'] as const) if (!out[k]?.length) delete out[k];
-  return out;
-};
+/** What an older app or agent hears when it adds, renames or deletes a view. */
+export const FIXED_SAID = 'A board has four views, Kanban, Gantt, Dashboard and Plan, with those names: a view is not added, renamed or deleted. Drag a tab to change their order.';
+/** What an older app or agent hears when it saves a view's filter: the filter bar is the browser tab's, never the file's. */
+export const NO_FILTER_SAID = 'A view keeps no filter: the filter bar is the same in the Kanban, the Gantt and the Dashboard, and it is kept in the browser tab, never in the board.';
 /** A Dashboard's tiles as sent, each rebuilt from its checked fields: ids unique, at most TILES_MAX; an empty title is none. */
 const tilesOk = (v: unknown): Widget[] => {
   if (!Array.isArray(v) || v.length > TILES_MAX) throw new Error(`Tiles are a list of at most ${TILES_MAX}.`);
@@ -667,19 +701,13 @@ export function applyOp(b: Board, op: Op): void {
       for (const v of b.views) if (v.filter.columnIds) v.filter.columnIds = v.filter.columnIds.filter((id) => id !== col.id);
       break;
     }
-    case 'addView': {
-      const n = viewName(op.name);
-      if (!oneOf(op.type, ['kanban', 'dashboard', 'gantt', 'document'])) throw new Error('A new view is a Kanban, a Dashboard, a Gantt or a Document.');
-      const id = freshId(b, op.id);
-      b.views.push(op.type === 'dashboard'
-        ? { id, name: n, type: 'dashboard', filter: {}, widgets: DEFAULT_TILES.map((w) => ({ id: newId(), ...w })) }
-        : { id, name: n, type: op.type, filter: {} });
-      break;
-    }
+    case 'addView':
+    case 'deleteView':
+      throw new Error(FIXED_SAID);
     case 'view': {
       const view = find(b.views, op.viewId, 'view');
-      const n = op.name === undefined ? undefined : viewName(op.name);
-      const filter = op.filter === undefined ? undefined : filterOk(b, op.filter);
+      if (op.name !== undefined && op.name !== view.name) throw new Error(FIXED_SAID);
+      if (op.filter !== undefined) throw new Error(NO_FILTER_SAID);
       if (op.widgets !== undefined && view.type !== 'dashboard') throw new Error('Only a Dashboard view has tiles.');
       const tiles = op.widgets === undefined ? undefined : tilesOk(op.widgets);
       if (op.lang !== undefined && (view.type !== 'document' || !oneOf(op.lang, ['en', 'it']))) throw new Error('Only a Document has a language: en or it.');
@@ -688,15 +716,7 @@ export function applyOp(b: Board, op: Op): void {
       if (tiles) view.widgets = tiles;
       if (op.lang === 'it') view.lang = 'it'; else if (op.lang === 'en') delete view.lang;
       const at = op.index === undefined ? undefined : place(op.index, b.views.length - 1);
-      if (n !== undefined) view.name = n;
-      if (filter) view.filter = filter;
       if (at !== undefined) { b.views = b.views.filter((v) => v !== view); b.views.splice(at, 0, view); }
-      break;
-    }
-    case 'deleteView': {
-      const view = find(b.views, op.viewId, 'view');
-      if (view.type === 'kanban' && b.views.filter((v) => v.type === 'kanban').length === 1) throw new Error('A board keeps one Kanban view at least.');
-      b.views = b.views.filter((v) => v !== view);
       break;
     }
     case 'addLabel': {
@@ -911,13 +931,7 @@ export function boardCopy(from: Board, name: string, cards: boolean, by: string)
     columns: from.columns.map((c) => ({ ...c, id: re(c.id) })),
     labels: from.labels.map((l) => ({ ...l, id: re(l.id) })),
     cards: [],
-    views: from.views.map((v) => {
-      const filter: View['filter'] = {};
-      if (v.filter.labelIds?.length) filter.labelIds = v.filter.labelIds.filter(has(from.labels)).map(re);
-      if (v.filter.columnIds?.length) filter.columnIds = v.filter.columnIds.filter(has(from.columns)).map(re);
-      if (v.filter.who?.length) filter.who = [...v.filter.who];
-      return { ...structuredClone(v), id: newId(), filter, ...(v.widgets && { widgets: v.widgets.map((w) => ({ ...w, id: newId() })) }) };
-    }),
+    views: from.views.map((v) => ({ ...structuredClone(v), id: newId(), filter: {}, ...(v.widgets && { widgets: v.widgets.map((w) => ({ ...w, id: newId() })) }) })),
     ...(from.start && { start: from.start }),
     ...(from.holidays && { holidays: [...from.holidays] }),
     ...(from.description && { description: from.description }),

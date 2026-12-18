@@ -1,5 +1,5 @@
 // The Dashboard (src/dashboard.ts tileData, src/model.ts view ops): every tile number against a board whose answers were
-// worked out by hand; filters; cards without hours; an empty board; Italian money and hours; views added, renamed and
+// worked out by hand; filters; cards without hours; an empty board; Italian money and hours; views refused when added, renamed or
 // deleted over HTTP, a refused one leaving the file byte for byte, and no view change ever written in a card's activity.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -168,38 +168,34 @@ test('money and hours in Italian, titles in English', () => {
   assert.equal(autoTitle({ kind: 'progress', by: 'who', measure: 'hours' }), 'Checklist progress');
 });
 
-test('view ops: add, rename, filter, tiles, delete; the last Kanban view stays', () => {
-  const { b, lab, col } = known();
+test('view ops: tiles, a Document\'s language, the place among the tabs; add, rename and delete refused with why', () => {
+  const { b, lab } = known();
   const kanban = b.views[0].id;
-  applyOp(b, { kind: 'addView', name: ' Numbers ', type: 'dashboard', id: 'view1111' });
-  const v = b.views.find((x) => x.id === 'view1111')!;
-  assert.equal(v.name, 'Numbers');
+  const v = b.views.find((x) => x.type === 'dashboard')!;
   assert.deepEqual(v.widgets!.map((w) => [w.kind, w.by, w.measure]), [['pie', 'column', 'cards'], ['bar', 'who', 'hours'], ['total', 'column', 'hours'], ['total', 'column', 'euro'], ['progress', 'column', 'cards']]);
-  applyOp(b, { kind: 'view', viewId: 'view1111', name: 'Soldi', filter: { labelIds: [lab('Alta'), lab('Alta')], who: [' Alessio '], columnIds: [] } });
-  assert.equal(v.name, 'Soldi');
-  assert.deepEqual(v.filter, { labelIds: [lab('Alta')], who: ['Alessio'] });
-  applyOp(b, { kind: 'view', viewId: 'view1111', widgets: [{ id: 'tile1111', kind: 'bar', by: 'due-week', measure: 'euro', title: '  ' }, { id: 'tile2222', kind: 'pie', by: 'who', measure: 'cards', title: ' Chi ', extra: 1 } as Widget] });
+  // its own name is no rename
+  applyOp(b, { kind: 'view', viewId: v.id, name: 'Dashboard' });
+  applyOp(b, { kind: 'view', viewId: v.id, widgets: [{ id: 'tile1111', kind: 'bar', by: 'due-week', measure: 'euro', title: '  ' }, { id: 'tile2222', kind: 'pie', by: 'who', measure: 'cards', title: ' Chi ', extra: 1 } as Widget] });
   assert.deepEqual(v.widgets, [{ id: 'tile1111', kind: 'bar', by: 'due-week', measure: 'euro' }, { id: 'tile2222', kind: 'pie', by: 'who', measure: 'cards', title: 'Chi' }]);
+  applyOp(b, { kind: 'view', viewId: kanban, index: 3 });
+  assert.deepEqual(b.views.map((x) => x.type), ['gantt', 'dashboard', 'document', 'kanban'], 'a tab dragged to the end');
   const same = structuredClone(b);
   const refused: [Parameters<typeof applyOp>[1], RegExp | typeof NotFound][] = [
-    [{ kind: 'view', viewId: 'view1111', filter: { columnIds: ['nothere1'] } }, NotFound],
-    [{ kind: 'view', viewId: 'view1111', name: '' }, /1 to 120/],
-    [{ kind: 'view', viewId: 'view1111', widgets: [{ id: 'tile1111', kind: 'line', by: 'who', measure: 'cards' } as unknown as Widget] }, /A tile is/],
-    [{ kind: 'view', viewId: 'view1111', widgets: [{ id: 'tile1111', kind: 'pie', by: 'who', measure: 'cards' }, { id: 'tile1111', kind: 'pie', by: 'who', measure: 'cards' }] }, /A tile is/],
+    [{ kind: 'view', viewId: v.id, filter: { labelIds: [lab('Alta')] } }, /keeps no filter.*browser tab/],
+    [{ kind: 'view', viewId: v.id, filter: {} }, /keeps no filter/],
+    [{ kind: 'view', viewId: v.id, name: 'Soldi' }, /four views.*not added, renamed or deleted/],
+    [{ kind: 'view', viewId: v.id, name: '' }, /four views/],
+    [{ kind: 'view', viewId: v.id, widgets: [{ id: 'tile1111', kind: 'line', by: 'who', measure: 'cards' } as unknown as Widget] }, /A tile is/],
+    [{ kind: 'view', viewId: v.id, widgets: [{ id: 'tile1111', kind: 'pie', by: 'who', measure: 'cards' }, { id: 'tile1111', kind: 'pie', by: 'who', measure: 'cards' }] }, /A tile is/],
     [{ kind: 'view', viewId: kanban, widgets: [] }, /Only a Dashboard/],
+    [{ kind: 'view', viewId: kanban, index: -1 }, /whole number/],
     [{ kind: 'view', viewId: 'nothere1', name: 'X' }, NotFound],
-    [{ kind: 'addView', name: 'List', type: 'list' as 'kanban' }, /Kanban, a Dashboard, a Gantt or a Document/],
-    [{ kind: 'addView', name: 'Again', type: 'kanban', id: col('In coda') }, /taken/],
-    [{ kind: 'deleteView', viewId: kanban }, /one Kanban view/],
-    [{ kind: 'deleteView', viewId: 'nothere1' }, NotFound],
+    [{ kind: 'addView', name: 'Numbers', type: 'dashboard', id: 'view1111' }, /four views.*Drag a tab/],
+    [{ kind: 'deleteView', viewId: v.id }, /four views/],
+    [{ kind: 'deleteView', viewId: 'nothere1' }, /four views/],
   ];
   for (const [op, why] of refused) assert.throws(() => applyOp(b, op), why as RegExp);
   assert.deepEqual(b, same); // a refusal changes nothing
-  applyOp(b, { kind: 'addView', name: 'Second Kanban', type: 'kanban', id: 'view2222' });
-  applyOp(b, { kind: 'deleteView', viewId: kanban }); // another Kanban is left
-  applyOp(b, { kind: 'deleteView', viewId: 'view1111' });
-  assert.deepEqual(b.views.map((x) => x.name), ['Second Kanban']);
-  assert.throws(() => applyOp(b, { kind: 'deleteView', viewId: 'view2222' }), /one Kanban view/);
 });
 
 test('views over HTTP: saved, refused byte for byte, never in a card\'s activity', async () => {
@@ -215,28 +211,27 @@ test('views over HTTP: saved, refused byte for byte, never in a card\'s activity
     return { status: r.status, json: await r.json() };
   };
   try {
-    const add = await send('POST', '/views', { name: 'Dashboard', type: 'dashboard', id: 'viewdash', by: 'Niccolò' }); // the app's requests are a person's (an agent's name is refused: agents.test.ts)
-    assert.equal(add.status, 201);
-    assert.equal(add.json.views[1].widgets.length, 5);
-    assert.equal((await send('PATCH', '/views/viewdash', { name: 'Numbers', filter: { who: ['Alessio'] } })).status, 200);
-    const saved = store.readWorkspace(w.id)!.boards[0];
-    assert.deepEqual(saved.views.map((v) => [v.name, v.type, v.filter]), [['Kanban', 'kanban', {}], ['Numbers', 'dashboard', { who: ['Alessio'] }]]);
+    const dash = made.views.find((v) => v.type === 'dashboard')!.id;
+    const moved = await send('PATCH', `/views/${dash}`, { index: 0, by: 'Niccolò' }); // the app's requests are a person's (an agent's name is refused: agents.test.ts)
+    assert.equal(moved.status, 200);
+    assert.deepEqual(moved.json.views.map((v: { name: string }) => v.name), ['Dashboard', 'Kanban', 'Gantt', 'Plan']);
     const before = readFileSync(file);
+    // what an app or agent from before phase 16 may still send: each refused with why, nothing written
     for (const [method, path, body, status] of [
-      ['DELETE', `/views/${made.views[0].id}`, undefined, 400], // the last Kanban
+      ['POST', '/views', { name: 'Numbers', type: 'dashboard' }, 400],
+      ['DELETE', `/views/${dash}`, undefined, 400],
+      ['PATCH', `/views/${dash}`, { name: 'Numbers' }, 400],
       ['PATCH', '/views/nothere1', { name: 'X' }, 404],
-      ['DELETE', '/views/nothere1', undefined, 404],
-      ['PATCH', '/views/viewdash', { widgets: 'all of them' }, 400],
-      ['POST', '/views', { name: 'List', type: 'list' }, 400],
+      ['PATCH', `/views/${dash}`, { widgets: 'all of them' }, 400],
+      ['PATCH', `/views/${dash}`, { filter: { who: ['Alessio'] } }, 400],
     ] as const) {
       const r = await send(method, path, body);
-      assert.equal(r.status, status, `${method} ${path}`);
-      assert.match(r.json.error, /\w/);
+      assert.equal(r.status, status, `${method} ${path} ${JSON.stringify(body)}`);
+      assert.match(r.json.error, body && 'filter' in body ? /keeps no filter/ : status === 400 && !(body && 'widgets' in body) ? /four views/ : /\w/);
     }
     assert.deepEqual(readFileSync(file), before); // byte for byte
-    assert.equal((await send('DELETE', '/views/viewdash')).status, 200);
     const after = store.readWorkspace(w.id)!.boards[0];
-    assert.deepEqual(after.views.map((v) => v.name), ['Kanban']);
+    assert.deepEqual(after.views.map((v) => v.name), ['Dashboard', 'Kanban', 'Gantt', 'Plan']);
     assert.deepEqual(after.cards[0].activity?.map((a) => a.text), ['added this card to Ricevuto']); // only the card's own change
   } finally { server.close(); }
 });

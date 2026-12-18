@@ -60,3 +60,7 @@
   .gantt .gt-dates { display: block; font: 500 11.5px 'JetBrains Mono Variable', ui-monospace, monospace; color: var(--muted); }
   .gantt .gt-legend { display: none; }
 }
+.gt-nodays .gt-nodays-n { display: inline-flex; align-items: center; gap: 6px; }
+/* "without days": said on hover and to a screen reader beside the bar's other tools; written out on a phone, which has no hover */
+.gt-nodays .gt-nodays-words { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+@media (max-width: 720px) { .gt-nodays .gt-nodays-words { position: static; width: auto; height: auto; overflow: visible; clip-path: none; margin-left: -2px; } }

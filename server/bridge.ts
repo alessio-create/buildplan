@@ -53,7 +53,7 @@ function trusted(req: Connect.IncomingMessage) {
  *   POST /api/workspaces { name }         a new workspace           GET /api/workspaces/<id>   one, whole
  *   PATCH /api/workspaces/<id> { name }   rename                    DELETE /api/workspaces/<id>
  *   PATCH /api/workspaces/<id> { rate, payments, hoursADay? }   its price: € an hour and the payment shares (adding up to 100); hours a day
- *   POST /api/workspaces/<id>/boards { name }   a new board, with the default columns, labels and a Kanban view
+ *   POST /api/workspaces/<id>/boards { name }   a new board, with the default columns, labels and its four views
  *   POST /api/workspaces/<id>/boards { name, from: <boardId>, cards?: true, by? }   a new board made from that one: its
  *          columns, labels and views, and with cards its cards (checklists unticked; no comments, files or activity)
  *   PATCH, DELETE /api/workspaces/<id>/boards/<boardId>
@@ -73,10 +73,10 @@ function trusted(req: Connect.IncomingMessage) {
  *   POST   .../boards/<boardId>/columns { name, id? }                   a column at the end
  *   PATCH  .../columns/<columnId> { name?, index? }          rename or move it
  *   DELETE .../columns/<columnId>                            only when it holds no card
- *   POST   .../boards/<boardId>/views { name, type: kanban | dashboard | gantt | document, id? }   a view; a Dashboard gets the default tiles
  *   PATCH  .../boards/<boardId>/start { start }              when the work starts (YYYY-MM-DD; null: next Monday)
- *   PATCH  .../views/<viewId> { name?, filter?, widgets?, lang?, index? }   rename, its filter, its tiles (a Dashboard's), its language (a Document's: en, it), its place among the tabs, never logged on a card
- *   DELETE .../views/<viewId>                                never the board's last Kanban view
+ *   PATCH  .../views/<viewId> { widgets?, lang?, prices?, index? }   its tiles (a Dashboard's), its language and prices (the
+ *          Plan's), its place among the tabs; never logged on a card. Every board has its four views: POST .../views,
+ *          DELETE .../views/<viewId> a new name and a filter answer 400 with why (src/model.ts FIXED_SAID, NO_FILTER_SAID)
  *   POST   .../boards/<boardId>/labels { name, color, group, id? }   a label: a new name, a colour of LABEL_COLORS
  *   PATCH  .../labels/<labelId> { name?, color?, group? }    said on every card that holds it
  *   DELETE .../labels/<labelId>                              it leaves every card and filter, said on each card

@@ -207,11 +207,10 @@ test('finding 5: a deleted board or workspace stops its shares by itself after 2
   assert.equal(commits(), 1);
 });
 
-test('a share is refused for a missing board, a kind it does not know, or a board with no Dashboard view', async () => {
+test('a share is refused for a missing board or a kind it does not know (every board has its Dashboard since phase 16)', async () => {
   await assert.rejects(shares.createShare({ ws: ws.id, board: 'zzzz9999zz', kind: 'plan' }), /board was deleted/);
   await assert.rejects(shares.createShare({ ws: ws.id, board: board.id, kind: 'secret' }), /Not a kind/);
   await assert.rejects(shares.createShare({ ws: '../x', board: board.id, kind: 'plan' }), /Not a workspace/);
-  await assert.rejects(shares.createShare({ ws: ws.id, board: board.id, kind: 'dashboard' }), /no Dashboard view/);
   assert.equal(shares.listShares(ws.id, board.id).length, 1);
 });
 
@@ -391,6 +390,8 @@ test('review 3, finding 2: a damaged cache is made again: one failed round, then
 // ---------- Phase 15: several views as one online share ----------
 
 test('a bundle goes online as one share: sealed, its views checked when opened, What changed by view; a new proposal is refused', async () => {
+  // its plan follows the board's Plan, Prices on there (PR #21 review, finding 1: every share has its board's Plan)
+  store.changeBoard(ws.id, board.id, { kind: 'view', viewId: board.views.find((v) => v.type === 'document')!.id, prices: true });
   const made = await shares.createShare({ ws: ws.id, board: board.id, kinds: ['board', 'plan'], lang: 'en', prices: true });
   assert.equal(made.lastError, undefined);
   assert.equal(made.kind, 'bundle');
@@ -420,28 +421,44 @@ test('a bundle goes online as one share: sealed, its views checked when opened, 
 // ---------- PR #19 review ----------
 
 test('review 3: an online plan follows its Document view: Prices off takes the price out at the next round, the language follows too', async () => {
-  store.changeBoard(ws.id, board.id, { kind: 'addView', name: 'Plan', type: 'document', id: 'docv0001' });
-  store.changeBoard(ws.id, board.id, { kind: 'addView', name: 'Plan 2', type: 'document', id: 'docv0002' });
-  store.changeBoard(ws.id, board.id, { kind: 'view', viewId: 'docv0001', prices: true });
-  store.changeBoard(ws.id, board.id, { kind: 'view', viewId: 'docv0002', prices: true });
-  const made = await shares.createShare({ ws: ws.id, board: board.id, kinds: ['plan', 'board'], lang: 'en', prices: true, document: 'docv0001' });
+  const docv0001 = board.views.find((v) => v.type === 'document')!.id; // every board has its Plan
+  store.changeBoard(ws.id, board.id, { kind: 'view', viewId: docv0001, prices: true });
+  const made = await shares.createShare({ ws: ws.id, board: board.id, kinds: ['plan', 'board'], lang: 'en', prices: true, document: docv0001 });
   assert.equal(made.lastError, undefined);
   const key = new URLSearchParams(made.link.split('#')[1]).get('k')!;
   const sealed = async () => (await unseal(JSON.parse(git(remote, 'show', `main:s/${made.id}.json`)), key));
   const planOf = (o: Awaited<ReturnType<typeof sealed>>) => (o.share.kind === 'bundle' ? o.share.views.find((v) => v.kind === 'plan') : o.share);
   const first = planOf(await sealed());
   assert.ok(first?.kind === 'plan' && first.price && first.price.total > 0, 'online with its price');
-  store.changeBoard(ws.id, board.id, { kind: 'view', viewId: 'docv0001', prices: false }); // the other Document keeps its prices on
+  store.changeBoard(ws.id, board.id, { kind: 'view', viewId: docv0001, prices: false });
   assert.equal((await shares.updateShare(made.id)).changed, true, 'Prices off is a new version');
   const off = await sealed();
   assert.ok(!/"price"|"euro"|"hours"|"rate"|€/.test(JSON.stringify(off)), JSON.stringify(off));
   assert.equal(shares.listShares(ws.id, board.id).find((e) => e.id === made.id)?.options.prices, undefined, 'the dialog says it has no prices');
-  store.changeBoard(ws.id, board.id, { kind: 'view', viewId: 'docv0001', lang: 'it' });
+  store.changeBoard(ws.id, board.id, { kind: 'view', viewId: docv0001, lang: 'it' });
   await shares.updateShare(made.id);
   const it = planOf(await sealed());
   assert.ok(it?.kind === 'plan' && it.lang === 'it', 'the language follows');
   assert.equal(shares.listShares(ws.id, board.id).find((e) => e.id === made.id)?.options.lang, 'it');
   await assert.rejects(shares.createShare({ ws: ws.id, board: board.id, kind: 'plan', document: '../x' }), /Not a view id/);
+  await shares.stopShare(made.id);
+});
+
+test('PR #21 review, finding 1: a board made since phase 16 (MCP create_board), shared with no document, follows its Plan\'s language and Prices', async () => {
+  const { callTool } = await import('../server/tools.ts');
+  const said = callTool('create_board', { workspace: 'Cliente nuovo', board: 'Sito nuovo' });
+  assert.ok(!said.isError, said.content[0].text);
+  const w = store.listWorkspaces().find((x) => x.name === 'Cliente nuovo')!;
+  const b = store.readWorkspace(w.id)!.boards[0];
+  store.changeBoard(w.id, b.id, { kind: 'addCard', columnId: b.columns[0].id, title: 'Home', id: 'cardnew001' });
+  store.changeBoard(w.id, b.id, { kind: 'card', cardId: 'cardnew001', hours: 8 });
+  const made = await shares.createShare({ ws: w.id, board: b.id, kind: 'plan', lang: 'en', withBoard: true }); // the old app's call: no document
+  const entry = (JSON.parse(readFileSync(shares.REGISTRY, 'utf8')) as { id: string; options: { document?: string } }[]).find((e) => e.id === made.id)!;
+  assert.equal(entry.options.document, b.views.find((v) => v.type === 'document')!.id, 'the board\'s Plan is kept with it');
+  const plan = b.views.find((v) => v.type === 'document')!.id;
+  store.changeBoard(w.id, b.id, { kind: 'view', viewId: plan, lang: 'it' });
+  store.changeBoard(w.id, b.id, { kind: 'view', viewId: plan, prices: true });
+  assert.deepEqual([shares.listShares(w.id, b.id)[0].options.lang, shares.listShares(w.id, b.id)[0].options.prices], ['it', true], 'the Plan\'s Italian and Prices on');
   await shares.stopShare(made.id);
 });
 

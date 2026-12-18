@@ -65,7 +65,7 @@ test('a board is made, renamed and deleted inside its workspace', () => {
   assert.throws(() => store.createBoard(w.id, ''), /1 to 120/);
 });
 
-test('a new board has the ticket columns, the priority and type labels, and one Kanban view', () => {
+test('a new board has the ticket columns, the priority and type labels, and the four views, the Plan last', () => {
   const w = store.createWorkspace('Defaults');
   const b = store.createBoard(w.id, 'Board');
   assert.deepEqual(b.columns.map((c) => c.name), ['Ricevuto', 'In coda', 'In corso', 'Serve feedback', 'Staging', 'Da rilasciare', 'In produzione', 'In attesa']);
@@ -73,9 +73,9 @@ test('a new board has the ticket columns, the priority and type labels, and one 
     ['priority', 'Bassa', '#3b82f6'], ['priority', 'Media', '#f59e0b'], ['priority', 'Alta', '#ef4444'],
     ['type', 'Feature', '#0ea5e9'], ['type', 'Modifica', '#d97706'], ['type', 'Incidente', '#dc2626'], ['type', 'Ricerca', '#6b7280'],
   ]);
-  assert.deepEqual(b.views.map((v) => v.type), ['kanban']);
+  assert.deepEqual(b.views.map((v) => v.type), ['kanban', 'gantt', 'dashboard', 'document']);
   assert.deepEqual(b.cards, []);
-  assert.equal(new Set([...b.columns, ...b.labels, ...b.views].map((x) => x.id)).size, 16, 'every id is its own');
+  assert.equal(new Set([...b.columns, ...b.labels, ...b.views].map((x) => x.id)).size, 19, 'every id is its own');
 });
 
 test('what is saved survives a restart: a new process reads it back', async () => {
@@ -135,16 +135,16 @@ test('a Kanban change is saved under the lock and read back by a new process; an
   assert.equal(readFileSync(file, 'utf8'), disk);
 });
 
-test('tabs moved and renamed keep their order and names on disk, read back by a new process; the plan\'s description and Prices too', async () => {
+test('tabs moved keep their order on disk, read back by a new process; the plan\'s description and Prices too', async () => {
   const w = store.createWorkspace('Tabs');
   const b = store.createBoard(w.id, 'Board');
-  store.changeBoard(w.id, b.id, { kind: 'addView', name: 'Plan', type: 'document', id: 'docv0001' });
-  store.changeBoard(w.id, b.id, { kind: 'addView', name: 'Gantt', type: 'gantt', id: 'gant0001' });
-  store.changeBoard(w.id, b.id, { kind: 'view', viewId: 'gant0001', index: 0 }); // dragged to the front
-  store.changeBoard(w.id, b.id, { kind: 'view', viewId: 'docv0001', index: 1 }); // Alt + left
-  store.changeBoard(w.id, b.id, { kind: 'view', viewId: 'docv0001', name: 'Piano', prices: true }); // renamed with a double click; Prices on
+  const id = (type: string) => b.views.find((v) => v.type === type)!.id;
+  store.changeBoard(w.id, b.id, { kind: 'view', viewId: id('document'), index: 0 }); // dragged to the front
+  store.changeBoard(w.id, b.id, { kind: 'view', viewId: id('dashboard'), index: 1 }); // Alt + left, twice
+  store.changeBoard(w.id, b.id, { kind: 'view', viewId: id('document'), name: 'Plan', prices: true }); // its own name: no rename; Prices on
   store.changeBoard(w.id, b.id, { kind: 'about', description: 'Il progetto, in breve.' });
   const { out } = await inProcess(`const b = s.readWorkspace(${JSON.stringify(w.id)}).boards[0]; process.stdout.write(JSON.stringify([b.views.map((v) => [v.name, v.prices ?? false]), b.description]));`);
-  assert.deepEqual(JSON.parse(out), [[['Gantt', false], ['Piano', true], ['Kanban', false]], 'Il progetto, in breve.']);
-  assert.throws(() => store.changeBoard(w.id, b.id, { kind: 'view', viewId: 'gant0001', index: 9.5 }), /./);
+  assert.deepEqual(JSON.parse(out), [[['Plan', true], ['Dashboard', false], ['Kanban', false], ['Gantt', false]], 'Il progetto, in breve.']);
+  assert.throws(() => store.changeBoard(w.id, b.id, { kind: 'view', viewId: id('gantt'), index: 9.5 }), /./);
+  assert.throws(() => store.changeBoard(w.id, b.id, { kind: 'view', viewId: id('document'), name: 'Piano' }), /four views/);
 });

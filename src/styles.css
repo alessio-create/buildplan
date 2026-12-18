@@ -417,12 +417,11 @@ dialog.share-back { background: rgba(0, 0, 0, 0.62); }
 .share-kind span { display: flex; flex-direction: column; min-width: 0; }
 .share-kind b { font-size: 13.5px; font-weight: 600; color: var(--text); }
 .share-kind small { font-size: 12px; line-height: 1.35; }
-.share-kind:hover:not(.off) { background: var(--hover); }
+.share-kind:hover { background: var(--hover); }
 .share-kind.on { background: var(--raise); border-color: var(--line-strong); color: var(--text); }
 .share-kind.on small { color: var(--muted); }
 .share-kind:has(input:focus-visible) { outline: 2px solid #e6e6e6; outline-offset: 2px; }
-.share-kind.off { opacity: 0.5; cursor: default; }
-.share-kind:has(input:disabled):not(.off) { cursor: default; }
+.share-kind:has(input:disabled) { cursor: default; }
 .share-box { flex: none; display: grid; place-items: center; width: 18px; height: 18px; margin-left: auto; border-radius: 5px; border: 1px solid var(--line-strong); }
 .share-kind.on .share-box { border-color: var(--text); background: var(--text); color: var(--bg); }
 .share-sub { margin: -2px 0 6px; font-size: 12.5px; line-height: 1.45; color: var(--muted); }

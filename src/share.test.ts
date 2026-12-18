@@ -37,7 +37,7 @@ function seeded() {
   applyLogged(b, { kind: 'addComment', cardId: 'reqs0001', author: 'Alessio', text: 'SECRET-COMMENT', id: 'comm0001' }, 'Alessio');
   applyOp(b, { kind: 'addAttachment', cardId: 'reqs0001', id: 'file0001', name: 'SECRET-FILE.pdf', type: 'application/pdf', size: 10, by: 'Alessio' });
   b.cards.find((c) => c.id === 'text0001')!.activity = [{ id: 'act00001', at: '2026-12-01T10:00:00Z', by: 'Claude', text: 'SECRET-ACTIVITY' }];
-  applyOp(b, { kind: 'addView', name: 'Numbers', type: 'dashboard', id: 'dash0001' });
+  b.views.find((v) => v.type === 'dashboard')!.id = 'dash0001'; // the board's own dashboard, under a known id
   return { ws, b, opts: { today: '2026-12-17', start: '2027-01-11', lang: 'en' as const, withBoard: true, dashboard: b.views.find((v) => v.id === 'dash0001') } };
 }
 const linked = async (s: Parameters<typeof encodeShare>[0]) => decodeShare(`#share=${await encodeShare(s)}`);

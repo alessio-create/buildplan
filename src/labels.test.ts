@@ -21,8 +21,8 @@ function made() {
   for (const [t, id] of [['A', 'carda111'], ['B', 'cardb111'], ['C', 'cardc111']]) applyOp(b, { kind: 'addCard', columnId: col, title: t, id });
   applyOp(b, { kind: 'card', cardId: 'carda111', labelIds: [lab('Alta'), lab('Feature')] });
   applyOp(b, { kind: 'card', cardId: 'cardb111', labelIds: [lab('Feature')] });
-  applyOp(b, { kind: 'addView', name: 'Numbers', type: 'dashboard', id: 'dash1111' });
-  applyOp(b, { kind: 'view', viewId: 'dash1111', filter: { labelIds: [lab('Feature')], who: ['Alessio'] } });
+  b.views.find((v) => v.type === 'dashboard')!.id = 'dash1111'; // the board's own dashboard, under a known id
+  b.views.find((v) => v.id === 'dash1111')!.filter = { labelIds: [lab('Feature')], who: ['Alessio'] }; // as a file from before phase 16 holds it
   return { b, lab };
 }
 const log = (b: Board, id: string) => (b.cards.find((c) => c.id === id)!.activity ?? []).map((a) => `${a.by}: ${a.text}`);

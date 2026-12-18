@@ -20,9 +20,10 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DIR, readWorkspace, revision, writeWhole } from './store.ts';
-import { ID, type Board } from '../src/model.ts';
+import { ID, addedViewId, type Board, type View } from '../src/model.ts';
 import { SHARE_BASE, startOf } from '../src/proposal.ts';
 import { SEND, buildShare, buildViews, linkData, type ShareKind, type ViewKind } from '../src/share.ts';
+import { liveSearch } from '../src/dashboard.ts';
 import { HISTORY_MAX, SHARE_ID, diffShare, newKey, newShareId, seal, shareHash, unseal, type Online, type OnlineEntry } from '../src/online.ts';
 
 export const REGISTRY = join(DIR, 'shares.json');
@@ -63,9 +64,13 @@ export interface Entry {
   /**
    * `document`: the Document view the plan was shared from. While it exists the plan follows its language and Prices, so
    * Prices off there takes the price out of the next version; `lang` and `prices` are what was picked when it was made,
-   * used only with no such view (none on the board then, or deleted since). Made before `document`: the board's first.
+   * used only with no such view (none on the board then, or deleted since). Every share made since phase 16 has one (the
+   * board's Plan). Made before `document`: the board's first, never the Plan phase 16 added to a board that had none (the
+   * share was made with its own language and prices then).
+   * `whole`: made since phase 16, its Dashboard counts every card. Without it (made before), `filter`, its Dashboard's
+   * filter as the file held it, taken once (adopt): the client sees what he saw.
    */
-  options: { lang: 'en' | 'it'; withBoard: boolean; dashboard?: string; prices?: boolean; kinds?: ViewKind[]; document?: string };
+  options: { lang: 'en' | 'it'; withBoard: boolean; dashboard?: string; prices?: boolean; kinds?: ViewKind[]; document?: string; whole?: true; filter?: View['filter'] };
   created: string; lastHash?: string; lastPublished?: string; lastError?: string; stop?: true;
   /** Stopped by itself (its board or workspace missing for 24 hours): when, and why. Kept for the record; never online again. */
   stopped?: string; note?: string;
@@ -78,7 +83,7 @@ const edit = (fn: (all: Entry[]) => void) => { const all = readAll(); fn(all); w
 export const linkOf = (e: Pick<Entry, 'id' | 'key'>) => `${SHARE_BASE}#s=${e.id}&k=${e.key}`;
 /** The plan's language and prices as it goes now: its Document view's, else the ones it was made with. */
 function planOptions(e: Entry, board: Board | undefined): { lang: 'en' | 'it'; prices?: true } {
-  const doc = board?.views.find((v) => v.type === 'document' && (e.options.document ? v.id === e.options.document : true));
+  const doc = board?.views.find((v) => v.type === 'document' && (e.options.document ? v.id === e.options.document : e.options.whole || v.id !== addedViewId(board, 'document')));
   const prices = doc ? doc.prices === true : e.options.prices === true;
   return { lang: doc ? doc.lang ?? 'en' : e.options.lang, ...(prices && { prices: true as const }) };
 }
@@ -153,15 +158,40 @@ async function ready() {
 const remoteTip = async () => (await git('ls-remote', 'origin', 'refs/heads/main')).split('\t')[0].trim();
 
 /** The share an entry sends, as it goes online, from its board as it is now; undefined when its board or workspace is gone. */
-function shareOf(e: Entry) {
+export function shareOf(e: Entry) {
   const ws = readWorkspace(e.ws), board = ws?.boards.find((b) => b.id === e.board);
   if (!ws || !board) return undefined;
   const today = localDay(), plan = planOptions(e, board);
+  // The Dashboard it was made from, else the board's (a second one went in phase 16: src/model.ts fixViews).
+  const dashboard = board.views.find((v) => v.id === e.options.dashboard && v.type === 'dashboard') ?? board.views.find((v) => v.type === 'dashboard');
   const o = {
     today, start: startOf(board, today), lang: plan.lang, withBoard: e.options.withBoard, prices: plan.prices === true,
-    dashboard: board.views.find((v) => v.id === e.options.dashboard && v.type === 'dashboard'),
+    dashboard, dashboardFilter: e.options.whole ? undefined : liveSearch(board, e.options.filter ?? dashboard?.filter ?? {}),
   };
   return linkData(e.kind === 'bundle' ? buildViews(e.options.kinds ?? [], ws, board, o) : buildShare(e.kind, ws, board, o));
+}
+
+/**
+ * Once for each share made before phase 16, from its board as the file holds it (before fixViews drops a second view of a
+ * type): `filter`, the filter of the Dashboard it counted with; and when it followed a second Plan, the first instead (the
+ * one kept). Run as the publisher starts, before any board is saved with its four views. A board that cannot be read
+ * now is tried at the next start; meanwhile its Dashboard's filter counts, as before.
+ */
+export function adopt() {
+  const todo = readAll().filter((e) => !e.options.whole && !e.options.filter);
+  if (!todo.length) return;
+  edit((all) => {
+    for (const e of all.filter((x) => todo.some((t) => t.id === x.id))) {
+      let board: Board | undefined;
+      try { board = readWorkspace(e.ws, true)?.boards.find((b) => b.id === e.board); } catch { continue; }
+      if (!board) continue;
+      const of = (type: View['type']) => board.views.filter((v) => v.type === type);
+      const dash = of('dashboard').find((v) => v.id === e.options.dashboard) ?? of('dashboard')[0];
+      e.options.filter = structuredClone(dash?.filter ?? {});
+      const plans = of('document');
+      if (plans.slice(1).some((v) => v.id === e.options.document)) e.options.document = plans[0].id;
+    }
+  });
 }
 
 /** What a share's dialog says while its board or workspace cannot be read. */
@@ -300,6 +330,7 @@ let started = false;
 export function startPublisher() {
   if (started) return;
   started = true;
+  try { adopt(); } catch (e) { console.error(`Buildplan: online shares from before phase 16 not adopted: ${(e as Error).message}`); }
   let rev = revision();
   setInterval(() => soon(0), 60_000).unref();
   setInterval(() => { const r = revision(); if (r !== rev) { rev = r; soon(3_000); } }, 5_000).unref();
@@ -321,7 +352,9 @@ export function listShares(ws: string, board: string): OnlineEntry[] {
  * (offline): it is kept and tried again.
  */
 export async function createShare(body: Record<string, unknown>): Promise<OnlineEntry> {
-  const { ws, board, kind, kinds, lang, withBoard, dashboard, prices, document } = body;
+  const { ws, board, kind, kinds, lang, withBoard, dashboard, prices } = body;
+  // The board's Plan, so the plan follows its language and Prices (every board has one since phase 16).
+  const document = body.document ?? (typeof ws === 'string' && ID.test(ws) ? readWorkspace(ws)?.boards.find((b) => b.id === board)?.views.find((v) => v.type === 'document')?.id : undefined);
   if (typeof ws !== 'string' || !ID.test(ws) || typeof board !== 'string' || !ID.test(board)) throw new Error('Not a workspace or board id.');
   const list = Array.isArray(kinds) ? kinds : [kind];
   if (!list.length || list.length > SEND.length || new Set(list).size !== list.length || !list.every((k) => SEND.some((x) => x === k))) throw new Error('Not a kind of share.');
@@ -332,6 +365,7 @@ export async function createShare(body: Record<string, unknown>): Promise<Online
     options: {
       lang: lang === 'it' ? 'it' : 'en', withBoard: withBoard !== false, ...(dashboard !== undefined && { dashboard: dashboard as string }),
       ...(prices === true && { prices: true }), ...(picked.length > 1 && { kinds: picked }), ...(document !== undefined && { document: document as string }),
+      whole: true,
     },
     created: new Date().toISOString(),
   };

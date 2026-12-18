@@ -1,0 +1,32 @@
+/*
+ * The filter bar (Filters.tsx), the same at the right of the Kanban's, the Gantt's and the Dashboard's bar: a search field,
+ * then the filter buttons (dashboard.css .db-filter), then Clear. Its menus open leftwards.
+ * Loaded before styles.css, so every rule here carries two classes or more.
+ */
+.kb-find .kb-search {
+  display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px; border-radius: 8px; border: 1px solid #1c1c1c; background: #131313; color: var(--muted); cursor: text;
+}
+.kb-find .kb-search:focus-within { border-color: var(--line-strong); outline: 2px solid #e6e6e6; outline-offset: 2px; } /* the field's ring, on its box */
+.kb-find .kb-search input { width: 160px; min-width: 0; height: 100%; padding: 0; border: 0; background: none; outline: none; font-size: 12.5px; color: var(--text); }
+.kb-find .db-filter .pop-panel { left: auto; right: 0; width: 220px; }
+.kb-find .db-filter .pop-label { padding-top: 8px; }
+.kb-find .kb-clear[hidden] { display: inline-flex; visibility: hidden; }
+
+@media (max-width: 720px) {
+  /* The bar takes its own row: the field across, the filters under it, their menus opening rightwards. */
+  .view-bar .kb-find { flex: 1 1 100%; }
+  /* the field and Clear share the first row (Clear keeps its place while hidden), the four filters the second */
+  .kb-find .kb-search { flex: 1 1 calc(100% - 80px); min-width: 0; }
+  .kb-find .kb-search input { width: 100%; }
+  .kb-find .kb-clear { order: 1; }
+  .kb-find .db-filter { order: 2; }
+  /* tighter buttons: the four fit one row with two of them showing a count */
+  .view-bar .kb-find .db-filter .pop-trigger { gap: 5px; padding: 0 8px; }
+  /* each menu opens under the bar, as wide as it: the last button's never runs past the screen */
+  .view-bar .kb-find { position: relative; }
+  .view-bar .kb-find .db-filter { position: static; }
+  .view-bar .kb-find .db-filter .pop-panel { left: 0; right: 0; width: auto; }
+}
+
+/* The Gantt's own tools (Start, the cards without days, the (i)) sit after its head; the filter bar keeps the right edge. */
+.view-bar .gt-tools { margin-left: 0; }
