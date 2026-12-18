@@ -260,3 +260,8 @@
   .cw .cd-list-head { flex-wrap: wrap; } /* "Hide checked items" goes under the title instead of crushing it */
   .cw .cd-list .cd-list-title { flex-basis: 140px; }
 }
+/* An agent's line or comment (src/agents.ts): its mark in place of the dot or the initial, in the text ink (Claude in its own colour). */
+.cw .cw-face.is-agent { color: var(--text); }
+.cw .cw-face.is-agent .agent-mark { display: block; }
+.cw .cw-log-mark { justify-self: center; align-self: start; padding-top: 2px; display: grid; place-items: center; color: var(--text); }
+.cw .cw-log-mark .agent-mark { display: block; }

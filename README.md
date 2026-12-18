@@ -16,7 +16,7 @@ Buildplan is free and open source, a sibling of [Funnelplan](https://github.com/
 - **The plan document.** A view that writes the board as a plan the client reads, in English or Italian, edited where it stands.
 - **Dashboard.** Another kind of view of the same cards: tiles you choose and keep per view (cards per column as a donut, hours per person as bars with the hours nobody has under Unassigned, total hours, total euro, checklist progress), with label, people and column filters.
 - **Share.** One button for every view: send the plan, the proposal (in Italian, with the price and the payments), the Gantt, the board or a Dashboard, as a PDF, a page to attach to an email, a link, or online: a link that follows the board, encrypted on your computer. Nothing internal goes out.
-- **Claude.** A chat in the right panel that works on the board on screen through your own Claude Code, and an MCP server so any Claude Code session can read and change your boards. Every change Claude makes shows in the card's activity as Claude's.
+- **Claude and other agents.** A chat in the right panel that works on the board on screen through your own Claude Code, and an MCP server so Claude Code, Codex, Gemini CLI, Cursor, VS Code with Copilot or Windsurf can read and change your boards (**Display** > **Agents** says how to connect each). Every change an agent makes shows in the card's activity with its name and mark.
 
 ## Requirements
 
@@ -153,27 +153,32 @@ The money and the dates follow the same rules as the planning script Buildplan's
 
 The chat, in the right panel (the **Chat** pill or **/**), talks through a build with Claude: the phases, the tasks, the hours. It works on the board on screen: ask it to add a card, move one, comment or tick a checklist item. It runs through Claude Code on this computer, signed in with your subscription, and gets only Buildplan's board tools: no shell, no files, nothing deleted. If Claude Code is not found, the chat says how to connect it; the switch under the field turns Claude off. Messages written while Claude works wait in a queue and go in order. The chat is kept in this browser.
 
-## Claude Code and other MCP clients
+## Agents: Claude Code, Codex and other MCP clients
 
-Give Claude Code the Buildplan MCP server, once, in a terminal:
+**Display** > **Agents** lists the agents Buildplan knows, each with its mark: Claude Code, Codex CLI, Gemini CLI, Cursor, VS Code with Copilot, Windsurf and ChatGPT. Each says **Connected · last seen …** once it has started Buildplan's MCP server on this computer, or **Not connected**, and **How to connect** gives its line with this computer's real path to `server/mcp.ts`, with Copy; when Buildplan keeps its data elsewhere (`BUILDPLAN_HOME`), the line sets it for the agent too. Nothing there changes any agent's settings: you copy the line and run it. For Claude Code, once, in a terminal:
 
 ```bash
-claude mcp add buildplan -- node <path to this repo>/server/mcp.ts
+claude mcp add buildplan -s user -- node <path to this repo>/server/mcp.ts
 ```
 
-The repo's `.mcp.json` does it when Claude Code is opened in the clone. Then any session can read your boards and work on them:
+Codex CLI: `codex mcp add buildplan -- node <path>/server/mcp.ts`. Gemini CLI (`~/.gemini/settings.json`), Cursor (`~/.cursor/mcp.json`), VS Code with Copilot (`~/.copilot/mcp-config.json`) and Windsurf (`~/.codeium/windsurf/mcp_config.json`) take an `mcpServers` entry: `"buildplan": { "command": "node", "args": ["<path>/server/mcp.ts"] }` (the panel writes it whole). **ChatGPT** cannot connect: it reaches only an MCP server on the web (an https address, or OpenAI's tunnel to one), and Buildplan's runs on this computer over stdio. For OpenAI's models here, connect Codex.
+
+The repo's `.mcp.json` does it for Claude Code when Claude Code is opened in the clone. Then any session can read your boards and work on them:
 
 - to read: `list_workspaces`, `find_board`, `get_board`, `find_card`, `get_card`;
 - to change: `create_card`, `update_card` (move, rename, description, labels, due, hours, days, who), `add_comment`, `add_checklist`, `add_checklist_item`, `set_item_done`, `move_checklist_item`, `item_to_card`, `create_label` (a priority, type, phase or other label, its colour by name);
 - to turn a plan into a board in one call: `create_board` and `create_cards`;
 - files: `attach_file` puts a file from this computer on a card (proof of the work: a screenshot, a report), `remove_attachment` takes off one an agent attached.
 
-Columns and labels go by name; a change to a card needs its id (`find_card` gives it). Each change shows in the card's activity as Claude's (or the name passed as `by`), and the open app shows it within about two seconds. Nothing else can be deleted through these tools.
+Columns and labels go by name; a change to a card needs its id (`find_card` gives it). The open app shows each change within about two seconds. Nothing else can be deleted through these tools.
+
+**Who wrote it.** An MCP client says its name when it connects (`clientInfo.name`), and Buildplan knows the agent behind it: `claude-code` and `claude-ai` are Claude, `codex-mcp-client` Codex, `gemini-cli-mcp-client` Gemini, `cursor-vscode` Cursor, `Visual Studio Code` and `github-copilot-developer` Copilot, `Windsurf` Windsurf, `ChatGPT` ChatGPT (`src/agents.ts`). Each change and comment it makes is signed with that agent's name (Claude, Codex…) and records the agent; any other client signs with its own name marked "· agent". A `by` (or a comment's `author`) still names it, marked "· agent" when it is not the agent's own name, so no agent signs as a person. The card's activity shows the agent's mark beside its name, and a Kanban card a small stack of the marks of the agents that worked on it (three at most, then +N). The in-app chat's changes are Claude's. A line from before this version signed "Claude" shows as Claude's. The app signs as a person only: a name that is an agent's (Claude, Codex…, or ending in "· agent") is refused there, and an agent's comment is not edited or deleted from the app. Shared pages never show agents.
 
 ## Where your boards live
 
 - Each workspace is one JSON file, `~/.buildplan/workspaces/<id>.json`, with its boards and cards; set `BUILDPLAN_HOME` to keep them somewhere else. Every save writes the whole file atomically, under a lock shared with the MCP server.
 - Attached files are kept beside them in `~/.buildplan/files/<workspace id>/`, never inside the JSON, and go from the disk with their attachment, card, board or workspace.
+- `~/.buildplan/agents.json` notes each MCP client that connected: `{ client, agent, firstSeen, lastSeen }`, one per client name, for the Agents panel. The in-app chat is not noted.
 - This browser keeps only small things: the board and view on screen, your name on comments, the chat, the Claude switch.
 - Online shares: the registry with their keys in `~/.buildplan/shares.json` (never inside a workspace file, never online) and a clone of the shares repo in `~/.buildplan/shares-repo`.
 - Nothing is sent anywhere but Claude's requests, through your Claude Code, and the online shares you make, encrypted. A share link carries the whole page in its address: anyone who has it can read it.
@@ -192,6 +197,7 @@ The local server answers only this computer, even when started with `--host`: re
 - The proposal is in Italian and its payment steps and warranty text are fixed; the plan is English or Italian; the Gantt, board and Dashboard pages are in English, like the app.
 - A deleted card, checklist or label comes back with Undo for 8 seconds only; deleting a board, a workspace, a column, a comment or a file cannot be undone (the dialog says so).
 - The chat needs Claude Code on this computer; a static copy of the app (no local server) shows the boards' menu but keeps no boards.
+- Agents connect over stdio on this computer only: ChatGPT, which needs a server on the web, cannot. An agent is known by the name its client sends, which the client chooses: a client that sends another's name is shown as that agent. "Connected" means it has started the server at least once, not that it is running now.
 
 ## Scripts
 
@@ -205,7 +211,7 @@ node server/mcp.ts # the MCP server over stdio (Claude Code starts it for you)
 
 ## Credits
 
-[React](https://react.dev) (MIT), [Vite](https://vite.dev) (MIT), [Lucide](https://lucide.dev) icons (ISC), [MCP TypeScript SDK](https://github.com/modelcontextprotocol/typescript-sdk) (Apache-2.0), [Zod](https://zod.dev) (MIT), Inter and JetBrains Mono (SIL Open Font License). Claude and its mark belong to Anthropic.
+[React](https://react.dev) (MIT), [Vite](https://vite.dev) (MIT), [Lucide](https://lucide.dev) icons (ISC), [MCP TypeScript SDK](https://github.com/modelcontextprotocol/typescript-sdk) (Apache-2.0), [Zod](https://zod.dev) (MIT), Inter and JetBrains Mono (SIL Open Font License). The agents' marks are paths from [Simple Icons](https://simpleicons.org) (CC0; OpenAI's from simple-icons 15, the last release that had it), shown only to say which agent wrote what; each is its owner's trademark: Claude belongs to Anthropic, OpenAI, Codex and ChatGPT to OpenAI, Gemini to Google, Cursor to Anysphere, GitHub Copilot to GitHub, Windsurf to its owner.
 
 ## License
 

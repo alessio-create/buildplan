@@ -1,12 +1,13 @@
-// Local endpoint the app calls: /api/claude/status and /api/claude (streams NDJSON), and /api/workspaces.
+// Local endpoint the app calls: /api/claude/status and /api/claude (streams NDJSON), /api/workspaces and /api/agents.
 // Mounted on the Vite dev and preview servers, so it only exists on this machine.
 import type { Plugin, Connect } from 'vite';
 import type { ServerResponse } from 'node:http';
-import { claudeVersion, runClaude } from './claude.ts';
+import { MCP, claudeVersion, runClaude } from './claude.ts';
 import {
-  NotFound, attachFile, changeBoard, createBoard, createWorkspace, deleteBoard, duplicateBoard, deleteWorkspace, listWorkspaces, priceWorkspace, readAttachment, readWorkspace, renameBoard, renameWorkspace, revision,
+  DIR, NotFound, attachFile, changeBoard, readAgents, createBoard, createWorkspace, deleteBoard, duplicateBoard, deleteWorkspace, listWorkspaces, priceWorkspace, readAttachment, readWorkspace, renameBoard, renameWorkspace, revision,
 } from './store.ts';
 import { FILE_MAX, ID, ID_OF, ROUTES, isImage, type Op } from '../src/model.ts';
+import { signsAsAgent } from '../src/agents.ts';
 import { createShare, listShares, startPublisher, stopShare, updateShare } from './shares.ts';
 
 const MAX_BODY = 1_000_000;
@@ -86,6 +87,12 @@ function trusted(req: Connect.IncomingMessage) {
  *   PATCH  .../attachments/<attachmentId> { name }   DELETE .../attachments/<attachmentId>   its file goes with it
  * Errors answer { error } in plain words: 400 for a bad name or id, 404 for none, 500 for a file that cannot be read.
  */
+/** The app's requests are a person's: a `by`, author or x-by only an agent signs with is refused (agents.ts signsAsAgent). */
+function person<T>(name: T): T {
+  if (signsAsAgent(name)) throw new Error(`«${String(name).trim()}» is an agent's name: a change made in the app is signed by a person. Use your own name.`);
+  return name;
+}
+
 function workspaces(req: Connect.IncomingMessage, res: ServerResponse) {
   res.setHeader('content-type', 'application/json');
   res.setHeader('cache-control', 'no-store');
@@ -115,13 +122,13 @@ function workspaces(req: Connect.IncomingMessage, res: ServerResponse) {
     if (m === 'DELETE') return run(() => deleteWorkspace(ws));
     return end(405);
   }
-  if (!board) return m === 'POST' ? run((b) => (b.from === undefined ? createBoard(ws, b.name) : duplicateBoard(ws, String(b.from), b.name, b.cards, b.by)), 201) : end(405);
+  if (!board) return m === 'POST' ? run((b) => (b.from === undefined ? createBoard(ws, b.name) : duplicateBoard(ws, String(b.from), b.name, b.cards, person(b.by))), 201) : end(405);
   if (part.length && part[2] === 'attachments' && (m === 'GET' || m === 'POST')) {
     if (m === 'POST' && part.length === 3) {
       return readBytes(req, res, (bytes) => {
         // Headers carry Latin-1 only: the name and who come URI-encoded.
         const header = (h: string) => { try { return req.headers[h] === undefined ? undefined : decodeURIComponent(String(req.headers[h])); } catch { return ''; } };
-        try { end(201, attachFile(ws, board, part[1], bytes, header('x-file-name'), req.headers['content-type'], header('x-by')).board); } catch (e) {
+        try { end(201, attachFile(ws, board, part[1], bytes, header('x-file-name'), req.headers['content-type'], person(header('x-by'))).board); } catch (e) {
           end(e instanceof NotFound ? 404 : 400, { error: (e as Error).message });
         }
       });
@@ -145,7 +152,7 @@ function workspaces(req: Connect.IncomingMessage, res: ServerResponse) {
     if (!kind) return end(405);
     // The ids from the address win over the body; applyOp reads only its op's fields and checks each of them.
     const ids = Object.fromEntries(part.flatMap((s, i) => (i % 2 ? [[ID_OF[part[i - 1]], s]] : [])));
-    return run(({ by, ...b }) => changeBoard(ws, board, { ...b, kind, ...ids } as Op, by), m === 'POST' ? 201 : 200);
+    return run(({ by, ...b }) => { person(b.author); return changeBoard(ws, board, { ...b, kind, ...ids } as Op, person(by)); }, m === 'POST' ? 201 : 200);
   }
   if (m === 'PATCH') return run((b) => renameBoard(ws, board, b.name));
   if (m === 'DELETE') return run(() => deleteBoard(ws, board));
@@ -184,10 +191,18 @@ function shares(req: Connect.IncomingMessage, res: ServerResponse) {
 }
 
 export const handler: Connect.NextHandleFunction = (req, res: ServerResponse, next) => {
-  if (!req.url?.startsWith('/api/claude') && !req.url?.startsWith('/api/workspaces') && !req.url?.startsWith('/api/shares')) return next();
+  if (!req.url?.startsWith('/api/claude') && !req.url?.startsWith('/api/workspaces') && !req.url?.startsWith('/api/shares') && req.url !== '/api/agents') return next();
   if (!trusted(req)) { res.statusCode = 403; return res.end('Forbidden'); }
   if (req.url.startsWith('/api/workspaces')) return workspaces(req, res);
   if (req.url.startsWith('/api/shares')) return shares(req, res);
+  // The Agents panel: the MCP clients that connected (~/.buildplan/agents.json) and this computer's path to the MCP server.
+  if (req.url === '/api/agents') {
+    if (req.method !== 'GET') { res.statusCode = 405; return res.end(); }
+    res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+    // With a data folder that is not the default (BUILDPLAN_HOME), its path too: every connect line then carries it.
+    const home = process.env.BUILDPLAN_HOME ? DIR.split('\\').join('/') : undefined;
+    return res.end(JSON.stringify({ agents: readAgents(), mcp: MCP.split('\\').join('/'), home }));
+  }
 
   if (req.method === 'GET' && req.url.startsWith('/api/claude/status')) {
     claudeVersion().then((version) => {

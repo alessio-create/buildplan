@@ -10,6 +10,8 @@ import { ArrowDown, ArrowUp, CalendarDays, Copy, Ellipsis, GripVertical, ListChe
 import { asModal } from './Bar.tsx';
 import { NameField, type Doomed } from './BoardMenu.tsx';
 import { Rich } from './Chat.tsx';
+import { AgentMark } from './agentMarks.tsx';
+import { AGENTS, agentIn, type AgentId } from './agents.ts';
 import Labels from './Labels.tsx';
 import { Pick } from './Pick.tsx';
 import { fileUrl, readMe, saveMe, showFile } from './boards.ts';
@@ -22,7 +24,7 @@ import './card.css';
 const dayText = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 const rtf = new Intl.RelativeTimeFormat('en', { numeric: 'auto' });
 /** "just now", "5 minutes ago", "yesterday", then the date. */
-function ago(iso: string) {
+export function ago(iso: string) {
   let v = (Date.parse(iso) - Date.now()) / 1000;
   if (Math.abs(v) < 45) return 'just now';
   for (const [unit, size] of [['second', 60], ['minute', 60], ['hour', 24], ['day', 7]] as const) {
@@ -37,8 +39,12 @@ const focusLater = (selector: string, select = false) => requestAnimationFrame((
   el?.focus();
   if (select) el?.select();
 });
-/** A person's first letter in a grey circle: who wrote or changed it. */
-const Face = ({ name }: { name: string }) => <span className="cw-face" aria-hidden="true">{name.trim().charAt(0).toUpperCase() || '?'}</span>;
+/** "Codex, by OpenAI": what an agent's mark says on hover. */
+const madeBy = (a: AgentId) => (AGENTS[a].maker ? `${AGENTS[a].name}, by ${AGENTS[a].maker}` : AGENTS[a].name);
+/** A person's first letter in a grey circle, or an agent's mark: who wrote or changed it. */
+const Face = ({ name, agent }: { name: string; agent?: AgentId }) => (agent
+  ? <span className="cw-face is-agent" title={madeBy(agent)}><AgentMark agent={agent} size={15} /></span>
+  : <span className="cw-face" aria-hidden="true">{name.trim().charAt(0).toUpperCase() || '?'}</span>);
 
 /**
  * A field edited where it stands: leaving it or Enter saves (Ctrl+Enter in a text with `newlines`), Escape puts back what
@@ -523,19 +529,21 @@ function Activity({ card, focusAt, onOp, onAskDelete }: { card: Card; focusAt: n
         <ol className="cw-feed">
           {entries.map((e) => {
             if (e.change) {
+              const ag = agentIn(e.change.by, e.change.agent);
               return (
-                <li key={e.change.id} className="cw-log">
-                  <span className="cw-log-dot" aria-hidden="true" />
+                <li key={e.change.id} className={`cw-log${ag ? ' by-agent' : ''}`}>
+                  {ag ? <span className="cw-log-mark" title={madeBy(ag)}><AgentMark agent={ag} size={14} /></span> : <span className="cw-log-dot" aria-hidden="true" />}
                   <span className="cw-log-text"><b>{e.change.by}</b> {e.change.text}</span>
                   <When at={e.change.at} />
                 </li>
               );
             }
             const m = e.comment;
-            const mine = m.author === me;
+            const ag = agentIn(m.author, m.agent);
+            const mine = !ag && m.author === me;
             return (
               <li key={m.id} className="cw-c" data-comment={m.id}>
-                <Face name={m.author} />
+                <Face name={m.author} agent={ag} />
                 <div className="cw-c-body">
                   <div className="cw-c-head">
                     <b>{m.author}</b><When at={m.at} />
