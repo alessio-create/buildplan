@@ -1,4 +1,4 @@
-/* The Agents panel (AgentsPanel.tsx) and its entry in Display. */
+/* The Agents panel (AgentsPanel.tsx) and its entry in the board menu, under New workspace. */
 .modal.agents { width: min(620px, calc(100% - 32px)); max-height: calc(100dvh - 48px); overflow-y: auto; gap: 10px; }
 .agents .ag-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .agents .ag-off { color: var(--danger); }
@@ -37,13 +37,13 @@
   .agents .ag-status { grid-column: 2; white-space: normal; }
 }
 
-/* Display's Agents row: the marks of the agents that connected, the name, how many, opening the panel. */
-.display-menu .agents-open {
+/* The board menu's Agents row: the marks of the agents that connected, the name, how many, opening the panel. */
+.map-menu .agents-open {
   display: flex; align-items: center; gap: 10px; width: 100%; height: 36px; padding: 0 8px; border: 0; border-radius: 8px; background: none;
   color: var(--text); font-size: 13.5px; font-weight: 600; text-align: left; cursor: pointer;
 }
-.display-menu .agents-open:hover { background: var(--hover); }
-.display-menu .agents-open small { margin-left: auto; font: 500 11.5px 'JetBrains Mono Variable', ui-monospace, monospace; color: var(--muted); }
-.display-menu .agents-open .ag-marks { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); }
-.display-menu .agents-open .ag-marks i { font: 500 10.5px 'JetBrains Mono Variable', ui-monospace, monospace; font-style: normal; }
-.display-menu .pop-section.agents-section { padding: 6px 10px; }
+.map-menu .agents-open:hover { background: var(--hover); }
+.map-menu .agents-open small { margin-left: auto; font: 500 11.5px 'JetBrains Mono Variable', ui-monospace, monospace; color: var(--muted); }
+.map-menu .agents-open .ag-marks { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); }
+.map-menu .agents-open .ag-marks i { font: 500 10.5px 'JetBrains Mono Variable', ui-monospace, monospace; font-style: normal; }
+.map-menu .pop-section.agents-section { padding: 6px 10px; }

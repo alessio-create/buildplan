@@ -24,6 +24,11 @@ export interface Board {
   start?: string;             // YYYY-MM-DD: when the work starts, for the Gantt, the plan and the proposal (none: next Monday)
   holidays?: string[];
   description?: string;       // the project in a few lines, for the client: the plan's description (none: the plan writes one from the board)
+  /**
+   * Cards archived (phase 17): off the board and every view and share, kept here whole with their columnId, so Restore puts
+   * them back. Only the Archived list and the MCP tools read it. None or empty: nothing archived (files from before have none).
+   */
+  archived?: Card[];
 }
 
 export interface Column { id: Id; name: string; color: string }
@@ -50,6 +55,7 @@ export interface Card {
   activity?: Activity[];      // what was changed on it, oldest first, the last ACTIVITY_MAX (files from before 0.0.2 have none)
   attachments?: Attachment[]; // files on it, oldest first; their bytes live beside the workspace file, never in it (server/store.ts)
   cover?: Id;                 // an image attachment of the card, shown on top of it on the board
+  archived?: string;          // when it was archived (ISO), only while it is in Board.archived
 }
 
 /** `hideDone`: its ticked items are folded away on the card (files from before 0.0.3 have none: shown). */
@@ -223,7 +229,7 @@ const cardOk = (c: unknown) => isObj(c) && isId(c.id) && isId(c.columnId) && num
   && arr(c.checklists, checklistOk) && arr(c.comments, (m) => isObj(m) && isId(m.id) && str(m.author) && str(m.text) && str(m.at) && opt(m.edited, str) && opt(m.agent, agentWord))
   && str(c.createdAt) && opt(c.activity, (a) => arr(a, (x) => isObj(x) && isId(x.id) && str(x.at) && str(x.by) && str(x.text) && opt(x.agent, agentWord)))
   && opt(c.attachments, (a) => arr(a, (x) => isObj(x) && isId(x.id) && str(x.name) && str(x.type) && num(x.size) && str(x.at) && str(x.by) && opt(x.agent, agentWord)))
-  && opt(c.cover, isId);
+  && opt(c.cover, isId) && opt(c.archived, str);
 const widgetOk = (w: unknown) => isObj(w) && isId(w.id) && oneOf(w.kind, ['pie', 'bar', 'total', 'progress'])
   && oneOf(w.by, ['column', 'label-priority', 'label-type', 'who', 'due-week']) && oneOf(w.measure, ['cards', 'hours', 'euro']) && opt(w.title, str);
 // Any kind of view in lowercase letters: one a newer Buildplan made still loads (and is kept on save); the app shows it as a Kanban.
@@ -233,7 +239,7 @@ const boardOk = (b: unknown) => isObj(b) && named(b)
   && arr(b.columns, (c) => isObj(c) && named(c) && str(c.color))
   && arr(b.labels, (l) => isObj(l) && named(l) && str(l.color) && str(l.group) && /^[a-z]{1,24}$/.test(l.group as string)) // a group a newer Buildplan made loads too
   && arr(b.cards, cardOk) && arr(b.views, viewOk) // none, or two of a type: fixViews makes them the four
-  && opt(b.start, day) && opt(b.holidays, (h) => arr(h, day)) && opt(b.description, str);
+  && opt(b.start, day) && opt(b.holidays, (h) => arr(h, day)) && opt(b.description, str) && opt(b.archived, (a) => arr(a, cardOk));
 
 /** The workspace, when it has the shape above; throws otherwise. Everything the server writes or reads goes through here. */
 export function checkWorkspace(raw: unknown): Workspace {
@@ -267,7 +273,14 @@ export type Op =
     /** An image attachment of the card to show on top of it on the board; null removes the cover. */
     cover?: Id | null;
   }
+  /** For good, a card on the board or an archived one: the cards that wait for it no longer do. */
   | { kind: 'deleteCard'; cardId: Id }
+  /** Off the board into Board.archived, kept whole; the cards that wait for it keep the link, which counts for nothing while it is archived. */
+  | { kind: 'archiveCard'; cardId: Id }
+  /** Back from Board.archived to the end of its column, or of the first column when its own is gone. */
+  | { kind: 'restoreCard'; cardId: Id }
+  /** Several card changes (BATCH_KINDS only) in one go, all or none: the selection bar's, and its Undo. */
+  | { kind: 'batch'; ops: Op[] }
   /** A new checklist; with `from`, a copy of that checklist of a card of this board: its title (unless `title` is given) and its items, unticked. */
   | { kind: 'addChecklist'; cardId: Id; title?: string; id?: Id; from?: { cardId: Id; checklistId: Id } }
   /** Rename, fold its ticked items away (`hideDone`) or show them, or move it to `index` among the card's checklists. */
@@ -326,6 +339,7 @@ export type Op =
  */
 export const ROUTES: Record<Op['kind'], [method: 'POST' | 'PATCH' | 'DELETE', path: string]> = {
   addCard: ['POST', 'cards'], card: ['PATCH', 'cards/:'], deleteCard: ['DELETE', 'cards/:'],
+  archiveCard: ['POST', 'cards/:/archive'], restoreCard: ['POST', 'cards/:/restore'], batch: ['POST', 'batch'],
   addChecklist: ['POST', 'cards/:/checklists'], checklist: ['PATCH', 'cards/:/checklists/:'], deleteChecklist: ['DELETE', 'cards/:/checklists/:'],
   addItem: ['POST', 'cards/:/checklists/:/items'], item: ['PATCH', 'cards/:/checklists/:/items/:'], deleteItem: ['DELETE', 'cards/:/checklists/:/items/:'],
   itemToCard: ['POST', 'cards/:/checklists/:/items/:/card'],
@@ -362,6 +376,38 @@ export const mimeOk = (v: unknown) => {
 };
 const COLUMN_COLORS = ['#6b7280', '#3b82f6', '#f59e0b', '#0ea5e9', '#14b8a6', '#22c55e', '#ef4444'];
 
+/** Every card of the board, the archived ones too: what ids, labels and waits are checked against. */
+export const allCards = (b: Board) => (b.archived?.length ? [...b.cards, ...b.archived] : b.cards);
+/** The changes a batch takes: the card's own fields, archive and restore. */
+export const BATCH_KINDS: Op['kind'][] = ['card', 'archiveCard', 'restoreCard'];
+export const BATCH_MAX = 500;
+/** A batch's ops, checked: 1 to BATCH_MAX, each of BATCH_KINDS. */
+const batchOps = (op: { ops?: unknown }): Op[] => {
+  if (!Array.isArray(op.ops) || !op.ops.length || op.ops.length > BATCH_MAX || !op.ops.every((o) => isObj(o) && BATCH_KINDS.includes(o.kind as Op['kind']))) {
+    throw new Error(`A batch is 1 to ${BATCH_MAX} changes of cards: ${BATCH_KINDS.join(', ')}.`);
+  }
+  return op.ops as Op[];
+};
+/** A board changed as `run` says on a copy, then taken whole: all or nothing (the board object stays the same). */
+const allOrNothing = (b: Board, run: (copy: Board) => void) => {
+  const copy = structuredClone(b);
+  run(copy);
+  for (const k of Object.keys(b) as (keyof Board)[]) if (!(k in copy)) delete b[k];
+  Object.assign(b, copy);
+};
+/**
+ * What puts cards `ids` back as they are on `before` once `after` changed them (the Undo of an archive or of the selection
+ * bar): each archived one restored, then each set back to its column and place, its labels, who and due date. In their
+ * order on the board, so each lands where it was among the others.
+ */
+export function undoOf(before: Board, after: Board, ids: Id[]): Op[] {
+  const was = before.cards.filter((c) => ids.includes(c.id)).sort((x, y) => x.order - y.order);
+  return [
+    ...was.filter((c) => after.archived?.some((a) => a.id === c.id)).map((c): Op => ({ kind: 'restoreCard', cardId: c.id })),
+    ...was.map((c): Op => ({ kind: 'card', cardId: c.id, columnId: c.columnId, index: c.order, labelIds: c.labelIds, who: c.who ?? null, due: c.due ?? null })),
+  ];
+}
+
 /** A column's cards, top to bottom. */
 export const cardsIn = (b: Board, columnId: Id) => b.cards.filter((c) => c.columnId === columnId).sort((x, y) => x.order - y.order);
 
@@ -387,7 +433,7 @@ const find = <T extends { id: Id }>(list: T[], id: unknown, what: string): T => 
 const freshId = (b: Board, id: unknown): Id => {
   if (id === undefined) return newId();
   if (typeof id !== 'string' || !ID.test(id)) throw new Error('Not an id.');
-  const all = [...b.cards, ...b.columns, ...b.labels, ...b.views, ...b.cards.flatMap((c) => [...c.checklists, ...c.comments, ...(c.attachments ?? []), ...c.checklists.flatMap((l) => l.items)])];
+  const all = [...allCards(b), ...b.columns, ...b.labels, ...b.views, ...allCards(b).flatMap((c) => [...c.checklists, ...c.comments, ...(c.attachments ?? []), ...c.checklists.flatMap((l) => l.items)])];
   if (all.some((x) => x.id === id)) throw new Error('That id is taken.');
   return id;
 };
@@ -435,17 +481,20 @@ export function waitsFor(b: Board, from: Id, to: Id): boolean {
     if (id === to) return true;
     if (seen.has(id)) continue;
     seen.add(id);
-    next.push(...(b.cards.find((c) => c.id === id)?.dependsOn ?? []));
+    next.push(...(allCards(b).find((c) => c.id === id)?.dependsOn ?? []));
   }
   return false;
 }
-/** The cards `card` waits for: cards of this board, never itself, never one that already waits for it. */
+/**
+ * The cards `card` waits for: cards of this board, never itself, never one that already waits for it. An archived card it
+ * waits for already is kept (the link comes back with a Restore); a new one must be on the board.
+ */
 const depsOk = (b: Board, card: Card, v: unknown): Id[] => {
   if (!Array.isArray(v)) throw new Error('Dependencies are a list of card ids.');
-  const ids = [...new Set(v)].map((id) => find(b.cards, id, 'card').id);
+  const ids = [...new Set(v)].map((id) => (card.dependsOn.includes(id) && b.archived?.some((c) => c.id === id) ? id : find(b.cards, id, 'card').id));
   for (const id of ids) {
     if (id === card.id) throw new Error('A card cannot wait for itself.');
-    if (waitsFor(b, id, card.id)) throw new Error(`"${b.cards.find((c) => c.id === id)!.title.slice(0, 60)}" already waits for this card: that would make a loop.`);
+    if (waitsFor(b, id, card.id)) throw new Error(`"${allCards(b).find((c) => c.id === id)!.title.slice(0, 60)}" already waits for this card: that would make a loop.`);
   }
   return ids;
 };
@@ -564,9 +613,34 @@ export function applyOp(b: Board, op: Op): void {
       break;
     }
     case 'deleteCard': {
+      const card = find(allCards(b), op.cardId, 'card');
+      b.cards = b.cards.filter((c) => c !== card);
+      if (b.archived) { b.archived = b.archived.filter((c) => c !== card); if (!b.archived.length) delete b.archived; }
+      for (const c of allCards(b)) c.dependsOn = c.dependsOn.filter((d) => d !== card.id);
+      break;
+    }
+    case 'archiveCard': {
       const card = find(b.cards, op.cardId, 'card');
       b.cards = b.cards.filter((c) => c !== card);
-      for (const c of b.cards) c.dependsOn = c.dependsOn.filter((d) => d !== card.id);
+      card.archived = new Date().toISOString();
+      b.archived = [...(b.archived ?? []), card];
+      break;
+    }
+    case 'restoreCard': {
+      const card = find(b.archived ?? [], op.cardId, 'archived card');
+      const col = b.columns.find((c) => c.id === card.columnId) ?? b.columns[0];
+      if (!col) throw new Error('This board has no column to put it back in: add a column first.');
+      b.archived = b.archived!.filter((c) => c !== card);
+      if (!b.archived.length) delete b.archived;
+      delete card.archived;
+      card.columnId = col.id;
+      card.order = cardsIn(b, col.id).length;
+      b.cards.push(card);
+      break;
+    }
+    case 'batch': {
+      const ops = batchOps(op);
+      allOrNothing(b, (copy) => { for (const o of ops) applyOp(copy, o); });
       break;
     }
     case 'addChecklist': {
@@ -730,7 +804,7 @@ export function applyOp(b: Board, op: Op): void {
       const color = op.color === undefined ? undefined : labelColor(op.color);
       const group = op.group === undefined ? undefined : labelGroup(op.group);
       if (group && ONE_OF.includes(group) && label.group !== group) {
-        const two = b.cards.filter((c) => c.labelIds.includes(label.id) && c.labelIds.some((id) => b.labels.find((l) => l.id === id)?.group === group));
+        const two = allCards(b).filter((c) => c.labelIds.includes(label.id) && c.labelIds.some((id) => b.labels.find((l) => l.id === id)?.group === group));
         if (two.length) throw new Error(`${two.length === 1 ? `«${short(two[0].title)}» has` : `${two.length} cards have`} a ${group} already: a card has one ${group} at most.`);
       }
       if (n !== undefined) label.name = n;
@@ -752,7 +826,7 @@ export function applyOp(b: Board, op: Op): void {
     case 'deleteLabel': {
       const label = find(b.labels, op.labelId, 'label');
       b.labels = b.labels.filter((l) => l !== label);
-      for (const c of b.cards) c.labelIds = c.labelIds.filter((id) => id !== label.id);
+      for (const c of allCards(b)) c.labelIds = c.labelIds.filter((id) => id !== label.id);
       for (const v of b.views) {
         if (!v.filter.labelIds) continue;
         v.filter.labelIds = v.filter.labelIds.filter((id) => id !== label.id);
@@ -863,6 +937,11 @@ export function describe(op: Op, before: Board): string | null {
     }
     case 'itemToCard': return `turned «${short(list(op.checklistId)?.items.find((i) => i.id === op.itemId)?.text ?? 'an item')}» into a card`;
     case 'deleteComment': return 'deleted a comment';
+    case 'archiveCard': return card ? `archived the card from ${col(card.columnId)}` : null;
+    case 'restoreCard': {
+      const was = before.archived?.find((c) => c.id === op.cardId);
+      return was ? `restored the card to ${before.columns.some((c) => c.id === was.columnId) ? col(was.columnId) : `${before.columns[0]?.name ?? 'a column'}, its column gone`}` : null;
+    }
     case 'addAttachment': return `attached ${short(fileName(op.name))}`;
     case 'attachment': {
       const was = card?.attachments?.find((a) => a.id === op.attachmentId)?.name;
@@ -893,6 +972,7 @@ export function describe(op: Op, before: Board): string | null {
  */
 export function applyLogged(b: Board, op: Op, by: string, agent?: AgentId): void {
   if (agent !== undefined && !isAgent(agent)) throw new Error('Not an agent Buildplan knows.');
+  if (op.kind === 'batch') { const ops = batchOps(op); allOrNothing(b, (copy) => { for (const o of ops) applyLogged(copy, o, by, agent); }); return; }
   if (op.kind === 'comment' || op.kind === 'deleteComment') {
     const m = b.cards.find((c) => c.id === op.cardId)?.comments.find((x) => x.id === op.commentId);
     if (m?.agent && m.agent !== agent) throw new Error(`${m.author} wrote this comment: an agent's comment stays as the agent wrote it.`);
@@ -903,7 +983,7 @@ export function applyLogged(b: Board, op: Op, by: string, agent?: AgentId): void
   if (op.kind === 'addComment' && agent) b.cards.find((c) => c.id === op.cardId)!.comments.at(-1)!.agent = agent;
   if (op.kind === 'addAttachment' && agent) b.cards.find((c) => c.id === op.cardId)!.attachments!.at(-1)!.agent = agent;
   const text = describe(op, before);
-  const card = op.kind === 'addCard' ? b.cards.at(-1) : 'cardId' in op ? b.cards.find((c) => c.id === op.cardId) : undefined;
+  const card = op.kind === 'addCard' ? b.cards.at(-1) : 'cardId' in op ? allCards(b).find((c) => c.id === op.cardId) : undefined;
   const log = (c: Card, t: string) => { c.activity = [...(c.activity ?? []), { id: newId(), at: new Date().toISOString(), by, text: t, ...tag }].slice(-ACTIVITY_MAX); };
   if (op.kind === 'itemToCard' && card) { // the new card says where it came from
     const made = b.cards.find((c) => !before.cards.some((x) => x.id === c.id));

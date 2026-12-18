@@ -155,3 +155,53 @@
 .kanban .kb-agents i:first-child { margin-left: 0; }
 .kanban .kb-agents .agent-mark { display: block; }
 .kanban .kb-card.open .kb-agents i { box-shadow: 0 0 0 1.5px var(--raise); }
+
+/*
+ * Quick edit (phase 17): labels, due date and who in three small buttons at the card's foot, at the right, over what is
+ * there, shown only on hover or focus: the card keeps its size. Out of the Tab order (L, D, W reach them); on a phone,
+ * which has no hover, the card's menu has them.
+ */
+.kanban .kb-quick {
+  position: absolute; right: 7px; bottom: 7px; display: flex; gap: 2px; padding: 2px; border-radius: 9px;
+  border: 1px solid var(--line-strong); background: var(--raise); opacity: 0; pointer-events: none; transition: opacity 0.12s;
+}
+.kanban .kb-card:hover .kb-quick, .kanban .kb-card:focus-within .kb-quick, .kanban .kb-quick:has([aria-expanded="true"]) { opacity: 1; pointer-events: auto; }
+.kanban .kb-quick button { display: grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 7px; background: none; color: var(--muted); }
+.kanban .kb-quick button:hover, .kanban .kb-quick button[aria-expanded="true"] { background: var(--hover); color: var(--text); }
+@media (hover: none) {
+  .kanban .kb-quick { display: none; }
+  /* a long press selects the card: no text selection nor the phone's own menu under the finger */
+  .kanban .kb-card { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+}
+/* The quick edit's menu: the labels as in the card menu; a due date or a person in a small form. */
+.kanban .kb-quick-menu { width: 264px; }
+.kanban .kb-quick-form { display: flex; flex-direction: column; gap: 2px; }
+.kanban .kb-quick-form .kb-menu-label { display: flex; flex-direction: column; gap: 7px; margin: 0 0 4px; padding: 6px 6px 2px; border-top: 0; }
+.kanban .kb-quick-form input {
+  height: 34px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--line-strong); background: var(--raise); color: var(--text);
+  font: 400 13.5px 'Inter Variable', system-ui, sans-serif; text-transform: none; letter-spacing: 0; color-scheme: dark;
+}
+.kanban .kb-quick-row { display: flex; justify-content: flex-end; gap: 6px; padding: 2px 6px 4px; }
+.kanban .kb-item:disabled { opacity: 0.45; cursor: default; }
+.kanban .kb-item .kb-some { font: 500 11px 'JetBrains Mono Variable', ui-monospace, monospace; color: var(--muted); }
+.kanban .kb-item.kb-archive { margin-top: 4px; border-top: 1px solid var(--line); border-radius: 0 0 8px 8px; height: 38px; }
+
+/* Several cards selected: a chalk ring on each, and the selection bar at the foot of the board. */
+.kanban .kb-card.selected, .kanban .kb-card.selected:hover { border-color: var(--text); box-shadow: inset 0 0 0 1px var(--text); }
+.kanban .kb-selbar {
+  position: fixed; z-index: 55; left: 50%; bottom: 24px; transform: translateX(-50%); display: flex; align-items: center; gap: 4px;
+  max-width: calc(100% - 24px); padding: 6px 6px 6px 14px; border-radius: 12px; border: 1px solid var(--line-strong); background: var(--surface);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+}
+.kanban .kb-sel-n { margin-right: 6px; font: 600 12px 'JetBrains Mono Variable', ui-monospace, monospace; white-space: nowrap; }
+.kanban .kb-selbar .kb-sel-move { width: 140px; height: 30px; }
+.kanban .kb-selbar .ghost.small { display: inline-flex; align-items: center; gap: 6px; }
+.kanban .kb-selbar .ghost svg { color: var(--muted); }
+.kanban .kb-selbar .kb-sel-clear { margin-left: 2px; }
+/* On a phone it sits above the Chat pill, the toasts above it. */
+@media (max-width: 640px) {
+  .kanban .kb-selbar { left: 12px; right: 12px; bottom: 72px; transform: none; justify-content: space-between; padding-left: 12px; }
+  .kanban .kb-selbar .kb-sel-move { width: 104px; }
+  .kanban .kb-selbar .ghost.small span { display: none; }
+  body:has(.kb-selbar) .toasts { bottom: 132px; }
+}

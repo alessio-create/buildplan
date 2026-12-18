@@ -239,8 +239,8 @@ test('the stdio server: a client lists the tools and makes a change through it',
     child.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n');
     const list = await rpc('tools/list', {});
     assert.deepEqual(list.result.tools.map((t: { name: string }) => t.name).sort(), [
-      'add_checklist', 'add_checklist_item', 'add_comment', 'attach_file', 'create_board', 'create_card', 'create_cards', 'create_label', 'find_board', 'find_card',
-      'get_board', 'get_card', 'item_to_card', 'list_workspaces', 'move_checklist_item', 'remove_attachment', 'set_item_done', 'update_card',
+      'add_checklist', 'add_checklist_item', 'add_comment', 'archive_card', 'attach_file', 'create_board', 'create_card', 'create_cards', 'create_label', 'find_board', 'find_card',
+      'get_board', 'get_card', 'item_to_card', 'list_workspaces', 'move_checklist_item', 'remove_attachment', 'restore_card', 'set_item_done', 'update_card',
     ]);
     const made = await rpc('tools/call', { name: 'create_card', arguments: { board: 'App prenotazioni', column: 'In coda', title: 'Over stdio' } });
     assert.ok(!made.result.isError, made.result.content[0].text);
@@ -268,7 +268,7 @@ test('the chat: with a board on screen Claude gets its ids and the Buildplan too
   assert.equal(config.mcpServers.buildplan.env.BUILDPLAN_HOME, home);
   assert.equal(config.mcpServers.buildplan.env.BUILDPLAN_CHAT, '1', 'the chat signs as Claude and is no connected client');
   const allowed = f[f.indexOf('--allowedTools') + 1].split(',');
-  assert.equal(allowed.length, 16);
+  assert.equal(allowed.length, 18); // archive_card and restore_card since phase 17: an archive deletes nothing
   assert.ok(allowed.every((t) => t.startsWith('mcp__buildplan__')));
   assert.ok(!allowed.some((t) => /attach_file|remove_attachment/.test(t)), 'the chat reads no file and deletes nothing');
   assert.equal(f[f.indexOf('--permission-mode') + 1], 'dontAsk');

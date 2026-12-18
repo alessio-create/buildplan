@@ -6,7 +6,7 @@
 // Every change is an Op (src/model.ts): App applies it at once and sends it to the server, whose answer wins and carries
 // the activity line the server wrote for it.
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
-import { ArrowDown, ArrowUp, CalendarDays, Copy, Ellipsis, GripVertical, ListChecks, Paperclip, Plus, SquareArrowOutUpRight, Trash2, X } from 'lucide-react';
+import { Archive, ArrowDown, ArrowUp, CalendarDays, Copy, Ellipsis, GripVertical, ListChecks, Paperclip, Plus, SquareArrowOutUpRight, Trash2, X } from 'lucide-react';
 import { asModal } from './Bar.tsx';
 import { NameField, type Doomed } from './BoardMenu.tsx';
 import { Rich } from './Chat.tsx';
@@ -584,9 +584,10 @@ function Activity({ card, focusAt, onOp, onAskDelete }: { card: Card; focusAt: n
   );
 }
 
-export default function CardWindow({ ws, board, card, perDay, commentAt, onOp, onUpload, onFlash, onAskDelete, onOpenCard, onClose, toasts }: {
+export default function CardWindow({ ws, board, card, perDay, commentAt, onOp, onUpload, onFlash, onAskDelete, onArchive, onOpenCard, onClose, toasts }: {
   ws: string; board: Board; card: Card; perDay: number; commentAt: number; onOp: (op: Op) => void; onUpload: (files: File[]) => Promise<void>; onFlash: (msg: string) => void;
-  onAskDelete: (what: Doomed) => void; onOpenCard: (id: string) => void; onClose: () => void;
+  /** Archive this card (App, with Undo): it leaves the board, so the window closes. Deleting for good is in the board menu's Archived list. */
+  onAskDelete: (what: Doomed) => void; onArchive: () => void; onOpenCard: (id: string) => void; onClose: () => void;
   /** The app's toasts (a message, Undo after a delete): shown inside this modal window, where they can be clicked. */
   toasts?: ReactNode;
 }) {
@@ -712,7 +713,7 @@ export default function CardWindow({ ws, board, card, perDay, commentAt, onOp, o
 
             <div className="cw-side-foot">
               <span className="cw-created">Created {dayText(card.createdAt)}</span>
-              <button type="button" className="ghost small danger" onClick={() => onAskDelete({ kind: 'card', card: card.id, name: card.title })}><Trash2 size={13} /> Delete card</button>
+              <button type="button" className="ghost small" onClick={onArchive}><Archive size={13} /> Archive card</button>
             </div>
           </aside>
         </div>

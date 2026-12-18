@@ -1,4 +1,4 @@
-// The Agents panel (docs/plan.md, phase 14), opened from Display: every agent Buildplan knows with its mark, whether it
+// The Agents panel (docs/plan.md, phase 14), opened from the board menu under New workspace (phase 17): every agent Buildplan knows with its mark, whether it
 // has connected to this computer's MCP server (~/.buildplan/agents.json, written by server/mcp.ts as a client connects)
 // and the line that connects it, with this computer's real path to server/mcp.ts (GET /api/agents, server/bridge.ts).
 // Nothing here changes any agent's settings: the person copies the line and runs it.
@@ -33,7 +33,7 @@ function Status({ seen }: { seen: AgentSeen[] }) {
   );
 }
 
-/** Display's way in: the marks of the agents that connected, and how many. */
+/** The board menu's way in, under New workspace: the marks of the agents that connected, and how many. */
 export function AgentsEntry({ onOpen }: { onOpen: () => void }) {
   const [seen, setSeen] = useState<AgentId[]>([]);
   useEffect(() => { readAgentsApi().then((k) => setSeen([...new Set(k.agents.map((a) => a.agent))]), () => {}); }, []);
