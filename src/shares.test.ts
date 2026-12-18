@@ -416,3 +416,31 @@ test('a bundle goes online as one share: sealed, its views checked when opened, 
   await shares.stopShare(made.id);
   assert.ok(!files().includes(`s/${made.id}.json`));
 });
+
+// ---------- PR #19 review ----------
+
+test('review 3: an online plan follows its Document view: Prices off takes the price out at the next round, the language follows too', async () => {
+  store.changeBoard(ws.id, board.id, { kind: 'addView', name: 'Plan', type: 'document', id: 'docv0001' });
+  store.changeBoard(ws.id, board.id, { kind: 'addView', name: 'Plan 2', type: 'document', id: 'docv0002' });
+  store.changeBoard(ws.id, board.id, { kind: 'view', viewId: 'docv0001', prices: true });
+  store.changeBoard(ws.id, board.id, { kind: 'view', viewId: 'docv0002', prices: true });
+  const made = await shares.createShare({ ws: ws.id, board: board.id, kinds: ['plan', 'board'], lang: 'en', prices: true, document: 'docv0001' });
+  assert.equal(made.lastError, undefined);
+  const key = new URLSearchParams(made.link.split('#')[1]).get('k')!;
+  const sealed = async () => (await unseal(JSON.parse(git(remote, 'show', `main:s/${made.id}.json`)), key));
+  const planOf = (o: Awaited<ReturnType<typeof sealed>>) => (o.share.kind === 'bundle' ? o.share.views.find((v) => v.kind === 'plan') : o.share);
+  const first = planOf(await sealed());
+  assert.ok(first?.kind === 'plan' && first.price && first.price.total > 0, 'online with its price');
+  store.changeBoard(ws.id, board.id, { kind: 'view', viewId: 'docv0001', prices: false }); // the other Document keeps its prices on
+  assert.equal((await shares.updateShare(made.id)).changed, true, 'Prices off is a new version');
+  const off = await sealed();
+  assert.ok(!/"price"|"euro"|"hours"|"rate"|€/.test(JSON.stringify(off)), JSON.stringify(off));
+  assert.equal(shares.listShares(ws.id, board.id).find((e) => e.id === made.id)?.options.prices, undefined, 'the dialog says it has no prices');
+  store.changeBoard(ws.id, board.id, { kind: 'view', viewId: 'docv0001', lang: 'it' });
+  await shares.updateShare(made.id);
+  const it = planOf(await sealed());
+  assert.ok(it?.kind === 'plan' && it.lang === 'it', 'the language follows');
+  assert.equal(shares.listShares(ws.id, board.id).find((e) => e.id === made.id)?.options.lang, 'it');
+  await assert.rejects(shares.createShare({ ws: ws.id, board: board.id, kind: 'plan', document: '../x' }), /Not a view id/);
+  await shares.stopShare(made.id);
+});

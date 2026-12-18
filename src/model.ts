@@ -723,8 +723,9 @@ export function applyOp(b: Board, op: Op): void {
       if (!b.start) delete b.start;
       break;
     case 'about': {
-      if (typeof op.description !== 'string' || op.description.length > ABOUT_MAX) throw new Error(`A board's description is up to ${ABOUT_MAX} characters.`);
-      const t = op.description.trim();
+      // Measured after trimming: the spaces and blank lines around it are not kept, so they do not count.
+      const t = typeof op.description === 'string' ? op.description.trim() : undefined;
+      if (t === undefined || t.length > ABOUT_MAX) throw new Error(`A board's description is up to ${ABOUT_MAX} characters.`);
       if (t) b.description = t; else delete b.description;
       break;
     }

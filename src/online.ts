@@ -14,7 +14,8 @@ export interface SealedFile { v: 1; iv: string; data: string }
 
 /** An online share as the app sees it (server/shares.ts): its link holds the key; the registry keeps the rest. */
 export interface OnlineEntry {
-  id: string; kind: ShareKind; options: { lang: Lang; withBoard: boolean; dashboard?: string; prices?: boolean; kinds?: ViewKind[] };
+  /** `options.lang` and `prices`: the plan's as it goes now, its Document view's (`document`) when it follows one. */
+  id: string; kind: ShareKind; options: { lang: Lang; withBoard: boolean; dashboard?: string; prices?: boolean; kinds?: ViewKind[]; document?: string };
   created: string; lastPublished?: string; lastError?: string; link: string; stopping?: true;
 }
 
@@ -56,9 +57,14 @@ export async function unseal(raw: unknown, key: string): Promise<Online> {
   };
 }
 
-/** A share as it goes online, without its day (it moves every day by itself), a bundle's views' days too: what versions are compared by. */
-const undated = (s: Share) => JSON.stringify(s.kind === 'bundle'
-  ? { ...linkData(s), date: '', views: s.views.map((v) => ({ ...linkData(v), date: '' })) } : { ...linkData(s), date: '' });
+/**
+ * A view without what moves with the date alone: its day, and a plan's next steps but those under way (what is late and
+ * what starts first change as days pass, not as the board does). They are worked out again when a real change publishes.
+ * ponytail: so the online next steps can be a few days behind on a board left as it is; computing them in the viewer needs the columns in the share.
+ */
+const dayless = (v: Share): Share => (v.kind === 'plan' ? { ...linkData(v), date: '', next: v.next.filter((n) => n.now) } : { ...linkData(v), date: '' });
+/** A share as it goes online without what moves with the date alone, a bundle's views too: what versions are compared by. */
+const undated = (s: Share) => JSON.stringify(s.kind === 'bundle' ? { ...dayless(s), views: s.views.map(dayless) } : dayless(s));
 
 /** What a version is compared by: the share as it goes online, without its day. */
 export async function shareHash(s: Share): Promise<string> {

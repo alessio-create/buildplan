@@ -32,8 +32,12 @@ export interface Plan {
   about: string;
   /** The end of each phase (`end`), and the cards named or labelled Milestone (Traguardo), by date. */
   milestones: { title: string; date?: string; end?: true }[];
-  /** What is in progress now (`now`: a card in In corso / In progress), then what starts first after today. */
-  next: { title: string; start?: string; last?: string; now?: true }[];
+  /**
+   * What has not started though its first day has passed (`late`), what is in progress now (`now`: a card in In corso /
+   * In progress), then what starts first after today. Only `now` is the board's alone: the rest moves with the date
+   * (online.ts leaves it out of what versions are compared by).
+   */
+  next: { title: string; start?: string; last?: string; now?: true; late?: true }[];
   /** Only with the Document's Prices on: hours and euro by phase, the total and the payments. */
   price?: { rate: number; hours: number; total: number; phases: { name: string; hours: number; euro: number }[]; payments: { share: number; when: string; euro: number }[] };
 }
@@ -51,12 +55,13 @@ export const PLAN_TEXT = {
     when: (s: string, l: string) => (s === l ? `on ${s}` : `from ${s} to ${l}`), noDates: 'Dates to be set',
     yours: 'What you will do', yoursNote: 'These activities are in your hands: the work waits for them where the plan needs them.',
     questions: 'Open questions', research: 'to be researched: what it finds can change the plan', noDays: 'how long it takes is not set yet',
+    snapshot: (d: string) => `A copy as it was on ${d}: it does not update.`,
     foot: 'Plan prepared with Buildplan.', bad: 'This link is not valid or is incomplete: ask whoever sent it to send it again.', print: 'Download PDF',
     about: (board: string, client: string, phases: string[]) => (phases.length
       ? `The ${board} project for ${client} runs in ${phases.length === 1 ? 'one phase' : `${phases.length} phases`}: ${list(phases, 'and')}.`
       : `The ${board} project for ${client}.`),
     phaseCount: 'Phases', timeline: 'Timeline', milestones: 'Milestones', phaseEnd: (name: string) => `End of ${name}`,
-    next: 'Next steps', now: 'In progress now', starts: (d: string) => `Starts on ${d}`,
+    next: 'Next steps', now: 'In progress now', starts: (d: string) => `Starts on ${d}`, late: (d: string) => `Was due to start on ${d}`,
     price: 'Price and payments', total: 'Total', priceLine: (h: string, rate: string) => `${h} hours of work, estimated at ${rate} an hour`,
     moments: ['On signing the engagement', 'The first flow working in staging, demo approved', 'Acceptance report signed'], instalment: (n: number) => `Instalment ${n}`,
     vat: 'Amounts exclude VAT, where due.', warranty: 'Warranty: 30 days from delivery on defects against the acceptance criteria.',
@@ -73,12 +78,13 @@ export const PLAN_TEXT = {
     when: (s: string, l: string) => elide(s === l ? `il ${s}` : `dal ${s} al ${l}`), noDates: 'Date da definire',
     yours: 'A cura vostra', yoursNote: 'Attività che restano a voi: il lavoro le attende dove il piano ne ha bisogno.',
     questions: 'Domande aperte', research: 'da approfondire: quello che emerge può cambiare il piano', noDays: 'la durata non è ancora stabilita',
+    snapshot: (d: string) => elide(`Una copia com'era il ${d}: non si aggiorna.`),
     foot: 'Piano preparato con Buildplan.', bad: 'Questo link non è valido o è incompleto: chiedete a chi ve l\'ha mandato di inviarlo di nuovo.', print: 'Scarica PDF',
     about: (board: string, client: string, phases: string[]) => (phases.length
       ? `Il progetto ${board} per ${client} si svolge in ${phases.length === 1 ? 'una fase' : `${phases.length} fasi`}: ${list(phases, 'e')}.`
       : `Il progetto ${board} per ${client}.`),
     phaseCount: 'Fasi', timeline: 'Tempi', milestones: 'Traguardi', phaseEnd: (name: string) => `Fine fase: ${name}`,
-    next: 'Prossimi passi', now: 'In corso ora', starts: (d: string) => elide(`Inizia il ${d}`),
+    next: 'Prossimi passi', now: 'In corso ora', starts: (d: string) => elide(`Inizia il ${d}`), late: (d: string) => elide(`Doveva iniziare il ${d}`),
     price: 'Prezzo e pagamenti', total: 'Totale', priceLine: (h: string, rate: string) => `${h} ore di lavoro stimate a ${rate} l'ora`,
     moments: ['Alla firma dell\'incarico', 'Percorso P1 funzionante in staging, demo approvata', 'Verbale di collaudo firmato'], instalment: (n: number) => `Rata ${n}`,
     vat: 'Importi al netto di IVA, se dovuta.', warranty: 'Garanzia: 30 giorni dalla consegna sui difetti rispetto ai criteri di accettazione.',
@@ -103,9 +109,18 @@ const isResearch = (l: Label | undefined) => !!l && /^(ricerca|research)$/i.test
 /** A milestone: a card labelled Milestone (Traguardo), or titled so. */
 const isMilestone = (c: Card, labelOf: (id: string) => Label | undefined) =>
   /^(milestone|traguardo)\b/i.test(c.title.trim()) || c.labelIds.some((id) => /^(milestones?|traguard[oi])$/i.test(labelOf(id)?.name.trim() ?? ''));
-/** The columns of work under way, and of work done (left out of the next steps). The board's own names: the defaults, or English ones. */
+/** A card's title as the plan shows it: no em dash, and a "Milestone:" / "Traguardo:" in front dropped (the word alone kept). */
+const titleOf = (c: Card) => {
+  const t = c.title.trim(), rest = t.replace(/^(milestone|traguardo)\b\s*[:.,-]?\s*(?=\S)/i, '');
+  return noDash(rest === t ? c.title : rest.replace(/^./, (x) => x.toUpperCase()));
+};
+/**
+ * The columns of work under way, and of work done for the plan: built, waiting for release or released (left out of the
+ * next steps and the open questions). The board's own names: the defaults, or English ones.
+ * ponytail: by column name; a "done" flag on the column is cleaner, a data-model change for later.
+ */
 const NOW = /^(in corso|in progress|doing|wip)$/i;
-const DONE = /^(in produzione|done|fatto|completat[oa]|released|rilasciato|closed|chiuso)$/i;
+const DONE = /^(staging|da rilasciare|to release|in produzione|done|fatto|completat[oa]|released|rilasciato|closed|chiuso)$/i;
 const cents = (n: number) => Math.round(n * 100) / 100;
 
 /**
@@ -142,7 +157,7 @@ export function plan(ws: { name: string; hoursADay?: number; rate?: number; paym
   const cards = board.columns.flatMap((col) => cardsIn(board, col.id));
   const labelOf = (id: string) => board.labels.find((l) => l.id === id);
   const activity = (c: Card): PlanActivity => ({
-    id: c.id, title: noDash(c.title), text: short(c.description, 600), steps: c.checklists.flatMap((l) => l.items.map((i) => noDash(i.text))),
+    id: c.id, title: titleOf(c), text: short(c.description, 600), steps: c.checklists.flatMap((l) => l.items.map((i) => noDash(i.text))),
     ...(when.has(c.id) && { days: when.get(c.id)!.days, start: when.get(c.id)!.start, last: when.get(c.id)!.last }), ...(c.who && { who: noDash(c.who) }),
   });
   const billed = cards.filter((c) => (c.hours ?? 0) > 0);
@@ -154,15 +169,16 @@ export function plan(ws: { name: string; hoursADay?: number; rate?: number; paym
   // Milestones: each phase's last day, then the cards named or labelled so, all by date (undated last).
   const milestones: Plan['milestones'] = [
     ...phases.flatMap((f) => (f.labelId && f.last ? [{ title: f.name, date: f.last, end: true as const }] : [])),
-    ...cards.filter((c) => isMilestone(c, labelOf)).map((c) => ({ title: noDash(c.title.trim().replace(/^(milestone|traguardo)\s*[:.,-]?\s*(?=\S)/i, '').replace(/^./, (x) => x.toUpperCase())), ...((when.get(c.id)?.last ?? c.due) && { date: when.get(c.id)?.last ?? c.due }) })),
+    ...cards.filter((c) => isMilestone(c, labelOf)).map((c) => ({ title: titleOf(c), ...((when.get(c.id)?.last ?? c.due) && { date: when.get(c.id)?.last ?? c.due }) })),
   ].sort((x, y) => byDay(x.date, y.date));
-  // Next steps: what is under way now, then what starts first from today on (not done, not under way).
+  // Next steps: what should have started and has not (late), what is under way now, then what starts first from today on.
   const column = (c: Card) => board.columns.find((col) => col.id === c.columnId)?.name.trim() ?? '';
-  const step = (c: Card, now?: true) => ({ title: noDash(c.title), ...(when.has(c.id) && { start: when.get(c.id)!.start, last: when.get(c.id)!.last }), ...(now && { now }) });
+  const step = (c: Card, mark: { now?: true; late?: true } = {}) => ({ title: titleOf(c), ...(when.has(c.id) && { start: when.get(c.id)!.start, last: when.get(c.id)!.last }), ...mark });
   const doing = cards.filter((c) => NOW.test(column(c)));
-  const ahead = rows.filter((r) => !NOW.test(column(r.card)) && !DONE.test(column(r.card)) && r.start >= options.today);
+  const waiting = rows.filter((r) => !NOW.test(column(r.card)) && !DONE.test(column(r.card)));
+  const late = waiting.filter((r) => r.start < options.today), ahead = waiting.filter((r) => r.start >= options.today);
   const first = ahead.reduce<string | undefined>((a, r) => (!a || r.start < a ? r.start : a), undefined);
-  const next = [...doing.map((c) => step(c, true)), ...ahead.filter((r) => r.start === first).map((r) => step(r.card))].slice(0, 8);
+  const next = [...late.map((r) => step(r.card, { late: true })), ...doing.map((c) => step(c, { now: true })), ...ahead.filter((r) => r.start === first).map((r) => step(r.card))].slice(0, 8);
   const rate = ws.rate ?? 0, shares = ws.payments ?? [];
   const hours = cents(billed.reduce((n, c) => n + c.hours!, 0)), total = cents(hours * rate);
   return {
@@ -170,8 +186,8 @@ export function plan(ws: { name: string; hoursADay?: number; rate?: number; paym
     end: rows.reduce<string | undefined>((a, t) => (!a || t.last > a ? t.last : a), undefined),
     phases,
     yours: phasesOf(board, cards.filter((c) => !((c.hours ?? 0) > 0)), when).flatMap((g) => g.cards.map(activity)),
-    questions: cards.filter((c) => !DONE.test(column(c))).flatMap((c): Plan['questions'] => (c.labelIds.some((id) => isResearch(labelOf(id))) ? [{ title: noDash(c.title), why: 'research' as const }]
-      : daysOf(c, hoursADay(ws)) !== undefined ? [] : [{ title: noDash(c.title), why: 'days' as const }])),
+    questions: cards.filter((c) => !DONE.test(column(c))).flatMap((c): Plan['questions'] => (c.labelIds.some((id) => isResearch(labelOf(id))) ? [{ title: titleOf(c), why: 'research' as const }]
+      : daysOf(c, hoursADay(ws)) !== undefined ? [] : [{ title: titleOf(c), why: 'days' as const }])),
     about: noDash(board.description?.trim() || T.about(noDash(board.name), noDash(ws.name), named)),
     milestones, next,
     ...(options.prices && {
@@ -216,7 +232,7 @@ export function checkPlan(raw: unknown): Plan {
     milestones: A(r.milestones).map((x) => { const o = O(x); return { title: S(o.title, 500), ...day(o), ...(o.end === true && { end: true as const }) }; }),
     next: A(r.next).map((x) => {
       const o = O(x), start = D(o.start), last = D(o.last);
-      return { title: S(o.title, 500), ...(start && last && start <= last && { start, last }), ...(o.now === true && { now: true as const }) };
+      return { title: S(o.title, 500), ...(start && last && start <= last && { start, last }), ...(o.now === true && { now: true as const }), ...(o.late === true && o.now !== true && { late: true as const }) };
     }),
     ...(O(r.price) === r.price && {
       price: {

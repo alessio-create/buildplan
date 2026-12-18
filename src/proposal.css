@@ -122,6 +122,8 @@
 .pd-next { display: flex; flex-direction: column; gap: 8px; }
 .pd-next li { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 16px; padding: 2px 0 2px 14px; border-left: 2px solid var(--pp-line-strong); break-inside: avoid; }
 .pd-next li.now { border-left-color: var(--pp-text); }
+.pd-next li.late { border-left: 2px dashed var(--pp-text); }
+.pd-next li.late span { color: var(--pp-text); }
 .pd-next b { font-weight: 600; }
 .pd-next span { font-size: 13.5px; color: var(--pp-muted); }
 .pd-phase { display: flex; flex-direction: column; gap: 4px; padding-top: 8px; break-inside: auto; }

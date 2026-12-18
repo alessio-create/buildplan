@@ -79,7 +79,7 @@ export const api = {
 /** The board's online shares (server/shares.ts, /api/shares): made, updated and stopped from the Share dialog. */
 export const online = {
   list: (ws: string, board: string) => call<OnlineEntry[]>(`?ws=${ws}&board=${board}`, 'GET', undefined, false, '/api/shares'),
-  create: (body: { ws: string; board: string; kinds: ViewKind[]; lang: Lang; prices: boolean; dashboard?: string }) => call<OnlineEntry>('', 'POST', body, false, '/api/shares'),
+  create: (body: { ws: string; board: string; kinds: ViewKind[]; lang: Lang; prices: boolean; dashboard?: string; document?: string }) => call<OnlineEntry>('', 'POST', body, false, '/api/shares'),
   update: (id: string) => call<OnlineEntry & { changed: boolean }>(`/${id}`, 'POST', undefined, false, '/api/shares'),
   stop: (id: string) => call<{ stopped: boolean; error?: string }>(`/${id}`, 'DELETE', undefined, false, '/api/shares'),
 };

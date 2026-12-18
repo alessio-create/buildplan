@@ -343,8 +343,10 @@ const kindsOf = (e: OnlineEntry): ViewKind[] => (e.kind === 'bundle' ? e.options
  * Who can open it: Share online (a link that follows the board, sealed on this computer and put on GitHub Pages by
  * server/shares.ts), and this board's online shares, each with its state, Copy link, Update now and Stop sharing.
  */
-function OnlineShares({ ws, board, kinds, lang, prices, dashboard, ready, hush }: {
+function OnlineShares({ ws, board, kinds, lang, prices, dashboard, doc, ready, hush }: {
   ws: string; board: string; kinds: ViewKind[]; lang: Lang; prices: boolean; dashboard?: string; ready: boolean;
+  /** The Document view the plan's language and prices are read from: an online plan keeps following it. */
+  doc?: string;
   /** Moves when the Snapshot link is copied: what this section said is no longer the clipboard's, so it goes. */
   hush: number;
 }) {
@@ -375,7 +377,7 @@ function OnlineShares({ ws, board, kinds, lang, prices, dashboard, ready, hush }
     try { await navigator.clipboard.writeText(e.link); setSaid({ id: e.id, text: 'Link copied.' }); } catch { prompt('Copy this link', e.link); }
   };
   const create = () => act('new', async () => {
-    const e = await online.create({ ws, board, kinds, lang, prices, ...(kinds.includes('dashboard') && dashboard && { dashboard }) });
+    const e = await online.create({ ws, board, kinds, lang, prices, ...(kinds.includes('dashboard') && dashboard && { dashboard }), ...(kinds.includes('plan') && doc && { document: doc }) });
     setFresh(e.id);
     await navigator.clipboard.writeText(e.link).catch(() => {});
     setSaid({ id: e.id, text: e.lastError ? `Made, not online yet: ${e.lastError}` : 'Online, and the link is copied. GitHub takes a minute or two to serve it the first time.', bad: !!e.lastError });
@@ -485,13 +487,13 @@ export function ShareDialog({ ws, board, view, onOp, onClose }: { ws: string; bo
   const kinds = SEND.filter((k) => picked.includes(k) && (k !== 'dashboard' || dashboards.length > 0));
   const toggle = (k: ViewKind, on: boolean) => setPicked((was) => (on ? [...was, k] : was.length > 1 ? was.filter((x) => x !== k) : was));
   // The Dashboard whose tiles go: the one on screen, else the board's first. The plan's language and prices: the
-  // Document's on screen (changed here, changed there), else the board's first Document's, else English and no prices.
+  // Document's on screen, else the board's first Document's (changed here, changed there: an online plan keeps following
+  // that Document), else, on a board with no Document, the dialog's own, English and no prices to start.
   const [dashId, setDashId] = useState(view?.type === 'dashboard' ? view.id : dashboards[0]?.id);
   const dashboard = dashboards.find((v) => v.id === dashId) ?? dashboards[0];
-  const doc = view?.type === 'document' ? view : undefined;
-  const firstDoc = board.views.find((v) => v.type === 'document');
-  const [ownLang, setOwnLang] = useState<Lang>(firstDoc?.lang ?? 'en');
-  const [ownPrices, setOwnPrices] = useState(firstDoc?.prices === true);
+  const doc = view?.type === 'document' ? view : board.views.find((v) => v.type === 'document');
+  const [ownLang, setOwnLang] = useState<Lang>('en');
+  const [ownPrices, setOwnPrices] = useState(false);
   const lang = doc ? doc.lang ?? 'en' : ownLang;
   const prices = doc ? doc.prices === true : ownPrices;
   const setLang = (l: Lang) => (doc ? onOp({ kind: 'view', viewId: doc.id, lang: l }) : setOwnLang(l));
@@ -575,7 +577,7 @@ export function ShareDialog({ ws, board, view, onOp, onClose }: { ws: string; bo
             )}
             <section className="share-who" aria-labelledby="share-who">
               <h3 className="share-label" id="share-who">Who can open it</h3>
-              <OnlineShares ws={ws} board={board.id} kinds={kinds} lang={lang} prices={prices} dashboard={dashboard?.id} ready={ready} hush={snapped} />
+              <OnlineShares ws={ws} board={board.id} kinds={kinds} lang={lang} prices={prices} dashboard={dashboard?.id} doc={doc?.id} ready={ready} hush={snapped} />
             </section>
             {notes.length > 0 && <ul className="share-notes">{notes.map((n, i) => <li key={i}>{n}</li>)}</ul>}
             <p className="share-hint">The PDF: pick "Save as PDF" in the print window{views.length > 1 ? ', each view on its own pages' : ''}. The page: one .html file to attach to an email, it opens offline, on a phone too{views.length > 1 ? ', with a tab for each view' : ''}.</p>
@@ -619,7 +621,10 @@ export function SharePage({ hash }: { hash: string }) {
   const lang = shareLang(s);
   return (
     <div className="pp-page">
-      <div className="pp-bar pp-noprint"><button onClick={() => window.print()}><FileText size={15} /> {PLAN_TEXT[lang].print}</button></div>
+      <div className="pp-bar pp-noprint">
+        {s.date && <p className="pp-updated">{PLAN_TEXT[lang].snapshot(dayText(s.date, lang))}</p>}
+        <button onClick={() => window.print()}><FileText size={15} /> {PLAN_TEXT[lang].print}</button>
+      </div>
       <ShareView s={s} open={viewInHash(hash)} onPick={(k) => history.replaceState(null, '', withView(location.hash, k))} />
     </div>
   );

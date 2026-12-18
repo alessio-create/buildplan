@@ -319,3 +319,63 @@ test('the Document\'s Prices is the view\'s own, a Document\'s only; a board\'s 
   assert.doesNotThrow(() => checkWorkspace(JSON.parse(JSON.stringify(ws))), 'a description and prices load');
   assert.throws(() => checkWorkspace({ ...JSON.parse(JSON.stringify(ws)), boards: [{ ...JSON.parse(JSON.stringify(b)), description: 7 }] }), /Not a Buildplan workspace/);
 });
+
+// ---------- PR #19 review ----------
+
+test('review 1: Staging and Da rilasciare (To release) are done for the plan: out of the next steps and the open questions', () => {
+  const b = site();
+  const to = (name: string) => b.columns.find((c) => c.name === name)!.id;
+  applyOp(b, { kind: 'card', cardId: 'reqs1111', columnId: to('Staging') }); // research, 11-12 Jan
+  applyOp(b, { kind: 'card', cardId: 'copy1111', columnId: to('Da rilasciare') }); // 11-12 Jan
+  const p = plan({ name: 'S' }, b, { today: '2026-12-17', lang: 'en' });
+  assert.deepEqual(p.next.map((n) => n.title), ['Home page'], 'finished work is not about to start');
+  assert.ok(!p.questions.some((q) => q.title === 'Requisiti'), 'a research card in Staging is no open question');
+  // The English names too.
+  for (const [col, name] of [['Staging', 'Staging'], ['Da rilasciare', 'To release'], ['In produzione', 'Released']]) applyOp(b, { kind: 'column', columnId: to(col), name });
+  const en = plan({ name: 'S' }, b, { today: '2026-12-17', lang: 'en' });
+  assert.deepEqual(en.next.map((n) => n.title), ['Home page']);
+  assert.ok(!en.questions.some((q) => q.title === 'Requisiti'));
+});
+
+test('review 2: work whose start has passed and has not started stays in the next steps, first, marked late', async () => {
+  const b = site();
+  applyOp(b, { kind: 'addCard', columnId: b.columns.find((c) => c.name === 'In coda')!.id, title: 'Deploy', id: 'depl1111' });
+  applyOp(b, { kind: 'card', cardId: 'depl1111', hours: 2, days: 1, dependsOn: ['home1111'] }); // 18 Jan
+  const p = plan({ name: 'S' }, b, { today: '2027-01-14', lang: 'en' });
+  assert.deepEqual(p.next, [
+    { title: 'Requisiti', start: '2027-01-11', last: '2027-01-12', late: true },
+    { title: 'Testi e foto', start: '2027-01-11', last: '2027-01-12', late: true },
+    { title: 'Home page', start: '2027-01-13', last: '2027-01-15', late: true },
+    { title: 'Deploy', start: '2027-01-18', last: '2027-01-18' },
+  ]);
+  assert.deepEqual((await linked(p)).next, p.next, 'through the link');
+  const { PLAN_TEXT, dayText } = await import('./plan.ts');
+  assert.equal(PLAN_TEXT.en.late(dayText('2027-01-10', 'en')), 'Was due to start on 10 January 2027');
+  assert.equal(PLAN_TEXT.it.late(dayText('2027-01-10', 'it')), 'Doveva iniziare il 10 gennaio 2027');
+  assert.equal(PLAN_TEXT.it.late(dayText('2027-01-11', 'it')), 'Doveva iniziare l\'11 gennaio 2027');
+});
+
+test('review 5: a board description is up to 1,200 characters after trimming; the spaces around it do not count', () => {
+  const b = site();
+  applyOp(b, { kind: 'about', description: `  \n${'x'.repeat(1200)}\n  ` });
+  assert.equal(b.description?.length, 1200);
+  assert.throws(() => applyOp(b, { kind: 'about', description: ` ${'x'.repeat(1201)} ` }), /up to 1200/);
+  assert.equal(b.description?.length, 1200, 'refused: the description as it was');
+});
+
+test('review 6: a milestone card\'s title loses its Milestone: / Traguardo: wherever the plan shows it', () => {
+  const b = site();
+  const col = b.columns.find((c) => c.name === 'In coda')!.id;
+  applyOp(b, { kind: 'addCard', columnId: col, title: 'Milestone: demo al cliente', id: 'demo1111' }); // no hours: the client's
+  applyOp(b, { kind: 'card', cardId: 'demo1111', days: 1, dependsOn: ['home1111'] });
+  applyOp(b, { kind: 'addCard', columnId: col, title: 'Traguardo. consegna', id: 'cons1111' });
+  applyOp(b, { kind: 'card', cardId: 'cons1111', hours: 1, days: 0, labelIds: ['phasesv1'] }); // no days: an open question
+  applyOp(b, { kind: 'addCard', columnId: col, title: 'Milestones review', id: 'msrv1111' }); // a word, not the prefix
+  const p = plan({ name: 'S' }, b, { today: '2026-12-17', lang: 'it' });
+  assert.ok(p.yours.some((a) => a.title === 'Demo al cliente'), p.yours.map((a) => a.title).join());
+  assert.ok(p.phases[1].activities.some((a) => a.title === 'Consegna'));
+  assert.ok(p.questions.some((q) => q.title === 'Consegna'));
+  assert.ok(p.milestones.some((m) => m.title === 'Demo al cliente') && p.milestones.some((m) => m.title === 'Consegna'));
+  assert.ok(p.questions.some((q) => q.title === 'Milestones review'), 'a title that only starts with the word keeps it');
+  assert.ok(!/milestone:|traguardo\./i.test(JSON.stringify(p)), JSON.stringify(p));
+});

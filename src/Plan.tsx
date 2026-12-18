@@ -8,7 +8,7 @@
 import { useState, type CSSProperties, type KeyboardEvent, type Ref } from 'react';
 import { Plus } from 'lucide-react';
 import { StartDate, ViewTip, deliveryMeta } from './Bar.tsx';
-import { today, type Board, type Op, type View, type WorkspaceInfo } from './model.ts';
+import { ABOUT_MAX, applyOp, today, type Board, type Op, type View, type WorkspaceInfo } from './model.ts';
 import { PLAN_TEXT, activityOps, dayText, plan, planEuro, planNum, withFirst, type Lang, type Plan, type PlanActivity } from './plan.ts';
 import { firstPara, startOf } from './proposal.ts';
 import './proposal.css';
@@ -64,24 +64,34 @@ export function Gantt({ groups, lang }: { groups: { name?: string; color?: strin
  * A text edited where it stands: leaving it or Enter saves (Ctrl + Enter in a text with `newlines`), Escape puts it back.
  * While it has the cursor it shows what is typed and the card's value; otherwise `shown` (the text as the client reads it)
  * or the card's value, which the board may change meanwhile. `area`: a text area that grows with its text, so a long
- * title wraps instead of being cut.
+ * title wraps instead of being cut. An `onSave` that throws keeps what was typed, and says why under the field until
+ * it is changed or put back.
  */
-function Edit({ value, shown, onSave, label, area, newlines, className = '', placeholder, type, min, title }: {
-  value: string; shown?: string; onSave: (v: string) => void; label: string; area?: boolean; newlines?: boolean; className?: string; placeholder?: string; type?: string; min?: number; title?: string;
+function Edit({ value, shown, onSave, label, area, newlines, className = '', placeholder, type, min, title, maxLength }: {
+  value: string; shown?: string; onSave: (v: string) => void; label: string; area?: boolean; newlines?: boolean; className?: string; placeholder?: string; type?: string; min?: number; title?: string; maxLength?: number;
 }) {
   const [draft, setDraft] = useState<string | null>(null);
   const [focus, setFocus] = useState(false);
+  const [said, setSaid] = useState(''); // why the last save was refused
   const props = {
-    className: `pd-edit ${className}`, 'aria-label': label, placeholder, title, value: draft ?? (focus ? value : shown ?? value),
+    className: `pd-edit ${className}`, 'aria-label': label, placeholder, title, maxLength, value: draft ?? (focus ? value : shown ?? value),
+    'aria-invalid': said ? true : undefined,
     onFocus: () => setFocus(true),
-    onChange: (e: { target: { value: string } }) => setDraft(e.target.value),
-    onBlur: () => { if (draft !== null && draft !== value) onSave(draft); setDraft(null); setFocus(false); },
+    onChange: (e: { target: { value: string } }) => { setSaid(''); setDraft(e.target.value); },
+    onBlur: () => {
+      setFocus(false);
+      if (draft !== null && draft !== value) {
+        try { onSave(draft); } catch (err) { setSaid((err as Error).message); return; } // refused: what was typed stays
+      }
+      setDraft(null);
+    },
     onKeyDown: (e: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
-      if (e.key === 'Escape') { e.preventDefault(); setDraft(null); requestAnimationFrame(() => (e.target as HTMLElement).blur()); }
+      if (e.key === 'Escape') { e.preventDefault(); setDraft(null); setSaid(''); requestAnimationFrame(() => (e.target as HTMLElement).blur()); }
       if (e.key === 'Enter' && (!newlines || e.ctrlKey || e.metaKey)) { e.preventDefault(); e.currentTarget.blur(); }
     },
   };
-  return area ? <textarea rows={1} {...props} /> : <input type={type} min={min} step={type === 'number' ? 0.5 : undefined} {...props} />;
+  const field = area ? <textarea rows={1} {...props} /> : <input type={type} min={min} step={type === 'number' ? 0.5 : undefined} {...props} />;
+  return said ? <>{field}<small className="pd-said" role="alert">{said}</small></> : field;
 }
 
 /** "Add activity": a title, its hours and days; Enter or Add makes the card in the board's first column, in this phase. What is refused is said here. */
@@ -132,7 +142,7 @@ export function PlanView({ p, ref, edit }: { p: Plan; ref?: Ref<HTMLElement>; ed
         {c ? (
           <>
             <div className="pd-act-head">
-              <Edit area className="pd-title" value={c.title} label="Activity title" onSave={(t) => { if (t.trim()) set(c.id, { title: t.replace(/\s*\n\s*/g, ' ') }); }} />
+              <Edit area className="pd-title" value={c.title} shown={a.title} label="Activity title" onSave={(t) => { if (t.trim()) set(c.id, { title: t.replace(/\s*\n\s*/g, ' ') }); }} />
               <button type="button" className="ghost small pd-open" onClick={() => edit!.onOpenCard(c.id)}>Open card</button>
             </div>
             <Edit area newlines className="pd-text" value={firstPara(c.description)} shown={a.text} label="What it is" placeholder="What it is, in a sentence the client understands"
@@ -171,9 +181,9 @@ export function PlanView({ p, ref, edit }: { p: Plan; ref?: Ref<HTMLElement>; ed
         <h1>{p.board}</h1>
         <p className="pp-meta">{T.for} {p.client}{p.date && <> · {day(p.date)}</>}</p>
         {edit ? (
-          <Edit area newlines className="pd-about" value={edit.board.description ?? ''} shown={p.about} label="Project description"
+          <Edit area newlines className="pd-about" value={edit.board.description ?? ''} shown={p.about} label="Project description" maxLength={ABOUT_MAX}
             placeholder={T.about(p.board, p.client, named)} title="A few lines on the project, for the client. Empty: the plan writes them from the board."
-            onSave={(t) => edit.onOp({ kind: 'about', description: t })} />
+            onSave={(t) => { const op: Op = { kind: 'about', description: t }; applyOp(structuredClone(edit.board), op); edit.onOp(op); }} />
         ) : p.about && <p className="pd-about">{p.about}</p>}
         <dl className="pp-figures">
           <div><dt>{T.start}</dt><dd>{day(p.start)}</dd></div>
@@ -275,9 +285,9 @@ export function PlanView({ p, ref, edit }: { p: Plan; ref?: Ref<HTMLElement>; ed
           <h2>{T.next}</h2>
           <ul className="pd-next">
             {p.next.map((n, i) => (
-              <li key={i} className={n.now ? 'now' : undefined}>
+              <li key={i} className={n.now ? 'now' : n.late ? 'late' : undefined}>
                 <b>{n.title}</b>
-                <span>{n.now ? T.now : n.start ? T.starts(day(n.start)) : ''}</span>
+                <span>{n.now ? T.now : n.late && n.start ? T.late(day(n.start)) : n.start ? T.starts(day(n.start)) : ''}</span>
               </li>
             ))}
           </ul>

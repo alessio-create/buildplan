@@ -242,3 +242,22 @@ test('a bundle\'s page: its title, file name and language say its views', () => 
   assert.equal(shareLang(s), 'it');
   assert.equal(shareLang(buildViews(['board', 'gantt'], ws, b, { ...opts, lang: 'it' })), 'en');
 });
+
+// ---------- PR #19 review ----------
+
+test('review 4: a day passing is no new version: the next steps, which move with the date alone, are outside the hash and What changed', async () => {
+  const { shareHash, diffShare } = await import('./online.ts');
+  const { ws, b } = seeded(); // starts Monday 11 January 2027
+  const o = (today: string) => ({ today, start: '2027-01-11', lang: 'en' as const, withBoard: false });
+  for (const kinds of [['plan'], ['plan', 'board']] as ViewKind[][]) {
+    const before = buildViews(kinds, ws, b, o('2027-01-08')), after = buildViews(kinds, ws, b, o('2027-01-13'));
+    const plans = [before, after].map((s) => (s.kind === 'bundle' ? s.views[0] : s));
+    assert.notDeepEqual(plans[0].kind === 'plan' && plans[0].next, plans[1].kind === 'plan' && plans[1].next, 'the next steps did move with the day');
+    assert.equal(await shareHash(after), await shareHash(before), `${kinds.join('+')}: a later today, a new version`);
+    assert.deepEqual(diffShare(before, after), [], kinds.join('+'));
+  }
+  // What is under way is the board's, not the day's: a card moved to In corso is a new version.
+  const moved = structuredClone(b);
+  applyOp(moved, { kind: 'card', cardId: 'reqs0001', columnId: moved.columns.find((c) => c.name === 'In corso')!.id });
+  assert.notEqual(await shareHash(buildViews(['plan'], ws, moved, o('2027-01-13'))), await shareHash(buildViews(['plan'], ws, b, o('2027-01-13'))));
+});
