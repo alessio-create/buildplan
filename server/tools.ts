@@ -8,6 +8,7 @@ import { readFileSync, statSync } from 'node:fs';
 import { basename, extname, resolve } from 'node:path';
 import * as z from 'zod/v4';
 import { AGENTS, agentIn, type AgentId } from '../src/agents.ts';
+import { NAMING, nameNotes } from '../src/names.ts';
 import { DIR, attachFile, createBoard, createWorkspace, editBoard, listWorkspaces, readWorkspace } from './store.ts';
 import { FILE_MAX, ID, LABEL_COLORS, LABEL_MAX, allCards, applyLogged, byOk, cardsIn, isImage, newId, type Attachment, type Board, type Card, type Op, type WorkspaceInfo } from '../src/model.ts';
 
@@ -77,6 +78,8 @@ function cardsWith(text: string, where?: { ws: string; board?: string }) {
   }
   return out;
 }
+/** The naming notes for a card's title, as a line after the answer: nothing when it follows NAMING. */
+const nameLine = (b: Board, title: string, who = 'Its name') => { const n = nameNotes(title, b); return n.length ? `\n${who}: ${n.join('; ')}. Rename it with update_card.` : ''; };
 const cardLine = (b: Board, c: Card) => `«${c.title}» [${c.id}] ${c.archived ? 'archived from' : 'in'} ${b.columns.find((x) => x.id === c.columnId)?.name ?? '?'} on ${b.name}`;
 
 /**
@@ -228,7 +231,7 @@ export const TOOLS: Record<string, Tool> = {
     run: (a, s) => { const c = cardOf(a.card); return cardText(c.ws, c.board, c.id); },
   },
   create_card: {
-    description: `Add a card at the end of a column, with its fields. Labels and the column by name. ${NO_DELETE}`,
+    description: `Add a card at the end of a column, with its fields. Labels and the column by name. ${NAMING} ${NO_DELETE}`,
     input: {
       ...where, column: z.string().describe('Column name or id, e.g. "In coda"'), title: z.string(), ...fieldShape,
       dependsOn: z.array(z.string()).optional().describe('Ids of the cards it waits for'), by,
@@ -242,12 +245,12 @@ export const TOOLS: Record<string, Tool> = {
         const id = newId();
         applyLogged(b, { kind: 'addCard', columnId: col, title: a.title, id }, s.by(a.by), s.agent);
         applyLogged(b, { kind: 'card', cardId: id, ...f, dependsOn: a.dependsOn }, s.by(a.by), s.agent);
-        return `Added ${cardLine(b, b.cards.find((c) => c.id === id)!)}.`;
+        return `Added ${cardLine(b, b.cards.find((c) => c.id === id)!)}.${nameLine(b, a.title)}`;
       });
     },
   },
   update_card: {
-    description: `Change a card by its id: move it to a column (by name, at the end), rename it, set its description, labels (it gets exactly these), due, hours, days, who. Only what is given changes. ${NO_DELETE}`,
+    description: `Change a card by its id: move it to a column (by name, at the end), rename it, set its description, labels (it gets exactly these), due, hours, days, who. Only what is given changes. ${NAMING} ${NO_DELETE}`,
     input: { card: z.string().describe('The card id (find_card gives it)'), column: z.string().optional().describe('Move to this column, name or id'), title: z.string().optional(), ...fieldShape, by },
     write: true,
     run: (a, s) => {
@@ -260,7 +263,7 @@ export const TOOLS: Record<string, Tool> = {
         }
         applyLogged(b, op, s.by(a.by), s.agent);
         const card = b.cards.find((x) => x.id === c.id)!;
-        return `Saved ${cardLine(b, card)}${card.activity?.at(-1)?.by === s.by(a.by) ? `: ${card.activity.at(-1)!.text}` : ''}.`;
+        return `Saved ${cardLine(b, card)}${card.activity?.at(-1)?.by === s.by(a.by) ? `: ${card.activity.at(-1)!.text}` : ''}.${a.title === undefined ? '' : nameLine(b, a.title)}`;
       });
     },
   },
@@ -443,7 +446,7 @@ export const TOOLS: Record<string, Tool> = {
     },
   },
   create_cards: {
-    description: `Add many cards to a board in one go, e.g. a plan made into a board. Each task: title, and optionally description, column (default the first), labels, due, hours, days, who, and dependsOn as indexes (from 0) of other tasks in the same list. All or nothing: one bad task and none is added. ${NO_DELETE}`,
+    description: `Add many cards to a board in one go, e.g. a plan made into a board. Each task: title, and optionally description, column (default the first), labels, due, hours, days, who, and dependsOn as indexes (from 0) of other tasks in the same list. All or nothing: one bad task and none is added. ${NAMING} ${NO_DELETE}`,
     input: {
       ...where,
       tasks: z.array(z.object({
@@ -472,7 +475,7 @@ export const TOOLS: Record<string, Tool> = {
         });
         plan.forEach((p, i) => { try { applyLogged(b, { kind: 'addCard', columnId: p.col, title: tasks[i].title, id: ids[i] }, s.by(a.by), s.agent); } catch (e) { throw say(i, e); } });
         plan.forEach((p, i) => { try { applyLogged(b, { kind: 'card', cardId: ids[i], ...p.f, dependsOn: p.deps }, s.by(a.by), s.agent); } catch (e) { throw say(i, e); } });
-        return `Added ${tasks.length} cards to ${b.name}:\n${ids.map((id, i) => `${i}. ${cardLine(b, b.cards.find((c) => c.id === id)!)}`).join('\n')}`;
+        return `Added ${tasks.length} cards to ${b.name}:\n${ids.map((id, i) => `${i}. ${cardLine(b, b.cards.find((c) => c.id === id)!)}${nameLine(b, tasks[i].title, '   Name')}`).join('\n')}`;
       });
     },
   },
