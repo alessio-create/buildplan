@@ -169,7 +169,7 @@ function ArchivedCards({ board, onOp, onAskDelete }: { board: Board; onOp: (op: 
             onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape' && q) { e.stopPropagation(); setQ(''); } }} />
         </label>
       )}
-      {!all.length && <p className="map-none">No archived card. Archive a card from its menu, or with Delete on the focused card: it leaves the board and every view, and waits here.</p>}
+      {!all.length && <p className="map-none">No archived cards. Archive one from its menu, or press the Delete key on a card.</p>}
       {all.length > 0 && !shown.length && <p className="map-none">No archived card has those words.</p>}
       {shown.length > 0 && (
         <ul className="ar-list">

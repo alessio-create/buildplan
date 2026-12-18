@@ -92,10 +92,11 @@
 .map-menu .ar-search input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; background: none; outline: none; font-size: 13px; color: var(--text); }
 .map-menu .ar-list { display: flex; flex-direction: column; gap: 2px; max-height: 300px; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
 .map-menu .ar-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 6px; row-gap: 2px; padding: 6px 4px 4px 8px; border-radius: 8px; }
-.map-menu .ar-row:hover, .map-menu .ar-row:focus-within { background: var(--line-strong); }
+.map-menu .ar-row:hover, .map-menu .ar-row:focus-within { background: var(--hover); } /* #222: the muted line stays at 4.6:1 */
 .map-menu .ar-title { grid-column: 1 / -1; padding-right: 4px; font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .map-menu .ar-row small { grid-column: 1; font-size: 11.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .map-menu .ar-acts { grid-column: 2; grid-row: 2; display: flex; gap: 2px; }
 .map-menu .ar-acts .ghost.small { display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 8px; }
 .map-menu .ar-acts .ghost.small svg { color: var(--muted); }
+.map-menu .ar-acts .ghost.small:hover, .map-menu .ar-acts .ghost.small:focus-visible { background: var(--line-strong); }
 .map-menu .ar-acts .ghost.small.danger, .map-menu .ar-acts .ghost.small.danger svg { color: var(--danger); }

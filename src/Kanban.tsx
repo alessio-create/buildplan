@@ -50,7 +50,7 @@ function WhoFields({ names, value, any, onSet }: { names: string[]; value: strin
   const [t, setT] = useState(value);
   return (
     <form className="kb-quick-form" onSubmit={(e) => { e.preventDefault(); if (t.trim()) onSet(t.trim()); }}>
-      <label className="kb-menu-label">Who<input value={t} maxLength={NAME_MAX} placeholder="A name, then Enter" onChange={(e) => setT(e.target.value)} /></label>
+      <label className="kb-menu-label">Who<input value={t} maxLength={NAME_MAX} placeholder="A name, then Enter" onFocus={(e) => e.currentTarget.select()} onChange={(e) => setT(e.target.value)} /></label>
       {names.map((n) => (
         <button key={n} type="button" className="kb-item" aria-pressed={n === value} onClick={() => onSet(n)}>
           <UserRound size={14} />{n}{n === value && <Check size={14} className="kb-on" />}
@@ -508,7 +508,7 @@ export default function Kanban({ ws, board, title, open, find, onFind, onOp, onM
 
       {selCards.length > 0 && (
         <div className="kb-selbar" role="region" aria-label="Selected cards">
-          <b className="kb-sel-n">{selCards.length} selected</b>
+          <b className="kb-sel-n">{selCards.length}<span> selected</span></b>
           <Pick label="Move to" placeholder="Move to" className="kb-sel-move" groups={[{ options: board.columns.map((c) => ({ value: c.id, label: c.name, dot: c.color })) }]}
             onPick={(v) => {
               const moving = selCards.filter((c) => c.columnId !== v);
@@ -516,9 +516,9 @@ export default function Kanban({ ws, board, title, open, find, onFind, onOp, onM
             }} />
           {([['labels', Tag, 'Labels'], ['who', UserRound, 'Who'], ['due', CalendarDays, 'Due']] as const).map(([kind, Icon, name]) => (
             <button key={kind} type="button" className="ghost small" aria-haspopup={kind === 'labels' ? 'menu' : 'dialog'} aria-expanded={menu?.kind === kind && menu.bulk === true}
-              onClick={(e) => openMenu(kind, 'selection', e.currentTarget, selCards.map((c) => c.id), true)}><Icon size={14} /><span>{name}</span></button>
+              aria-label={name} title={name} onClick={(e) => openMenu(kind, 'selection', e.currentTarget, selCards.map((c) => c.id), true)}><Icon size={14} /><span>{name}</span></button>
           ))}
-          <button type="button" className="ghost small" onClick={() => archive(selCards)}><Archive size={14} /><span>Archive</span></button>
+          <button type="button" className="ghost small" aria-label="Archive" title="Archive" onClick={() => archive(selCards)}><Archive size={14} /><span>Archive</span></button>
           <button type="button" className="ghost icon small kb-sel-clear" aria-label="Clear the selection" aria-keyshortcuts="Escape" title="Clear the selection (Esc)" onClick={() => setPicked([])}><X size={14} /></button>
         </div>
       )}
