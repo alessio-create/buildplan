@@ -134,3 +134,17 @@ test('a Kanban change is saved under the lock and read back by a new process; an
   assert.throws(() => store.changeBoard(w.id, b.id, { kind: 'deleteColumn', columnId: a.id }), /still holds a card/);
   assert.equal(readFileSync(file, 'utf8'), disk);
 });
+
+test('tabs moved and renamed keep their order and names on disk, read back by a new process; the plan\'s description and Prices too', async () => {
+  const w = store.createWorkspace('Tabs');
+  const b = store.createBoard(w.id, 'Board');
+  store.changeBoard(w.id, b.id, { kind: 'addView', name: 'Plan', type: 'document', id: 'docv0001' });
+  store.changeBoard(w.id, b.id, { kind: 'addView', name: 'Gantt', type: 'gantt', id: 'gant0001' });
+  store.changeBoard(w.id, b.id, { kind: 'view', viewId: 'gant0001', index: 0 }); // dragged to the front
+  store.changeBoard(w.id, b.id, { kind: 'view', viewId: 'docv0001', index: 1 }); // Alt + left
+  store.changeBoard(w.id, b.id, { kind: 'view', viewId: 'docv0001', name: 'Piano', prices: true }); // renamed with a double click; Prices on
+  store.changeBoard(w.id, b.id, { kind: 'about', description: 'Il progetto, in breve.' });
+  const { out } = await inProcess(`const b = s.readWorkspace(${JSON.stringify(w.id)}).boards[0]; process.stdout.write(JSON.stringify([b.views.map((v) => [v.name, v.prices ?? false]), b.description]));`);
+  assert.deepEqual(JSON.parse(out), [[['Gantt', false], ['Piano', true], ['Kanban', false]], 'Il progetto, in breve.']);
+  assert.throws(() => store.changeBoard(w.id, b.id, { kind: 'view', viewId: 'gant0001', index: 9.5 }), /./);
+});

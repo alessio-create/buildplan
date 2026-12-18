@@ -1,15 +1,64 @@
 // The board as a plan the client reads (src/plan.ts). PlanView draws it on the proposal's sheet (proposal.css): read-only
 // in Share's preview, the PDF, the downloaded page and a link's page (Proposal.tsx SharePage); editable in the Document view,
-// where each activity's title, first paragraph, hours and days are written to its card (the same ops and checks as the
-// card window), and "Add activity" makes a card in a phase. The view changes as the board does, Claude's edits included.
+// where the board's description, each activity's title, first paragraph, hours and days are written to the board and its
+// cards (the same ops and checks as the card window), and "Add activity" makes a card in a phase. The view changes as the
+// board does, Claude's edits included. Its sections, top to bottom: the description and the key figures, the timeline by
+// phase, the milestones, the phases with their activities, what the client does, the open questions, the price and
+// payments (only with Prices on) and the next steps. A section with nothing in it is left out.
 import { useState, type CSSProperties, type KeyboardEvent, type Ref } from 'react';
 import { Plus } from 'lucide-react';
 import { StartDate, ViewTip, deliveryMeta } from './Bar.tsx';
-import { today, type Board, type Op, type View } from './model.ts';
-import { PLAN_TEXT, activityOps, dayText, plan, withFirst, type Lang, type Plan, type PlanActivity } from './plan.ts';
+import { today, type Board, type Op, type View, type WorkspaceInfo } from './model.ts';
+import { PLAN_TEXT, activityOps, dayText, plan, planEuro, planNum, withFirst, type Lang, type Plan, type PlanActivity } from './plan.ts';
 import { firstPara, startOf } from './proposal.ts';
 import './proposal.css';
 import './plan.css';
+
+const DAY = 86400000;
+const dayN = (iso: string) => Date.parse(`${iso}T00:00:00Z`) / DAY;
+const short = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
+
+type Bar = { title: string; start: string; last: string; yours: boolean };
+/**
+ * A timeline: a label and a bar per row on one scale, in groups (a phase's name and dot over its bars; a group with no
+ * name: its bars alone, in its colour). The proposal's, the Gantt share's and the plan's (one row per phase).
+ */
+export function Gantt({ groups, lang }: { groups: { name?: string; color?: string; bars: Bar[] }[]; lang: Lang }) {
+  const rows = groups.flatMap((g) => g.bars);
+  const from = Math.min(...rows.map((t) => dayN(t.start)));
+  const span = Math.max(...rows.map((t) => dayN(t.last))) + 1 - from;
+  const at = (n: number) => `${((n - from) / span) * 100}%`;
+  // The Mondays on the way, at most seven named.
+  const mondays: number[] = [];
+  for (let n = from; n < from + span; n++) if (new Date(n * DAY).getUTCDay() === 1) mondays.push(n);
+  const step = Math.ceil(mondays.length / 7);
+  const ticks = mondays.filter((_, i) => i % step === 0).filter((n) => (n - from) / span < 0.92);
+  const any = (yours: boolean) => rows.some((t) => t.yours === yours);
+  const T = lang === 'it' ? { ours: 'Lavoro nostro', yours: 'A cura vostra' } : { ours: 'Our work', yours: 'Your activities' };
+  return (
+    <div className="pp-gantt">
+      <div className="pp-g-row pp-g-axisrow"><span /><div className="pp-g-axis">
+        {ticks.map((n) => <span key={n} style={{ left: at(n) }}>{short(new Date(n * DAY).toISOString())}</span>)}
+      </div></div>
+      {groups.map((g, i) => (
+        <div key={i} className="pp-g-group" style={g.color ? { '--a': g.color } as CSSProperties : undefined}>
+          {g.name && <p className="pp-g-phase">{g.color && <i aria-hidden="true" />}{g.name}</p>}
+          {g.bars.map((t, j) => (
+            <div key={j} className="pp-g-row">
+              <span title={t.title}>{t.title}</span>
+              <div className="pp-g-track" title={`${dayText(t.start, lang)} - ${dayText(t.last, lang)}`}>
+                <i className={`pp-g-bar${t.yours ? ' yours' : ''}`} style={{ left: at(dayN(t.start)), width: `${((dayN(t.last) + 1 - dayN(t.start)) / span) * 100}%` }} />
+              </div>
+            </div>
+          ))}
+        </div>
+      ))}
+      {any(true) && (
+        <p className="pp-g-legend">{any(false) && <span><i />{T.ours}</span>}<span><i className="yours" />{T.yours}</span></p>
+      )}
+    </div>
+  );
+}
 
 /**
  * A text edited where it stands: leaving it or Enter saves (Ctrl + Enter in a text with `newlines`), Escape puts it back.
@@ -17,13 +66,13 @@ import './plan.css';
  * or the card's value, which the board may change meanwhile. `area`: a text area that grows with its text, so a long
  * title wraps instead of being cut.
  */
-function Edit({ value, shown, onSave, label, area, newlines, className = '', placeholder, type, min }: {
-  value: string; shown?: string; onSave: (v: string) => void; label: string; area?: boolean; newlines?: boolean; className?: string; placeholder?: string; type?: string; min?: number;
+function Edit({ value, shown, onSave, label, area, newlines, className = '', placeholder, type, min, title }: {
+  value: string; shown?: string; onSave: (v: string) => void; label: string; area?: boolean; newlines?: boolean; className?: string; placeholder?: string; type?: string; min?: number; title?: string;
 }) {
   const [draft, setDraft] = useState<string | null>(null);
   const [focus, setFocus] = useState(false);
   const props = {
-    className: `pd-edit ${className}`, 'aria-label': label, placeholder, value: draft ?? (focus ? value : shown ?? value),
+    className: `pd-edit ${className}`, 'aria-label': label, placeholder, title, value: draft ?? (focus ? value : shown ?? value),
     onFocus: () => setFocus(true),
     onChange: (e: { target: { value: string } }) => setDraft(e.target.value),
     onBlur: () => { if (draft !== null && draft !== value) onSave(draft); setDraft(null); setFocus(false); },
@@ -65,7 +114,7 @@ function AddActivity({ lang, phase, billed, onAdd }: { lang: Lang; phase?: strin
 /** What the app passes to edit the plan where it stands. */
 type Editing = { board: Board; perDay: number; onOp: (op: Op) => void; onOpenCard: (id: string) => void };
 
-/** The plan on the proposal's sheet. With `edit`, its activities are edited in place and new ones added. */
+/** The plan on the proposal's sheet. With `edit`, its description and activities are edited in place and new ones added. */
 export function PlanView({ p, ref, edit }: { p: Plan; ref?: Ref<HTMLElement>; edit?: Editing }) {
   const T = PLAN_TEXT[p.lang];
   const day = (iso: string) => dayText(iso, p.lang);
@@ -111,19 +160,51 @@ export function PlanView({ p, ref, edit }: { p: Plan; ref?: Ref<HTMLElement>; ed
   };
   // A phase label with no activity yet still gets its heading in the editor, so "Add activity" can fill it.
   const emptyPhases = edit ? edit.board.labels.filter((l) => l.group === 'phase' && !p.phases.some((f) => f.labelId === l.id)) : [];
+  const dated = p.phases.filter((f) => f.start && f.last);
+  const count = p.phases.reduce((n, f) => n + f.activities.length, 0) + p.yours.length;
+  const named = p.phases.filter((f) => f.labelId || f.color).map((f) => f.name);
+  const euro = (n: number) => planEuro(n, p.lang);
   return (
     <article className={`pp pd${edit ? ' editing' : ''}`} lang={p.lang} ref={ref}>
       <header className="pp-head">
         <p className="pp-eyebrow">{T.eyebrow}</p>
         <h1>{p.board}</h1>
         <p className="pp-meta">{T.for} {p.client}{p.date && <> · {day(p.date)}</>}</p>
-        <dl className="pp-figures pd-figures">
+        {edit ? (
+          <Edit area newlines className="pd-about" value={edit.board.description ?? ''} shown={p.about} label="Project description"
+            placeholder={T.about(p.board, p.client, named)} title="A few lines on the project, for the client. Empty: the plan writes them from the board."
+            onSave={(t) => edit.onOp({ kind: 'about', description: t })} />
+        ) : p.about && <p className="pd-about">{p.about}</p>}
+        <dl className="pp-figures">
           <div><dt>{T.start}</dt><dd>{day(p.start)}</dd></div>
           <div><dt>{T.end}</dt><dd>{p.end ? day(p.end) : T.toSet}</dd></div>
-          <div><dt>{T.activities}</dt><dd>{p.phases.reduce((n, f) => n + f.activities.length, 0) + p.yours.length}</dd></div>
+          <div><dt>{T.phaseCount}</dt><dd>{p.phases.length}</dd></div>
+          <div><dt>{T.activities}</dt><dd>{count}</dd></div>
         </dl>
-        <p className="pp-lead">{T.intro(p.board, day(p.start), p.end && day(p.end))} {T.workdays}</p>
       </header>
+
+      {dated.length > 0 && (
+        <section className="pp-sec pd-timeline">
+          <h2>{T.timeline}</h2>
+          <Gantt groups={dated.map((f) => ({ color: f.color, bars: [{ title: f.name, start: f.start!, last: f.last!, yours: false }] }))} lang={p.lang} />
+          <p className="pp-note">{T.intro(p.board, day(p.start), p.end && day(p.end))} {T.workdays}</p>
+        </section>
+      )}
+
+      {p.milestones.length > 0 && (
+        <section className="pp-sec">
+          <h2>{T.milestones}</h2>
+          <ol className="pd-miles">
+            {p.milestones.map((m, i) => (
+              <li key={i}>
+                <span className="pd-miles-day">{m.date ? day(m.date) : T.noDates}</span>
+                <b>{m.end ? T.phaseEnd(m.title) : m.title}</b>
+                {m.end && m.date === p.end && i === p.milestones.length - 1 && <small>{T.end}</small>}
+              </li>
+            ))}
+          </ol>
+        </section>
+      )}
 
       <section className="pp-sec">
         <h2>{T.phases}</h2>
@@ -162,17 +243,60 @@ export function PlanView({ p, ref, edit }: { p: Plan; ref?: Ref<HTMLElement>; ed
           <ul className="pd-questions">{p.questions.map((q, i) => <li key={i}><b>{q.title}</b>: {q.why === 'research' ? T.research : T.noDays}.</li>)}</ul>
         </section>
       )}
+
+      {p.price && (
+        <section className="pp-sec pp-sec-price">
+          <h2>{T.price}</h2>
+          {p.price.hours > 0 ? (
+            <>
+              <ol className="pp-rows">
+                {p.price.phases.map((f, i) => (
+                  <li key={i} className="pp-row"><span className="pp-n">{String(i + 1).padStart(2, '0')}</span><div><b>{f.name}</b></div>
+                    <span className="pp-h">{planNum(f.hours, p.lang)} h</span><span className="pp-e">{euro(f.euro)}</span></li>
+                ))}
+                <li className="pp-row pp-total"><span className="pp-n" /><div>{T.total}</div><span className="pp-h">{planNum(p.price.hours, p.lang)} h</span><span className="pp-e">{euro(p.price.total)}</span></li>
+              </ol>
+              <p className="pp-price"><b>{euro(p.price.total)}</b><span>{T.priceLine(planNum(p.price.hours, p.lang), euro(p.price.rate))}</span></p>
+              {p.price.payments.length > 0 && (
+                <ol>
+                  {p.price.payments.map((x, i) => (
+                    <li key={i} className="pp-pay"><span className="pp-n">{planNum(x.share, p.lang)}%</span><span>{x.when}</span><span className="pp-e">{euro(x.euro)}</span></li>
+                  ))}
+                </ol>
+              )}
+              <ul className="pp-terms"><li>{T.vat}</li><li>{T.warranty}</li></ul>
+            </>
+          ) : <p className="pp-lead">{T.noHours}</p>}
+        </section>
+      )}
+
+      {p.next.length > 0 && (
+        <section className="pp-sec">
+          <h2>{T.next}</h2>
+          <ul className="pd-next">
+            {p.next.map((n, i) => (
+              <li key={i} className={n.now ? 'now' : undefined}>
+                <b>{n.title}</b>
+                <span>{n.now ? T.now : n.start ? T.starts(day(n.start)) : ''}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       <footer className="pp-foot">{T.foot}</footer>
     </article>
   );
 }
 
-/** The Document view: the plan, edited where it stands, under its bar: start date and language. Share is the top bar's. */
-export function DocumentView({ board, client, perDay, view, onOp, onOpenCard }: {
-  board: Board; client: string; perDay: number; view: View; onOp: (op: Op) => void; onOpenCard: (id: string) => void;
+/**
+ * The Document view: the plan, edited where it stands, under its bar: start date, language and Prices (the price and
+ * payments section, off until switched on). Share is the top bar's.
+ */
+export function DocumentView({ board, ws, perDay, view, onOp, onOpenCard }: {
+  board: Board; ws: WorkspaceInfo; perDay: number; view: View; onOp: (op: Op) => void; onOpenCard: (id: string) => void;
 }) {
   const lang: Lang = view.lang ?? 'en';
-  const p = plan({ name: client, hoursADay: perDay }, board, { today: today(), lang });
+  const p = plan({ name: ws.name, hoursADay: perDay, rate: ws.rate, payments: ws.payments }, board, { today: today(), lang, prices: view.prices === true });
   return (
     <section className="doc-view" aria-label={`${board.name}, plan document`}>
       <div className="doc-bar view-bar">
@@ -182,10 +306,16 @@ export function DocumentView({ board, client, perDay, view, onOp, onOpenCard }: 
           <StartDate label="Start" className="doc-field view-date" start={startOf(board, today())} isSet={!!board.start} onOp={onOp} />
           <div className="seg doc-lang" role="group" aria-label="Language of the plan">
             {(['en', 'it'] as const).map((l) => (
-              <button key={l} type="button" className={lang === l ? 'on' : ''} aria-pressed={lang === l} onClick={() => onOp({ kind: 'view', viewId: view.id, lang: l })}>{l === 'en' ? 'English' : 'Italiano'}</button>
+              <button key={l} type="button" className={lang === l ? 'on' : ''} aria-pressed={lang === l} aria-label={l === 'en' ? 'English' : 'Italiano'} onClick={() => onOp({ kind: 'view', viewId: view.id, lang: l })}>
+                <span className="doc-long">{l === 'en' ? 'English' : 'Italiano'}</span><span className="doc-short">{l.toUpperCase()}</span>
+              </button>
             ))}
           </div>
-          <ViewTip>The plan the client reads, written from the board. Titles, texts, hours and days are edited where they stand. Hours stay here: Share sends the plan with no prices.</ViewTip>
+          <label className="doc-prices" title="The price and payments section: the hours by phase at the workspace's rate, the total and the payments">
+            <input type="checkbox" className="switch" aria-label="Prices" checked={view.prices === true} onChange={(e) => onOp({ kind: 'view', viewId: view.id, prices: e.target.checked })} />
+            <span className="doc-long">Prices</span><span className="doc-short" aria-hidden="true">€</span>
+          </label>
+          <ViewTip>The plan the client reads, written from the board. The description, titles, texts, hours and days are edited where they stand. Prices adds the price and payments (the workspace's rate and split); off, Share sends no hours or prices.</ViewTip>
         </div>
       </div>
       <div className="doc-sheet"><PlanView p={p} edit={{ board, perDay, onOp, onOpenCard }} /></div>

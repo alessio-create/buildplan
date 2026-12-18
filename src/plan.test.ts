@@ -245,3 +245,77 @@ test('a 0.1.0 file still loads and plans its cards with hours at 8 a day', () =>
   const w = checkWorkspace(JSON.parse(JSON.stringify(file)));
   assert.deepEqual(boardSchedule(w.boards[0], '2027-01-11', hoursADay(w)).map((r) => [r.start, r.last, r.days]), [['2027-01-11', '2027-01-13', 3]]);
 });
+
+// ---------- Phase 15: the plan's sections ----------
+
+test('the plan\'s sections on a seeded board: description, milestones, next steps; the description the board\'s own once written', () => {
+  const b = site();
+  applyOp(b, { kind: 'addCard', columnId: b.columns.find((c) => c.name === 'In coda')!.id, title: 'Milestone: go live', id: 'live1111' });
+  applyOp(b, { kind: 'card', cardId: 'live1111', days: 1, dependsOn: ['home1111'] });
+  applyOp(b, { kind: 'card', cardId: 'reqs1111', columnId: b.columns.find((c) => c.name === 'In corso')!.id });
+  const p = plan({ name: 'Studio Rossi' }, b, { today: '2026-12-17', lang: 'en' });
+  assert.equal(p.about, 'The Sito Rossi project for Studio Rossi runs in 2 phases: Analisi and Sviluppo.');
+  assert.deepEqual(p.milestones, [
+    { title: 'Analisi', date: '2027-01-12', end: true },
+    { title: 'Sviluppo', date: '2027-01-15', end: true },
+    { title: 'go live', date: '2027-01-18' },
+  ]);
+  assert.deepEqual(p.next, [
+    { title: 'Requisiti', start: '2027-01-11', last: '2027-01-12', now: true },
+    { title: 'Testi e foto', start: '2027-01-11', last: '2027-01-12' },
+  ], 'in progress now, then what starts first');
+  applyOp(b, { kind: 'card', cardId: 'reqs1111', columnId: b.columns.find((c) => c.name === 'In produzione')!.id });
+  assert.ok(!plan({ name: 'S' }, b, { today: '2026-12-17', lang: 'en' }).questions.some((q) => q.title === 'Requisiti'), 'a research card already done is no open question');
+  assert.equal(plan({ name: 'Studio Rossi' }, b, { today: '2026-12-17', lang: 'it' }).about, 'Il progetto Sito Rossi per Studio Rossi si svolge in 2 fasi: Analisi e Sviluppo.');
+  applyOp(b, { kind: 'about', description: '  A new site \u2014 bookings and payments.  ' });
+  assert.equal(b.description, 'A new site \u2014 bookings and payments.');
+  assert.equal(plan({ name: 'S' }, b, { today: '2026-12-17', lang: 'en' }).about, 'A new site, bookings and payments.', 'its own, with no em dash');
+  applyOp(b, { kind: 'about', description: ' ' });
+  assert.equal(b.description, undefined, 'emptied: the plan writes it again');
+  assert.throws(() => applyOp(b, { kind: 'about', description: 'x'.repeat(1201) }), /up to 1200/);
+  const none = newBoard('Vuota');
+  const q = plan({ name: 'S' }, none, { today: '2026-12-17', lang: 'en' });
+  assert.deepEqual([q.about, q.milestones, q.next, q.price], ['The Vuota project for S.', [], [], undefined], 'an empty board: a short description, no other section');
+});
+
+test('Prices: off, no hour or euro anywhere in the plan; on, the hours by phase, the total and the payments, in its language', async () => {
+  const b = site();
+  const ws = { name: 'Studio Rossi', rate: 55, payments: [30, 40, 30] };
+  const off = plan(ws, b, { today: '2026-12-17', lang: 'en' });
+  assert.ok(!('price' in off) && !/hours|euro|€|"rate"/.test(JSON.stringify(off)));
+  const on = plan(ws, b, { today: '2026-12-17', lang: 'en', prices: true });
+  assert.deepEqual(on.price, {
+    rate: 55, hours: 19, total: 1045,
+    phases: [{ name: 'Analisi', hours: 4, euro: 220 }, { name: 'Sviluppo', hours: 15, euro: 825 }],
+    payments: [
+      { share: 30, when: 'On signing the engagement', euro: 313.5 }, { share: 40, when: 'The first flow working in staging, demo approved', euro: 418 },
+      { share: 30, when: 'Acceptance report signed', euro: 313.5 },
+    ],
+  });
+  const it = plan(ws, b, { today: '2026-12-17', lang: 'it', prices: true });
+  assert.equal(it.price?.payments[0].when, 'Alla firma dell\'incarico');
+  assert.deepEqual(plan({ ...ws, payments: [50, 40] }, b, { today: '2026-12-17', lang: 'en', prices: true }).price?.payments, [], 'shares not adding to 100: no rows');
+  assert.equal(plan({ ...ws, payments: [50, 50] }, b, { today: '2026-12-17', lang: 'en', prices: true }).price?.payments[1].when, 'Instalment 2');
+  const back = await linked(on);
+  assert.deepEqual(back.price, on.price, 'through the link');
+  const forged = checkPlan({ ...JSON.parse(JSON.stringify(off)), price: { rate: '55', hours: 2, phases: [{ name: 1, euro: 'x' }], payments: 'no' }, about: 7, milestones: [{ title: 'M', date: '2027-02-30', end: 'yes' }], next: [{ title: 'N', start: '2027-02-01', last: '2027-01-01', now: 1 }] });
+  assert.deepEqual([forged.price, forged.about, forged.milestones, forged.next], [{ rate: 0, hours: 2, total: 0, phases: [{ name: '', hours: 0, euro: 0 }], payments: [] }, '', [{ title: 'M' }], [{ title: 'N' }]]);
+  assert.ok(!('price' in checkPlan(JSON.parse(JSON.stringify(off)))), 'no price in, none out');
+  assert.ok(!('price' in checkPlan({ ...JSON.parse(JSON.stringify(off)), price: [1] })), 'a price that is not an object: none');
+});
+
+test('the Document\'s Prices is the view\'s own, a Document\'s only; a board\'s description is kept by a duplicate', async () => {
+  const b = site();
+  applyOp(b, { kind: 'addView', name: 'Plan', type: 'document', id: 'docv1111' });
+  applyOp(b, { kind: 'view', viewId: 'docv1111', prices: true });
+  assert.equal(b.views.find((v) => v.id === 'docv1111')?.prices, true);
+  applyOp(b, { kind: 'view', viewId: 'docv1111', prices: false });
+  assert.ok(!('prices' in b.views.find((v) => v.id === 'docv1111')!));
+  assert.throws(() => applyOp(b, { kind: 'view', viewId: b.views[0].id, prices: true }), /Only a Document has prices/);
+  applyOp(b, { kind: 'about', description: 'Il sito nuovo.' });
+  const { boardCopy } = await import('./model.ts');
+  assert.equal(boardCopy(b, 'Copia', false, 'Claude').description, 'Il sito nuovo.');
+  const ws = { ...newWorkspace('W'), boards: [b] };
+  assert.doesNotThrow(() => checkWorkspace(JSON.parse(JSON.stringify(ws))), 'a description and prices load');
+  assert.throws(() => checkWorkspace({ ...JSON.parse(JSON.stringify(ws)), boards: [{ ...JSON.parse(JSON.stringify(b)), description: 7 }] }), /Not a Buildplan workspace/);
+});

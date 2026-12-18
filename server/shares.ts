@@ -22,7 +22,7 @@ import { fileURLToPath } from 'node:url';
 import { DIR, readWorkspace, revision, writeWhole } from './store.ts';
 import { ID } from '../src/model.ts';
 import { SHARE_BASE, startOf } from '../src/proposal.ts';
-import { buildShare, linkData, type ShareKind } from '../src/share.ts';
+import { SEND, buildShare, buildViews, linkData, type ShareKind, type ViewKind } from '../src/share.ts';
 import { HISTORY_MAX, SHARE_ID, diffShare, newKey, newShareId, seal, shareHash, unseal, type Online, type OnlineEntry } from '../src/online.ts';
 
 export const REGISTRY = join(DIR, 'shares.json');
@@ -33,7 +33,6 @@ const REMOTE = process.env.BUILDPLAN_SHARES_REPO ?? 'https://github.com/alessio-
 /** Every commit: the same noreply author and committer, whatever this computer's git identity, and the message "update". */
 const NAME = 'Alessio', EMAIL = '265592666+alessio-create@users.noreply.github.com';
 const AUTHOR = ['-c', `user.name=${NAME}`, '-c', `user.email=${EMAIL}`];
-const KINDS: ShareKind[] = ['plan', 'proposal', 'gantt', 'board', 'dashboard'];
 const LICENSE = fileURLToPath(new URL('../LICENSE', import.meta.url));
 /** The built viewer, if this copy has one: sent by a round that finds the remote without its page. */
 const BUILT = fileURLToPath(new URL('../dist-viewer', import.meta.url));
@@ -59,8 +58,9 @@ Written by Buildplan; not meant to be edited by hand. License: GNU AGPL 3.0, lik
 `;
 
 export interface Entry {
+  /** `kind` bundle: several views, `options.kinds`. A proposal: only an entry made before phase 15, still followed. */
   id: string; key: string; ws: string; board: string; kind: ShareKind;
-  options: { lang: 'en' | 'it'; withBoard: boolean; dashboard?: string };
+  options: { lang: 'en' | 'it'; withBoard: boolean; dashboard?: string; prices?: boolean; kinds?: ViewKind[] };
   created: string; lastHash?: string; lastPublished?: string; lastError?: string; stop?: true;
   /** Stopped by itself (its board or workspace missing for 24 hours): when, and why. Kept for the record; never online again. */
   stopped?: string; note?: string;
@@ -145,10 +145,11 @@ function shareOf(e: Entry) {
   const ws = readWorkspace(e.ws), board = ws?.boards.find((b) => b.id === e.board);
   if (!ws || !board) return undefined;
   const today = localDay();
-  return linkData(buildShare(e.kind, ws, board, {
-    today, start: startOf(board, today), lang: e.options.lang, withBoard: e.options.withBoard,
+  const o = {
+    today, start: startOf(board, today), lang: e.options.lang, withBoard: e.options.withBoard, prices: e.options.prices === true,
     dashboard: board.views.find((v) => v.id === e.options.dashboard && v.type === 'dashboard'),
-  }));
+  };
+  return linkData(e.kind === 'bundle' ? buildViews(e.options.kinds ?? [], ws, board, o) : buildShare(e.kind, ws, board, o));
 }
 
 /** What a share's dialog says while its board or workspace cannot be read. */
@@ -298,15 +299,23 @@ export function startPublisher() {
 /** This board's online shares, for the Share dialog. */
 export const listShares = (ws: string, board: string): OnlineEntry[] => readAll().filter((e) => e.ws === ws && e.board === board && !e.stopped).map(view);
 
-/** A new online share of `board`, published now. Its first push can fail (offline): it is kept and tried again. */
+/**
+ * A new online share of `board`, published now: `kinds`, the views it sends (one, or several as a bundle; `kind` alone
+ * still means one). Its first push can fail (offline): it is kept and tried again.
+ */
 export async function createShare(body: Record<string, unknown>): Promise<OnlineEntry> {
-  const { ws, board, kind, lang, withBoard, dashboard } = body;
+  const { ws, board, kind, kinds, lang, withBoard, dashboard, prices } = body;
   if (typeof ws !== 'string' || !ID.test(ws) || typeof board !== 'string' || !ID.test(board)) throw new Error('Not a workspace or board id.');
-  if (!KINDS.includes(kind as ShareKind)) throw new Error('Not a kind of share.');
+  const list = Array.isArray(kinds) ? kinds : [kind];
+  if (!list.length || list.length > SEND.length || new Set(list).size !== list.length || !list.every((k) => SEND.some((x) => x === k))) throw new Error('Not a kind of share.');
   if (dashboard !== undefined && (typeof dashboard !== 'string' || !ID.test(dashboard))) throw new Error('Not a view id.');
+  const picked = SEND.filter((k) => list.includes(k));
   const e: Entry = {
-    id: newShareId(), key: newKey(), ws, board, kind: kind as ShareKind,
-    options: { lang: lang === 'it' ? 'it' : 'en', withBoard: withBoard !== false, ...(dashboard !== undefined && { dashboard: dashboard as string }) },
+    id: newShareId(), key: newKey(), ws, board, kind: picked.length === 1 ? picked[0] : 'bundle',
+    options: {
+      lang: lang === 'it' ? 'it' : 'en', withBoard: withBoard !== false, ...(dashboard !== undefined && { dashboard: dashboard as string }),
+      ...(prices === true && { prices: true }), ...(picked.length > 1 && { kinds: picked }),
+    },
     created: new Date().toISOString(),
   };
   if (!shareOf(e)) throw new Error('Its board was deleted.'); // a missing board or Dashboard view says so now, before anything is kept

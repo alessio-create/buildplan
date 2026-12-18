@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { applyOp, newBoard, newWorkspace, type Board, type Workspace } from './model.ts';
-import { buildShare, linkData, type ShareKind } from './share.ts';
+import { buildShare, buildViews, linkData, type BundleShare, type ViewKind } from './share.ts';
 import { WrongKey, diffShare, newKey, newShareId, seal, shareHash, unseal } from './online.ts';
 
 /** A board whose every name is a SECRET word: none may show in a sealed file. */
@@ -27,7 +27,7 @@ function seeded() {
   return { ws, b };
 }
 const opts = (b: Board, lang: 'en' | 'it' = 'en') => ({ today: '2026-12-17', start: b.start!, lang, withBoard: true, dashboard: b.views.find((v) => v.type === 'dashboard') });
-const share = (kind: ShareKind, ws: Workspace, b: Board, lang: 'en' | 'it' = 'en') => linkData(buildShare(kind, ws, b, opts(b, lang)));
+const share = (kind: ViewKind, ws: Workspace, b: Board, lang: 'en' | 'it' = 'en') => linkData(buildShare(kind, ws, b, opts(b, lang)));
 /** The same board after `fn`. */
 const after = (ws: Workspace, fn: (b: Board) => void) => { const w = structuredClone(ws); fn(w.boards[0]); return w; };
 
@@ -61,7 +61,7 @@ test('a wrong key, a broken key or a changed file fails cleanly, as WrongKey', a
 
 test('the sealed file holds none of the board\'s words, in any kind', async () => {
   const { ws, b } = seeded();
-  for (const kind of ['plan', 'proposal', 'gantt', 'board', 'dashboard'] as ShareKind[]) {
+  for (const kind of ['plan', 'proposal', 'gantt', 'board', 'dashboard'] as ViewKind[]) {
     const s = share(kind, ws, b);
     assert.ok(JSON.stringify(s).includes('SECRET'), `${kind}: the share itself does name the board`);
     const text = JSON.stringify(await seal({ share: s, history: [{ at: '2026-12-17T10:00:00.000Z', changes: ['Added SECRETCARD Login'] }] }, newKey()));
@@ -154,4 +154,37 @@ test('a long list of changes ends with "and N more"', () => {
   const got = diffShare(share('board', ws, b), share('board', later, later.boards[0]));
   assert.equal(got.length, 12);
   assert.equal(got[11], 'And 9 more changes');
+});
+
+// ---------- Phase 15: a bundle online ----------
+
+const bundle = (ws: Workspace, b: Board, lang: 'en' | 'it' = 'en', prices = false) => linkData(buildViews(['plan', 'board', 'gantt'], ws, b, { ...opts(b, lang), prices })) as BundleShare;
+
+test('a bundle seals and opens whole, each view checked; the file says nothing of the board', async () => {
+  const { ws, b } = seeded();
+  const key = newKey();
+  const s = bundle(ws, b, 'en', true);
+  const file = await seal({ share: s, history: [{ at: '2026-12-17T10:00:00.000Z', changes: [] }] }, key);
+  assert.ok(!/secret|rossi|login|calendario|prenotazioni/i.test(JSON.stringify(file)));
+  const back = await unseal(JSON.parse(JSON.stringify(file)), key);
+  assert.deepEqual(back.share, s);
+  assert.equal(back.share.kind === 'bundle' && back.share.views.length, 3);
+  await assert.rejects(unseal(file, newKey()), WrongKey);
+});
+
+test('what changed in a bundle: each view\'s lines after its name; a day later and nothing else, the same version', async () => {
+  const { ws, b } = seeded();
+  const later = after(ws, (x) => applyOp(x, { kind: 'card', cardId: 'card0002', days: 6 }));
+  assert.deepEqual(diffShare(bundle(ws, b), bundle(later, later.boards[0])), [
+    'Plan + Timeline · Delivery moved from 19 Jan to 21 Jan', 'Plan + Timeline · Calendario: 14 Jan to 21 Jan, was 14 Jan to 19 Jan',
+  ], 'a change two views say alike: once, after both names');
+  const moved = after(ws, (x) => applyOp(x, { kind: 'card', cardId: 'card0001', columnId: x.columns[2].id }));
+  assert.deepEqual(diffShare(bundle(ws, b), bundle(moved, moved.boards[0])), ['Plan · Other details updated', `Board · SECRETCARD Login moved from ${b.columns[1].name} to ${b.columns[2].name}`], 'each view its own line: the plan\'s next steps changed too');
+  const it = diffShare(bundle(ws, b, 'it'), bundle(later, later.boards[0], 'it'));
+  assert.equal(it[0], 'Piano di lavoro · Consegna spostata dal 19 gen al 21 gen', 'the plan in Italian, the timeline in English: two lines');
+  const s = bundle(ws, b);
+  const dayAfter = { ...s, date: '2026-12-18', views: s.views.map((v) => ({ ...v, date: '2026-12-18' })) };
+  assert.equal(await shareHash(s), await shareHash(dayAfter), 'its views\' days left out too');
+  assert.deepEqual(diffShare(s, dayAfter), []);
+  assert.notEqual(await shareHash(s), await shareHash(bundle(later, later.boards[0])));
 });

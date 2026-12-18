@@ -409,25 +409,31 @@ dialog.share-back { background: rgba(0, 0, 0, 0.62); }
 .share-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .share-head h2 { margin: 0; font-size: 17px; }
 .share-label { margin: 0 0 6px; padding: 0; font: 600 11px 'JetBrains Mono Variable', ui-monospace, monospace; letter-spacing: 0.07em; text-transform: uppercase; color: var(--muted); }
-/* What to send: five rows, one picked; a radio of the browser's own (arrow keys move it), drawn as the row. */
+/* What to send: four rows, any of them ticked (one at least); a checkbox of the browser's own (Space ticks it), drawn as the row with its box at the right. */
 .share-kinds { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0; border: 0; min-width: 0; }
 .share-kind { position: relative; display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 6px 10px; border-radius: 9px; border: 1px solid transparent; cursor: pointer; color: var(--muted); }
 .share-kind input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: inherit; }
 .share-kind svg { flex: none; }
 .share-kind span { display: flex; flex-direction: column; min-width: 0; }
 .share-kind b { font-size: 13.5px; font-weight: 600; color: var(--text); }
-.share-kind small { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.share-kind small { font-size: 12px; line-height: 1.35; }
 .share-kind:hover:not(.off) { background: var(--hover); }
 .share-kind.on { background: var(--raise); border-color: var(--line-strong); color: var(--text); }
 .share-kind.on small { color: var(--muted); }
 .share-kind:has(input:focus-visible) { outline: 2px solid #e6e6e6; outline-offset: 2px; }
 .share-kind.off { opacity: 0.5; cursor: default; }
+.share-kind:has(input:disabled):not(.off) { cursor: default; }
+.share-box { flex: none; display: grid; place-items: center; width: 18px; height: 18px; margin-left: auto; border-radius: 5px; border: 1px solid var(--line-strong); }
+.share-kind.on .share-box { border-color: var(--text); background: var(--text); color: var(--bg); }
+.share-sub { margin: -2px 0 6px; font-size: 12.5px; line-height: 1.45; color: var(--muted); }
+.share-plan { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
+.share-prices { font-size: 13px; color: var(--muted); }
 .share-hint { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--muted); }
 .share-hint a { display: inline-flex; align-items: center; gap: 4px; color: var(--text); }
 .share-field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--muted); }
 .share-field :is(input, select) { height: 34px; padding: 0 10px; border-radius: 9px; border: 1px solid var(--line-strong); background: var(--raise); color: var(--text); color-scheme: dark; }
 .share-check { display: flex; align-items: center; gap: 8px; font-size: 13.5px; }
-.share-check input { width: 16px; height: 16px; margin: 0; accent-color: var(--text); }
+.share-check input:not(.switch) { width: 16px; height: 16px; margin: 0; accent-color: var(--text); }
 .share-lang { align-self: flex-start; }
 .share-notes { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 10px 12px 10px 26px; border-radius: 10px; background: var(--raise); font-size: 12.5px; line-height: 1.45; color: var(--muted); }
 /* Who can open it: one choice today, said plainly; room for choosing people once shared pages live online. */
@@ -479,7 +485,7 @@ dialog.share-back { background: rgba(0, 0, 0, 0.62); }
   .share-preview { overflow: visible; }
 }
 /* The page a share link opens (#share=, and the older #proposal= and #plan=): the share on the page's own scroll, a print button above it. */
-.pp-page { min-height: 100%; background: #0f0f0f; }
+.pp-page { --pb-top: 65px; min-height: 100%; background: #0f0f0f; } /* a bundle's tabs stick under the bar */
 .pp-bar {
   position: sticky; top: 0; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; max-width: 880px; margin: 0 auto; padding: 12px 16px;
   border-bottom: 1px solid var(--line); background: #0f0f0f;
@@ -502,6 +508,7 @@ dialog.share-back { background: rgba(0, 0, 0, 0.62); }
 .pp-more { margin-top: 10px; padding: 6px 0; border: 0; background: none; color: var(--text); font-size: 13.5px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
 @media (max-width: 600px) {
   .pp-bar { position: static; } /* on a phone the bar would take a seventh of the screen all the time */
+  .pp-page { --pb-top: 0px; }
   .pp-changes { padding: 20px 18px 0; }
   .pp-changes > ol > li { grid-template-columns: minmax(0, 1fr); }
 }

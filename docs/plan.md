@@ -40,6 +40,7 @@ interface Board {
   views: View[];              // at least one Kanban view
   start?: string;             // YYYY-MM-DD: when the work starts, for the Gantt, the plan and the proposal (none: next Monday)
   holidays?: string[];
+  description?: string;       // the project in a few lines for the client (the plan's); none: the plan writes one from the board
 }
 
 interface Column { id: Id; name: string; color: string }
@@ -78,6 +79,7 @@ interface View {
   filter: { labelIds?: Id[]; who?: string[]; columnIds?: Id[] };
   widgets?: Widget[];         // dashboard only
   lang?: "en" | "it";         // document only; none = English
+  prices?: true;              // document only: the plan's price and payments section is on; none = off
 }
 
 interface Widget {
@@ -97,8 +99,8 @@ interface OnlineShare {
   id: string;                 // 32 random hex characters: the file s/<id>.json
   key: string;                // AES-GCM 256 key, base64url: only here and in the link's fragment (#s=<id>&k=<key>)
   ws: Id; board: Id;
-  kind: ShareKind;            // plan | proposal | gantt | board | dashboard
-  options: { lang: "en" | "it"; withBoard: boolean; dashboard?: Id };   // what the Share dialog had chosen
+  kind: ShareKind;            // plan | gantt | board | dashboard, or bundle (several, options.kinds); proposal only from before phase 15
+  options: { lang: "en" | "it"; withBoard: boolean; dashboard?: Id; prices?: boolean; kinds?: ("plan" | "board" | "gantt" | "dashboard")[] };   // what the Share dialog had chosen
   created: string;            // ISO time
   lastHash?: string;          // sha256 of the share as last published, its date left out
   lastPublished?: string;     // ISO time of the last push that went through
@@ -123,7 +125,7 @@ Default columns of a new software board (the ticket flow Alessio chose on 16/12)
 
 ## Phases
 
-Each phase is one pull request into `main`, with typecheck, tests and a look in a real browser. Alessio merges. Phases 1 to 9 are 0.1.0 (17/12/2026, [CHANGELOG.md](../CHANGELOG.md)); phase 10 is for daily use, after it; phase 11 adds the plan (Gantt and Document views) and labels you manage; phase 12 shares any view; phase 13 puts a share online, following the board.
+Each phase is one pull request into `main`, with typecheck, tests and a look in a real browser. Alessio merges. Phases 1 to 9 are 0.1.0 (17/12/2026, [CHANGELOG.md](../CHANGELOG.md)); phase 10 is for daily use, after it; phase 11 adds the plan (Gantt and Document views) and labels you manage; phase 12 shares any view; phase 13 puts a share online, following the board; phase 15 structures the plan and sends several views in one share.
 
 | # | Phase | Done when | Status |
 |---|---|---|---|
@@ -140,6 +142,7 @@ Each phase is one pull request into `main`, with typecheck, tests and a look in 
 | 11 | **The plan and the labels**: labels you manage (add, rename, recolour from 12 colours, move between Priority / Type / Phase / Other, delete with Undo; MCP `create_label`), a Gantt view (by phase, from the board's `start`, drag a bar's end for its days), a Document view (the board as a plan for the client, English or Italian, edited in place, shared as the proposal is: PDF, page, `#plan=` link), Duplicate board (cards optional), "Make it a card" with no English line | the ops and the old-file load in `npm run check` (labels, copy, plan tests); 70 browser checks at 1366x650 and 390 plus phase 10's 47; design review | done, #13 |
 | 12 | **Share any view** (part A): one Share in the top bar for every view, opening on the view's own share; the dialog picks Plan, Proposal, Gantt, Board or Dashboard (one `Share` with a `kind` in `src/share.ts`, built once, one encoder and decoder, a sanitizer per kind, `#share=` links, `#proposal=` and `#plan=` still open); "Who can open it" says anyone with the link; the same bar in every view; view tabs with ×, Manage views and + View; one label chip. Part B, choosing who opens a share, waits on where shared pages live | nothing internal in any kind and the old links in `npm run check` (`src/share.test.ts`); 87 browser checks at 1366x650 and 390 plus phases 10 and 11; design review | done, #14 |
 | 13 | **Online shares**: Share online in the dialog, for any kind; the share sealed on this computer (AES-GCM 256, the key only in the link's fragment) and pushed to the public repo `buildplan-shares`, served free by GitHub Pages; it follows the board while Buildplan runs (every minute and after any save, the app's or Claude's), each new version with "What changed" by date; Copy link, Update now, Stop sharing (the file deleted; the repo keeps no history: one commit, pushed with a lease on the tip it started from, changing only this registry's files; a board missing for 24 hours stops its shares); the viewer opens `#s=`, `#share=`, `#proposal=`, `#plan=` links | round trip, a wrong key, no board word in the file or the repo, what changed per kind, the publisher against a local repo, in `npm run check`; on the real Pages site: share, change, see What changed, stop, grep the repo | in review |
+| 15 | **A structured plan, several views in one share, tabs you order and rename**: the plan's sections from the board (a description, the board's own or written from it; key figures; a timeline by phase; milestones; the phases with their activities; what the client does; open questions; price and payments only with the Document's Prices on, the proposal's rate, 30 / 40 / 30 split and warranty; next steps), English or Italian, A4 black on white; the proposal out of Share (its links and online shares still open); "What to send" as checkboxes, several views as one `bundle` share (each view checked by its kind's sanitizer) with a tab per view in the preview, the downloaded page (CSS only), the PDF (each view on its own pages), the snapshot link and online (What changed by view, the tab in the address `&v=`); view tabs dragged or moved with Alt + arrows, renamed with a double click | no internal data in any bundle, prices only with Prices on, the old links, the plan's sections, tab order kept, a bundle sealed, diffed and published (`npm run check`); a p15 browser suite at 1366 and 390 plus phases 10 to 13 (13 against a local repo); design review. After the merge: `npm run shares:viewer` | in review |
 
 Direction from Alessio on 16/12/2026: simple like kan.bn, only the kanban and task management; agents work on the boards and leave comments as they do today through the script.
 

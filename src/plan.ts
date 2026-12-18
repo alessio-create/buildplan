@@ -1,10 +1,13 @@
-// The board as a plan a client reads (the Document view, docs/plan.md phase 11): worked out from the board in one pure
-// function (plan), so what goes in and what stays out is tested (plan.test.ts) and the page (Plan.tsx) only draws it.
-// Its dates come from the same schedule as the proposal and the Gantt (proposal.ts boardSchedule). Every sentence of it
-// is in PLAN_TEXT, in English and Italian. No prices, comments, activity, attachments or notes past a description's
-// first paragraph: the proposal's rule.
+// The board as a plan a client reads (the Document view, docs/plan.md phases 11 and 15): worked out from the board in one
+// pure function (plan), so what goes in and what stays out is tested (plan.test.ts) and the page (Plan.tsx) only draws it.
+// Its sections, in the order the page shows them: the description (the board's own, or one written from it), the key
+// figures, the timeline by phase, the milestones, the phases with their activities, what the client does, the open
+// questions, the price and payments (only when the Document's Prices is on) and the next steps. Its dates come from the
+// same schedule as the Gantt (proposal.ts boardSchedule); its price from the proposal's rules (split, 30 / 40 / 30).
+// Every sentence of it is in PLAN_TEXT, in English and Italian. Never comments, activity, attachments or notes past a
+// description's first paragraph; hours and euro only in the price section.
 import { applyOp, cardsIn, daysOf, hoursADay, newId, type Board, type Card, type Label, type Op } from './model.ts';
-import { A, D, N, O, S, boardSchedule, byDay, longDate, noDash, short, startOf } from './proposal.ts';
+import { A, D, N, O, S, boardSchedule, byDay, longDate, noDash, short, split, startOf } from './proposal.ts';
 
 export type Lang = 'en' | 'it';
 
@@ -25,6 +28,14 @@ export interface Plan {
   yours: PlanActivity[];
   /** A card labelled Ricerca (or Research), or with no days: what has to be settled before it can be planned. */
   questions: { title: string; why: 'research' | 'days' }[];
+  /** The project in a few lines: the board's description, or one written from the board, the client and the phases. */
+  about: string;
+  /** The end of each phase (`end`), and the cards named or labelled Milestone (Traguardo), by date. */
+  milestones: { title: string; date?: string; end?: true }[];
+  /** What is in progress now (`now`: a card in In corso / In progress), then what starts first after today. */
+  next: { title: string; start?: string; last?: string; now?: true }[];
+  /** Only with the Document's Prices on: hours and euro by phase, the total and the payments. */
+  price?: { rate: number; hours: number; total: number; phases: { name: string; hours: number; euro: number }[]; payments: { share: number; when: string; euro: number }[] };
 }
 
 /** Every sentence the plan says, in one place: English and Italian. No em dash in either. */
@@ -41,6 +52,15 @@ export const PLAN_TEXT = {
     yours: 'What you will do', yoursNote: 'These activities are in your hands: the work waits for them where the plan needs them.',
     questions: 'Open questions', research: 'to be researched before it can be planned', noDays: 'how long it takes is not set yet',
     foot: 'Plan prepared with Buildplan.', bad: 'This link is not valid or is incomplete: ask whoever sent it to send it again.', print: 'Download PDF',
+    about: (board: string, client: string, phases: string[]) => (phases.length
+      ? `The ${board} project for ${client} runs in ${phases.length === 1 ? 'one phase' : `${phases.length} phases`}: ${list(phases, 'and')}.`
+      : `The ${board} project for ${client}.`),
+    phaseCount: 'Phases', timeline: 'Timeline', milestones: 'Milestones', phaseEnd: (name: string) => `End of ${name}`,
+    next: 'Next steps', now: 'In progress now', starts: (d: string) => `Starts on ${d}`,
+    price: 'Price and payments', total: 'Total', priceLine: (h: string, rate: string) => `${h} hours of work, estimated at ${rate} an hour`,
+    moments: ['On signing the engagement', 'The first flow working in staging, demo approved', 'Acceptance report signed'], instalment: (n: number) => `Instalment ${n}`,
+    vat: 'Amounts exclude VAT, where due.', warranty: 'Warranty: 30 days from delivery on defects against the acceptance criteria.',
+    noHours: 'No activity has its hours yet: the price is set once they do.',
   },
   it: {
     eyebrow: 'Piano di lavoro', for: 'Per', start: 'Inizio', end: 'Consegna', toSet: 'Da definire', activities: 'Attività',
@@ -54,18 +74,39 @@ export const PLAN_TEXT = {
     yours: 'A cura vostra', yoursNote: 'Attività che restano a voi: il lavoro le attende dove il piano ne ha bisogno.',
     questions: 'Domande aperte', research: 'da approfondire prima di poterla pianificare', noDays: 'la durata non è ancora stabilita',
     foot: 'Piano preparato con Buildplan.', bad: 'Questo link non è valido o è incompleto: chiedete a chi ve l\'ha mandato di inviarlo di nuovo.', print: 'Scarica PDF',
+    about: (board: string, client: string, phases: string[]) => (phases.length
+      ? `Il progetto ${board} per ${client} si svolge in ${phases.length === 1 ? 'una fase' : `${phases.length} fasi`}: ${list(phases, 'e')}.`
+      : `Il progetto ${board} per ${client}.`),
+    phaseCount: 'Fasi', timeline: 'Tempi', milestones: 'Traguardi', phaseEnd: (name: string) => `Fine fase: ${name}`,
+    next: 'Prossimi passi', now: 'In corso ora', starts: (d: string) => elide(`Inizia il ${d}`),
+    price: 'Prezzo e pagamenti', total: 'Totale', priceLine: (h: string, rate: string) => `${h} ore di lavoro stimate a ${rate} l'ora`,
+    moments: ['Alla firma dell\'incarico', 'Percorso P1 funzionante in staging, demo approvata', 'Verbale di collaudo firmato'], instalment: (n: number) => `Rata ${n}`,
+    vat: 'Importi al netto di IVA, se dovuta.', warranty: 'Garanzia: 30 giorni dalla consegna sui difetti rispetto ai criteri di accettazione.',
+    noHours: 'Nessuna attività ha ancora le sue ore: il prezzo si fissa quando le avranno.',
   },
 } as const;
 
 /** Italian before 8 and 11: «l'8», «dall'11», «all'8». */
 export const elide = (t: string) => t.replace(/\b(il|dal|al) (8|11) /g, (_, w: string, n: string) => `${({ il: "l'", dal: "dall'", al: "all'" } as Record<string, string>)[w]}${n} `);
 const num = (n: number, lang: Lang) => n.toLocaleString(lang === 'it' ? 'it-IT' : 'en-GB', { maximumFractionDigits: 2 });
+/** "A, B and C", "A, B e C". */
+const list = (xs: string[], and: string) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} ${and} ${xs.at(-1)}`);
+/** Euro in the plan's language: "1,234.50 €" in English, "1.234,50 €" in Italian (as the proposal writes it). */
+export const planEuro = (n: number, lang: Lang) => `${n.toLocaleString(lang === 'it' ? 'it-IT' : 'en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`;
+export const planNum = num;
 /** "21 December 2026", "21 dicembre 2026". */
 export const dayText = (iso: string, lang: Lang) => (lang === 'it' ? longDate(iso)
   : new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }));
 
 /** A label of research: Ricerca, the default type, or Research. */
 const isResearch = (l: Label | undefined) => !!l && /^(ricerca|research)$/i.test(l.name.trim());
+/** A milestone: a card labelled Milestone (Traguardo), or titled so. */
+const isMilestone = (c: Card, labelOf: (id: string) => Label | undefined) =>
+  /^(milestone|traguardo)\b/i.test(c.title.trim()) || c.labelIds.some((id) => /^(milestones?|traguard[oi])$/i.test(labelOf(id)?.name.trim() ?? ''));
+/** The columns of work under way, and of work done (left out of the next steps). The board's own names: the defaults, or English ones. */
+const NOW = /^(in corso|in progress|doing|wip)$/i;
+const DONE = /^(in produzione|done|fatto|completat[oa]|released|rilasciato|closed|chiuso)$/i;
+const cents = (n: number) => Math.round(n * 100) / 100;
 
 /**
  * The work in groups: one per phase label of the board, then the cards with no phase; the groups in the order the work
@@ -89,8 +130,11 @@ export function phasesOf(board: Board, cards: Card[], when: Map<string, { start:
   return groups.sort((x, y) => byDay(x.start, y.start) || x.i - y.i).map(({ i: _, ...g }) => g);
 }
 
-/** The plan of `board` in `ws`, in `lang`, made on `today` (YYYY-MM-DD): what the Document view and its share show. */
-export function plan(ws: { name: string; hoursADay?: number }, board: Board, options: { today: string; lang: Lang }): Plan {
+/**
+ * The plan of `board` in `ws`, in `lang`, made on `today` (YYYY-MM-DD): what the Document view and its share show.
+ * `prices`: the price and payments section (the workspace's rate and payment split); off, no hours or euro at all.
+ */
+export function plan(ws: { name: string; hoursADay?: number; rate?: number; payments?: number[] }, board: Board, options: { today: string; lang: Lang; prices?: boolean }): Plan {
   const T = PLAN_TEXT[options.lang];
   const start = startOf(board, options.today);
   const rows = boardSchedule(board, start, hoursADay(ws));
@@ -102,15 +146,43 @@ export function plan(ws: { name: string; hoursADay?: number }, board: Board, opt
     ...(when.has(c.id) && { days: when.get(c.id)!.days, start: when.get(c.id)!.start, last: when.get(c.id)!.last }), ...(c.who && { who: noDash(c.who) }),
   });
   const billed = cards.filter((c) => (c.hours ?? 0) > 0);
+  const groups = phasesOf(board, billed, when);
+  const phases: Plan['phases'] = groups.map((g) => ({
+    name: g.label ? noDash(g.label.name) : T.other, ...(g.label && { labelId: g.label.id, color: g.label.color }), ...(g.start && { start: g.start, last: g.last }), activities: g.cards.map(activity),
+  }));
+  const named = groups.filter((g) => g.label).map((g) => noDash(g.label!.name));
+  // Milestones: each phase's last day, then the cards named or labelled so, all by date (undated last).
+  const milestones: Plan['milestones'] = [
+    ...phases.flatMap((f) => (f.labelId && f.last ? [{ title: f.name, date: f.last, end: true as const }] : [])),
+    ...cards.filter((c) => isMilestone(c, labelOf)).map((c) => ({ title: noDash(c.title.trim().replace(/^(milestone|traguardo)\s*[:.,-]?\s*(?=\S)/i, '')), ...((when.get(c.id)?.last ?? c.due) && { date: when.get(c.id)?.last ?? c.due }) })),
+  ].sort((x, y) => byDay(x.date, y.date));
+  // Next steps: what is under way now, then what starts first from today on (not done, not under way).
+  const column = (c: Card) => board.columns.find((col) => col.id === c.columnId)?.name.trim() ?? '';
+  const step = (c: Card, now?: true) => ({ title: noDash(c.title), ...(when.has(c.id) && { start: when.get(c.id)!.start, last: when.get(c.id)!.last }), ...(now && { now }) });
+  const doing = cards.filter((c) => NOW.test(column(c)));
+  const ahead = rows.filter((r) => !NOW.test(column(r.card)) && !DONE.test(column(r.card)) && r.start >= options.today);
+  const first = ahead.reduce<string | undefined>((a, r) => (!a || r.start < a ? r.start : a), undefined);
+  const next = [...doing.map((c) => step(c, true)), ...ahead.filter((r) => r.start === first).map((r) => step(r.card))].slice(0, 8);
+  const rate = ws.rate ?? 0, shares = ws.payments ?? [];
+  const hours = cents(billed.reduce((n, c) => n + c.hours!, 0)), total = cents(hours * rate);
   return {
     kind: 'plan', v: 1, lang: options.lang, client: noDash(ws.name), board: noDash(board.name), date: options.today, start,
     end: rows.reduce<string | undefined>((a, t) => (!a || t.last > a ? t.last : a), undefined),
-    phases: phasesOf(board, billed, when).map((g) => ({
-      name: g.label ? noDash(g.label.name) : T.other, ...(g.label && { labelId: g.label.id, color: g.label.color }), ...(g.start && { start: g.start, last: g.last }), activities: g.cards.map(activity),
-    })),
+    phases,
     yours: phasesOf(board, cards.filter((c) => !((c.hours ?? 0) > 0)), when).flatMap((g) => g.cards.map(activity)),
-    questions: cards.flatMap((c): Plan['questions'] => (c.labelIds.some((id) => isResearch(labelOf(id))) ? [{ title: noDash(c.title), why: 'research' as const }]
+    questions: cards.filter((c) => !DONE.test(column(c))).flatMap((c): Plan['questions'] => (c.labelIds.some((id) => isResearch(labelOf(id))) ? [{ title: noDash(c.title), why: 'research' as const }]
       : daysOf(c, hoursADay(ws)) !== undefined ? [] : [{ title: noDash(c.title), why: 'days' as const }])),
+    about: noDash(board.description?.trim() || T.about(noDash(board.name), noDash(ws.name), named)),
+    milestones, next,
+    ...(options.prices && {
+      price: {
+        rate, hours, total,
+        phases: groups.map((g, i) => { const h = cents(g.cards.reduce((n, c) => n + c.hours!, 0)); return { name: phases[i].name, hours: h, euro: cents(h * rate) }; }),
+        payments: shares.length && Math.abs(shares.reduce((a, b) => a + b, 0) - 100) < 1e-9
+          ? split(total, shares).map((e, i) => ({ share: shares[i], when: shares.length === 3 ? T.moments[i] : T.instalment(i + 1), euro: e }))
+          : [],
+      },
+    }),
   };
 }
 
@@ -129,6 +201,8 @@ const act = (x: unknown): PlanActivity => {
 export function checkPlan(raw: unknown): Plan {
   const r = O(raw);
   if (r.v !== 1 || !D(r.start)) throw new Error('Not a Buildplan plan.');
+  const p = O(r.price);
+  const day = (o: Record<string, unknown>) => (D(o.date) ? { date: D(o.date) } : {});
   return {
     kind: 'plan', v: 1, lang: r.lang === 'it' ? 'it' : 'en', client: S(r.client, 200), board: S(r.board, 200), date: D(r.date), start: D(r.start), ...(D(r.end) >= D(r.start) && { end: D(r.end) }),
     phases: A(r.phases).map((x) => {
@@ -138,6 +212,19 @@ export function checkPlan(raw: unknown): Plan {
     }),
     yours: A(r.yours).map(act),
     questions: A(r.questions).map((x) => { const o = O(x); return { title: S(o.title, 500), why: o.why === 'research' ? 'research' as const : 'days' as const }; }),
+    about: S(r.about, 1200),
+    milestones: A(r.milestones).map((x) => { const o = O(x); return { title: S(o.title, 500), ...day(o), ...(o.end === true && { end: true as const }) }; }),
+    next: A(r.next).map((x) => {
+      const o = O(x), start = D(o.start), last = D(o.last);
+      return { title: S(o.title, 500), ...(start && last && start <= last && { start, last }), ...(o.now === true && { now: true as const }) };
+    }),
+    ...(O(r.price) === r.price && {
+      price: {
+        rate: N(p.rate), hours: N(p.hours), total: N(p.total),
+        phases: A(p.phases).map((x) => { const o = O(x); return { name: S(o.name, 200), hours: N(o.hours), euro: N(o.euro) }; }),
+        payments: A(p.payments).map((x) => { const o = O(x); return { share: N(o.share), when: S(o.when, 200), euro: N(o.euro) }; }),
+      },
+    }),
   };
 }
 

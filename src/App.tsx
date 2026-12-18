@@ -431,7 +431,7 @@ export default function App() {
                 </div>
               </>)}
             </Popover>
-            <button className="ghost" disabled={!board || !open} title={!board ? 'Open a board first' : 'Send this view, or the proposal: a PDF, a page, a link'} onClick={() => setSharing(true)}><Link2 size={15} /> Share</button>
+            <button className="ghost" disabled={!board || !open} title={!board ? 'Open a board first' : 'Send views of this board to the client: a PDF, a page, a link'} onClick={() => setSharing(true)}><Link2 size={15} /> Share</button>
           </div>
         </header>
 
@@ -440,7 +440,7 @@ export default function App() {
             {started && board && openInfo && view?.type === 'dashboard' && <Dashboard board={board} rate={rate} view={view} title={openInfo.name} onOp={change} />}
             {started && board && openInfo && view?.type === 'gantt' && <GanttView board={board} perDay={perDay} title={openInfo.name} onOp={change} onOpenCard={openCard} />}
             {started && board && openInfo && view?.type === 'document' && (
-              <DocumentView board={board} client={openWs!.name} perDay={perDay} view={view} onOp={change} onOpenCard={openCard} />
+              <DocumentView board={board} ws={openWs!} perDay={perDay} view={view} onOp={change} onOpenCard={openCard} />
             )}
             {started && board && openInfo && !['dashboard', 'gantt', 'document'].includes(view?.type ?? '') && (
               <Kanban key={view?.id} ws={open!.ws} board={board} view={view!.id} title={openInfo.name} open={card ? cardId : null} onOp={change} onAskDelete={askDelete} onOpenCard={openCard} />

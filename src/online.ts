@@ -5,7 +5,7 @@
 // The publisher is server/shares.ts; the page that opens it is src/viewer.tsx. Tested in online.test.ts.
 import { A, O, S, euro, fromBase64Url, toBase64Url } from './proposal.ts';
 import { elide, type Lang } from './plan.ts';
-import { checkShare, linkData, shareLang, type Share, type ShareKind } from './share.ts';
+import { checkShare, linkData, shareLang, shareName, type Share, type ShareKind, type ViewKind } from './share.ts';
 
 /** What a sealed file holds once its key opens it: the share, and what changed, newest first. */
 export interface Online { share: Share; history: { at: string; changes: string[] }[] }
@@ -14,7 +14,7 @@ export interface SealedFile { v: 1; iv: string; data: string }
 
 /** An online share as the app sees it (server/shares.ts): its link holds the key; the registry keeps the rest. */
 export interface OnlineEntry {
-  id: string; kind: ShareKind; options: { lang: Lang; withBoard: boolean; dashboard?: string };
+  id: string; kind: ShareKind; options: { lang: Lang; withBoard: boolean; dashboard?: string; prices?: boolean; kinds?: ViewKind[] };
   created: string; lastPublished?: string; lastError?: string; link: string; stopping?: true;
 }
 
@@ -56,9 +56,13 @@ export async function unseal(raw: unknown, key: string): Promise<Online> {
   };
 }
 
-/** What a version is compared by: the share as it goes online, without its day (it moves every day by itself). */
+/** A share as it goes online, without its day (it moves every day by itself), a bundle's views' days too: what versions are compared by. */
+const undated = (s: Share) => JSON.stringify(s.kind === 'bundle'
+  ? { ...linkData(s), date: '', views: s.views.map((v) => ({ ...linkData(v), date: '' })) } : { ...linkData(s), date: '' });
+
+/** What a version is compared by: the share as it goes online, without its day. */
 export async function shareHash(s: Share): Promise<string> {
-  const bytes = new TextEncoder().encode(JSON.stringify({ ...linkData(s), date: '' }));
+  const bytes = new TextEncoder().encode(undated(s));
   return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
@@ -131,6 +135,18 @@ function parts(s: Share): { start?: string; end?: string; items: Map<string, Ite
 export function diffShare(was: Share, now: Share): string[] {
   const lang = shareLang(now), T = SAY[lang], d = (iso: string) => day(iso, lang);
   const out: string[] = [];
+  // A bundle: each view against the same view before, its lines after its name ("Plan · Delivery moved from …"); a line
+  // two views say alike (the plan's and the timeline's dates) once, after both names ("Plan + Timeline · …").
+  if (was.kind === 'bundle' && now.kind === 'bundle') {
+    const said = new Map<string, string[]>();
+    for (const v of now.views) {
+      const w = was.views.find((x) => x.kind === v.kind);
+      if (w) for (const line of diffShare(w, v)) said.set(line, [...(said.get(line) ?? []), shareName(v)]);
+    }
+    for (const [line, names] of said) out.push(`${names.join(' + ')} · ${line}`);
+    if (!out.length && undated(was) !== undated(now)) out.push(T.details);
+    return out.length > CHANGES_MAX ? [...out.slice(0, CHANGES_MAX - 1), T.more(out.length - CHANGES_MAX + 1)] : out;
+  }
   const a = parts(was), b = parts(now);
   if (a.start && b.start && a.start !== b.start) out.push(T.startMoved(d(a.start), d(b.start)));
   if (a.end && b.end && a.end !== b.end) out.push(T.endMoved(d(a.end), d(b.end)));
@@ -163,6 +179,6 @@ export function diffShare(was: Share, now: Share): string[] {
     const p = steps(was), q = steps(now);
     if (p && q && (p.done !== q.done || p.items !== q.items)) out.push(`Steps done: ${q.done} of ${q.items}, was ${p.done} of ${p.items}`);
   }
-  if (!out.length && JSON.stringify({ ...linkData(was), date: '' }) !== JSON.stringify({ ...linkData(now), date: '' })) out.push(T.details);
+  if (!out.length && undated(was) !== undated(now)) out.push(T.details);
   return out.length > CHANGES_MAX ? [...out.slice(0, CHANGES_MAX - 1), T.more(out.length - CHANGES_MAX + 1)] : out;
 }

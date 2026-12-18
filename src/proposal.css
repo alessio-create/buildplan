@@ -78,7 +78,6 @@
 .pp-col h3 i { width: 8px; height: 8px; border-radius: 50%; background: var(--a); -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 .pp-col h3 small { margin-left: auto; font-weight: 500; color: var(--pp-muted); }
 .pp-card { display: flex; flex-direction: column; gap: 6px; padding: 10px; border-radius: 9px; background: var(--pp-raise); border: 1px solid var(--pp-line); font-size: 14px; line-height: 1.35; break-inside: avoid; }
-.pp-card img { display: block; width: calc(100% + 20px); max-height: 140px; margin: -10px -10px 2px; object-fit: cover; border-radius: 8px 8px 0 0; }
 .pp-tags { display: flex; flex-wrap: wrap; gap: 4px; }
 /* A label: the app's chip (styles.css .chip), on the sheet's inks. */
 .pp-tag {
@@ -112,9 +111,19 @@
 .ps-bars li span { order: 1; }
 .ps-bars li b { order: 3; font-weight: 600; }
 
-/* The plan (Plan.tsx PlanView): its phases, each a numbered heading with its dates, then its activities. */
-.pd-figures { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.pd .pp-head .pp-lead { margin-top: 6px; }
+/* The plan (Plan.tsx PlanView): the description over the figures, a timeline by phase, the milestones, then its phases, each a numbered heading with its dates, then its activities. */
+.pd-about { max-width: 64ch; margin-top: 6px; font-size: 17px; line-height: 1.5; white-space: pre-line; }
+.pd-timeline .pp-g-row > span { font-weight: 600; }
+.pd-miles { border-top: 1px solid var(--pp-line); }
+.pd-miles li { display: grid; grid-template-columns: 180px minmax(0, 1fr) auto; gap: 4px 16px; align-items: baseline; padding: 11px 0; border-bottom: 1px solid var(--pp-line); break-inside: avoid; }
+.pd-miles-day { font: 500 12.5px 'JetBrains Mono Variable', ui-monospace, monospace; color: var(--pp-muted); }
+.pd-miles b { font-weight: 600; }
+.pd-miles small { padding: 3px 7px; border-radius: 6px; border: 1px solid var(--pp-line-strong); font: 600 11px/1 'JetBrains Mono Variable', ui-monospace, monospace; letter-spacing: 0.07em; text-transform: uppercase; }
+.pd-next { display: flex; flex-direction: column; gap: 8px; }
+.pd-next li { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 16px; padding: 2px 0 2px 14px; border-left: 2px solid var(--pp-line-strong); break-inside: avoid; }
+.pd-next li.now { border-left-color: var(--pp-text); }
+.pd-next b { font-weight: 600; }
+.pd-next span { font-size: 13.5px; color: var(--pp-muted); }
 .pd-phase { display: flex; flex-direction: column; gap: 4px; padding-top: 8px; break-inside: auto; }
 .pd-phase + .pd-phase { margin-top: 18px; }
 .pd-phase h3 { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 0; padding-bottom: 10px; border-bottom: 1px solid var(--pp-line); font-size: 17px; font-weight: 650; break-after: avoid; }
@@ -153,9 +162,32 @@
   .ps-tiles { grid-template-columns: minmax(0, 1fr); }
   .pp-figures div:last-child:nth-child(odd) { grid-column: 1 / -1; }
   .pd-phase h3 small { margin-left: 0; flex-basis: 100%; }
+  .pd-about { font-size: 16px; }
+  .pd-miles li { grid-template-columns: minmax(0, 1fr) auto; }
+  .pd-miles-day { grid-column: 1 / -1; }
   .pd-steps { flex-direction: column; gap: 2px; }
   .pp-g-axis, .pp-tag, .pp-col h3 small, .pp-pay .pp-n, .pp-row .pp-n, .pp-eyebrow, .pp-figures dt, .pp-foot { font-size: 13px; }
 }
+
+/* Several views in one page (Proposal.tsx BundleView): a row of tabs over the sheets, the picked radio's sheet shown. CSS
+   only, so the downloaded page (no script) switches too. Up to four views (src/share.ts SEND). */
+.pb { position: relative; }
+.pb-pick { position: absolute; width: 1px; height: 1px; margin: 0; opacity: 0; pointer-events: none; }
+.pb-tabs { position: sticky; top: var(--pb-top, 0px); z-index: 1; border-bottom: 1px solid #2b2b2b; background: #0f0f0f; }
+.pb-track { display: flex; gap: 4px; max-width: 880px; margin: 0 auto; padding: 10px 40px; overflow-x: auto; scrollbar-width: none; }
+.pb-tabs label {
+  flex: none; display: inline-flex; align-items: center; height: 36px; padding: 0 14px; border-radius: 9px; border: 1px solid transparent;
+  font: 600 14px/1 'Inter Variable', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; color: #9a9a9a; white-space: nowrap; cursor: pointer; -webkit-font-smoothing: antialiased;
+}
+.pb-tabs label:hover { color: #ececec; background: #171717; }
+.pb-views > * { display: none; }
+.pb-pick:nth-of-type(1):checked ~ .pb-views > :nth-child(1), .pb-pick:nth-of-type(2):checked ~ .pb-views > :nth-child(2),
+.pb-pick:nth-of-type(3):checked ~ .pb-views > :nth-child(3), .pb-pick:nth-of-type(4):checked ~ .pb-views > :nth-child(4) { display: block; }
+.pb-pick:nth-of-type(1):checked ~ .pb-tabs label:nth-child(1), .pb-pick:nth-of-type(2):checked ~ .pb-tabs label:nth-child(2),
+.pb-pick:nth-of-type(3):checked ~ .pb-tabs label:nth-child(3), .pb-pick:nth-of-type(4):checked ~ .pb-tabs label:nth-child(4) { color: #ececec; background: #1f1f1f; border-color: #3a3a3a; }
+.pb-pick:nth-of-type(1):focus-visible ~ .pb-tabs label:nth-child(1), .pb-pick:nth-of-type(2):focus-visible ~ .pb-tabs label:nth-child(2),
+.pb-pick:nth-of-type(3):focus-visible ~ .pb-tabs label:nth-child(3), .pb-pick:nth-of-type(4):focus-visible ~ .pb-tabs label:nth-child(4) { outline: 2px solid #e6e6e6; outline-offset: 2px; }
+@media (max-width: 600px) { .pb-track { padding: 10px 18px; } } /* in line with the sheet's own padding */
 
 /* Printed: black on white, A4, each section from a new page, nothing of the app. */
 @media print {
@@ -167,6 +199,10 @@
   }
   .pp-sec { padding-top: 0; }
   .pp-sec + .pp-sec { margin-top: 36px; }
+  /* The plan in block flow, not flex, on paper: a heading's break-after: avoid then holds, so no title ends a page alone. */
+  .pd .pp-sec, .pd-phase { display: block; }
+  .pd .pp-sec > * + * { margin-top: 16px; }
+  .pd-phase > * + * { margin-top: 4px; }
   .pp-sec-price { break-inside: avoid; }
   .ps-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .pp-sec-board { break-before: page; margin-top: 0; }
@@ -174,4 +210,12 @@
   .pp h2, .pp h3 { break-after: avoid; }
   .pp-foot { break-before: avoid; }
   .pp :is(.pp-col, .ps-tile) h3 { break-after: auto; } /* inside a box that never breaks: an avoid there pushed a whole board to the next page */
+  .pb-tabs { display: none; }
+  .pb .pb-views > * { display: block; } /* every view of a bundle, each from a new page, in order */
+  .pb .pb-views > * + * { break-before: page; }
+  /* The board's columns as rows of inline boxes on paper: a grid went whole to the next page, leaving its head alone. */
+  .pp-board { display: block; orphans: 1; widows: 1; } /* a row of columns per line: any line may end a page */
+  .pp-col { display: inline-flex; width: calc((100% - 24px) / 3); margin: 0 12px 12px 0; vertical-align: top; }
+  .pp-col:nth-child(3n) { margin-right: 0; }
+  .pd .pp-figures { grid-template-columns: 1.4fr 1.4fr 1fr 1fr; } /* the dates on one line */
 }
