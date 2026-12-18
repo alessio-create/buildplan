@@ -7,7 +7,7 @@ import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, 
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import {
-  FILE_MAX, ID, IMAGE_TYPES, NotFound, applyLogged, boardCopy, byOk, checkWorkspace, cleanName, fileName, fixViews, infoOf, mimeOk, newBoard, newId, newWorkspace,
+  FILE_MAX, ID, IMAGE_TYPES, NotFound, allCards, applyLogged, boardCopy, byOk, checkWorkspace, cleanName, fileName, fixViews, infoOf, mimeOk, newBoard, newId, newWorkspace,
   type Attachment, type Board, type Op, type Workspace, type WorkspaceInfo,
 } from '../src/model.ts';
 import { agentOf, isAgent, type AgentId, type AgentSeen } from '../src/agents.ts';
@@ -100,7 +100,8 @@ export function writeWorkspace(w: Workspace): Workspace {
   });
 }
 
-const attachmentIds = (w: Workspace) => new Set(w.boards.flatMap((b) => b.cards.flatMap((c) => (c.attachments ?? []).map((a) => a.id))));
+// An archived card keeps its files: they go only when it is deleted for good.
+const attachmentIds = (w: Workspace) => new Set(w.boards.flatMap((b) => allCards(b).flatMap((c) => (c.attachments ?? []).map((a) => a.id))));
 
 /**
  * Read, change and save one workspace under the lock. Throws when there is no such workspace. The files of attachments the
@@ -170,10 +171,14 @@ export function attachFile(workspaceId: string, boardId: string, cardId: string,
   } catch (e) { rmSync(file, { force: true }); throw e; }
 }
 
-/** An attachment of a card on a board, with its bytes: what a download answers. Throws NotFound when any is missing. */
+/**
+ * An attachment of a card on a board, with its bytes: what a download answers. Throws NotFound when any is missing. An
+ * archived card's too: the app may ask for a cover while its Restore is still on its way.
+ */
 export function readAttachment(workspaceId: string, boardId: string, cardId: string, attachmentId: string): { attachment: Attachment; bytes: Buffer } {
   const file = fileIn(workspaceId, attachmentId);
-  const card = readWorkspace(workspaceId)?.boards.find((b) => b.id === boardId)?.cards.find((c) => c.id === cardId);
+  const b = readWorkspace(workspaceId)?.boards.find((x) => x.id === boardId);
+  const card = b && allCards(b).find((c) => c.id === cardId);
   const attachment = card?.attachments?.find((a) => a.id === attachmentId);
   if (!attachment || !existsSync(file)) throw new NotFound('No attachment with that id on this card.');
   return { attachment, bytes: readFileSync(file) };

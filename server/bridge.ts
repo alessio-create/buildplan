@@ -62,7 +62,9 @@ function trusted(req: Connect.IncomingMessage) {
  *   POST   .../boards/<boardId>/cards { columnId, title, id? }          a card at the end of its column
  *   PATCH  .../cards/<cardId> { title?, labelIds?, columnId?, index?, description?, due?, hours?, days?, who?, dependsOn? }
  *          change or move it; null clears due, hours, days, who
- *   DELETE .../cards/<cardId>
+ *   DELETE .../cards/<cardId>                                for good: a card on the board or an archived one
+ *   POST   .../cards/<cardId>/archive   POST .../cards/<cardId>/restore   off the board into its Archived list, and back
+ *   POST   .../boards/<boardId>/batch { ops }               card changes, archive and restore, all or nothing (the selection bar)
  *   POST   .../cards/<cardId>/checklists { title, id? } or { from: { cardId, checklistId }, title?, id? } (a copy, unticked)
  *   PATCH  .../checklists/<checklistId> { title?, hideDone?, index? }   DELETE .../checklists/<checklistId>
  *   POST   .../checklists/<checklistId>/items { text, id? }

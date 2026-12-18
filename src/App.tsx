@@ -3,7 +3,7 @@ import { ChevronDown, Columns3, Eye, Link2, WandSparkles } from 'lucide-react';
 import { Popover } from './Bar.tsx';
 import BoardMenu, { ConfirmDelete, type Doomed } from './BoardMenu.tsx';
 import { api, pickOpen, readOpen, saveOpen, serial, withPending, type Open, type Pending } from './boards.ts';
-import { FILE_MAX, HOURS_A_DAY, applyOp, hoursADay, type Board, type Op, type WorkspaceInfo } from './model.ts';
+import { FILE_MAX, HOURS_A_DAY, applyOp, hoursADay, inBatches, undoOf, undoOps, type Board, type Changed, type Op, type WorkspaceInfo } from './model.ts';
 import { liveSearch, searching, type Search } from './dashboard.ts';
 import Kanban from './Kanban.tsx';
 import Dashboard, { ViewTabs } from './Dashboard.tsx';
@@ -11,7 +11,7 @@ import GanttView from './GanttView.tsx';
 import { DocumentView } from './Plan.tsx';
 import CardWindow from './CardWindow.tsx';
 import { ShareDialog } from './Proposal.tsx';
-import AgentsPanel, { AgentsEntry } from './AgentsPanel.tsx';
+import AgentsPanel from './AgentsPanel.tsx';
 import { AskPill, Chat, PanelTabs } from './Chat.tsx';
 import { AiConnected } from './claudeMark.tsx';
 import { CHAT_KEY, StudioError, capTurns, chat, claudeStatus, readTurns, storedTurns, type ChatTurn } from './studio.ts';
@@ -26,7 +26,9 @@ const uid = () => crypto.randomUUID().slice(0, 8);
 /** The keys, as the Display menu lists them (README, "Let Claude Code work on your boards"). */
 const KEYS: [string, string][] = [
   ['/', 'Open the chat'], ['F', 'Find cards'], ['Enter', 'Open the focused card'], ['Alt + arrows', 'Move the focused card'], ['Shift + F10', 'The card\'s menu'],
-  ['Delete', 'Delete the focused card'], ['Ctrl + Z', 'Undo a delete, while it says Undo'], ['Ctrl + Enter', 'Send a comment'], ['Escape', 'Close the card, a menu or the chat'],
+  ['L, D, W', 'Labels, due date, who of the focused card'], ['Space', 'Select the focused card (or Shift or Ctrl + click)'],
+  ['Delete', 'Archive the focused card'], ['Ctrl + Z', 'Undo an archive, a delete or a change to several cards, while it says Undo'],
+  ['Ctrl + Enter', 'Send a comment'], ['Escape', 'Close the card, a menu or the chat; clear the selection'],
 ];
 /** How long a deleted card or checklist can be brought back, in ms: its delete is sent after that. */
 const UNDO_MS = 8000;
@@ -98,7 +100,7 @@ export default function App() {
   };
   const [filters, setFilters] = useState<Record<string, Search>>({});
   const [doomed, setDoomed] = useState<Doomed | null>(null);
-  const [agentsOpen, setAgentsOpen] = useState(false); // the Agents panel, from Display (AgentsPanel.tsx)
+  const [agentsOpen, setAgentsOpen] = useState(false); // the Agents panel, from the board menu (AgentsPanel.tsx)
   const [sharing, setSharing] = useState(false); // the Share dialog: any view, or the proposal (Proposal.tsx)
   const setOpen = (o: Open | null) => { setOpenRaw(o); saveOpen(o); if (o) setStarted(true); };
   /** Read the list again; `want`: the board to show, if it is still there (else the remembered one, else the first). */
@@ -199,9 +201,46 @@ export default function App() {
     if (b?.id === p.board && withPending(b, p) === b) return; // already gone (another tab, Claude): nothing to send
     send(p.op, p, keepalive, true);
   };
+  // ---------- Undo after an archive or a change to several cards: sent at once, put back by the changes that undo it ----------
+  type Undoable = Open & { said: string; changes: Changed[] };
+  const [undoable, setUndoable] = useState<Undoable | null>(null);
+  const undoNow = useRef<Undoable | null>(null);
+  const undoableTimer = useRef(0);
+  const dropUndo = () => { clearTimeout(undoableTimer.current); undoNow.current = null; setUndoable(null); };
+  /**
+   * Changes to cards as one (the selection bar, an archive): applied and sent in one go (a batch), with "Undo" in the toast
+   * for UNDO_MS. It keeps what the batch changed (model.ts undoOf) and reverses only that, on the board as it is when pressed
+   * (undoOps): what changed since stays. Sent in one go, or in batches of BATCH_MAX when bigger.
+   */
+  const changeMany = (ops: Op[], said: string) => {
+    commit();
+    const at = openNow.current, before = boardNow.current;
+    if (!at || !before || !ops.length) return;
+    const op: Op = ops.length === 1 ? ops[0] : { kind: 'batch', ops };
+    const after = structuredClone(before);
+    try { applyOp(after, op); } catch (e) { return flash((e as Error).message); }
+    send(op);
+    dropUndo();
+    const u: Undoable = { ...at, said, changes: undoOf(before, after, ops.map((o) => ('cardId' in o ? o.cardId : ''))) };
+    undoNow.current = u;
+    setUndoable(u);
+    undoableTimer.current = window.setTimeout(dropUndo, UNDO_MS);
+  };
+  const undoMany = () => {
+    const u = undoNow.current;
+    if (!u) return;
+    dropUndo();
+    const b = boardNow.current;
+    if (u.ws !== openNow.current?.ws || u.board !== openNow.current.board || !b) return;
+    const ops = undoOps(b, u.changes);
+    if (!ops.length) flash('Nothing to undo: those cards changed since');
+    else inBatches(ops).forEach(change);
+  };
+  useEffect(() => { if (undoNow.current && (undoNow.current.ws !== open?.ws || undoNow.current.board !== open?.board)) dropUndo(); }, [open?.ws, open?.board]);
   /** Delete a card, a checklist or a label now on screen, with "Undo" in the toast; nothing is asked and nothing is sent yet. */
   const deleteSoft = (what: Extract<Doomed, { kind: 'card' | 'checklist' | 'label' }>) => {
     commit();
+    dropUndo(); // one Undo at a time
     const at = openNow.current;
     if (!at) return;
     const p: Pending = {
@@ -390,7 +429,11 @@ export default function App() {
   keyRef.current = (e: KeyboardEvent) => {
     const t = e.target as HTMLElement;
     // Ctrl + Z brings back what was just deleted, in the open card too; in a field it stays the field's own undo.
-    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z' && pendingNow.current && !t.closest('input, textarea, select, [contenteditable="true"]')) { e.preventDefault(); undo(); return; }
+    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z' && (pendingNow.current || undoNow.current) && !t.closest('input, textarea, select, [contenteditable="true"]')) {
+      e.preventDefault();
+      if (pendingNow.current) undo(); else undoMany();
+      return;
+    }
     if (t.closest('input, textarea, select, [contenteditable="true"], dialog')) return;
     if (e.ctrlKey || e.metaKey || e.altKey || doomed || card || sharing) return;
     if (e.key === '/') { e.preventDefault(); openChat(); }
@@ -405,8 +448,14 @@ export default function App() {
 
   // The toasts: a message, and Undo after a delete. Inside the open card's window when there is one: a modal dialog
   // leaves everything outside it unclickable.
-  const toasts: ReactNode = (pending || toast) && (
+  const toasts: ReactNode = (pending || undoable || toast) && (
     <div className="toasts">
+      {undoable && undoable.board === open?.board && (
+        <div className="toast undo" role="status">
+          <span className="toast-text">{undoable.said}</span>
+          <button type="button" className="toast-undo" aria-keyshortcuts="Control+Z" onClick={undoMany}>Undo</button>
+        </div>
+      )}
       {pending && pending.board === open?.board && (
         <div className="toast undo" role="status">
           <span className="toast-text">Deleted <b>{pending.name}</b></span>
@@ -434,7 +483,8 @@ export default function App() {
                   onRenameWorkspace={(ws, name) => act(() => api.renameWorkspace(ws, name))}
                   onPriceWorkspace={(ws, rate, payments, hours) => act(async () => { await api.priceWorkspace(ws, rate, payments, hours); if (ws === open?.ws) { setRate(rate); setPerDay(hours); } })}
                   onRenameBoard={(ws, b, name) => act(() => api.renameBoard(ws, b, name))}
-                  onNewWorkspace={newWorkspace} onNewBoard={newBoard} onAskDelete={askDelete} onDuplicateBoard={duplicateBoard} board={board} onOp={change} />
+                  onNewWorkspace={newWorkspace} onNewBoard={newBoard} onAskDelete={askDelete} onDuplicateBoard={duplicateBoard} board={board} onOp={change}
+                  onAgents={() => { close(); setAgentsOpen(true); }} />
               )}
             </Popover>
           </div>
@@ -445,9 +495,6 @@ export default function App() {
                 <div className="pop-section">
                   <div className="pop-label">On the board</div>
                   <p className="map-none">Every board has four views: the Kanban, the Gantt, the Dashboard and the Plan for the client. Pick one in the middle of the top bar; drag a tab to change their order. The filter bar is the same in the Kanban, the Gantt and the Dashboard.</p>
-                </div>
-                <div className="pop-section agents-section">
-                  <AgentsEntry onOpen={() => { close(); setAgentsOpen(true); }} />
                 </div>
                 <div className="pop-section">
                   <div className="pop-label">Keys</div>
@@ -469,7 +516,7 @@ export default function App() {
               <DocumentView board={board} ws={openWs!} perDay={perDay} view={view} onOp={change} onOpenCard={openCard} />
             )}
             {started && board && openInfo && !['dashboard', 'gantt', 'document'].includes(view?.type ?? '') && (
-              <Kanban key={board.id} ws={open!.ws} board={board} title={openInfo.name} open={card ? cardId : null} find={filter} onFind={setFilter} onOp={change} onAskDelete={askDelete} onOpenCard={openCard} />
+              <Kanban key={board.id} ws={open!.ws} board={board} title={openInfo.name} open={card ? cardId : null} find={filter} onFind={setFilter} onOp={change} onMany={changeMany} onAskDelete={askDelete} onOpenCard={openCard} />
             )}
             {started && !open && list && (
               <div className="board-empty">
@@ -508,7 +555,8 @@ export default function App() {
           </div>
         )}
         {card && board && (
-          <CardWindow key={card.id} ws={open!.ws} board={board} card={card} perDay={perDay} onUpload={(files) => upload(card.id, files)} onFlash={flash} commentAt={commentAt} onOp={change} onAskDelete={askDelete} onOpenCard={(id) => openCard(id)} onClose={closeCard} toasts={toasts} />
+          <CardWindow key={card.id} ws={open!.ws} board={board} card={card} perDay={perDay} onUpload={(files) => upload(card.id, files)} onFlash={flash} commentAt={commentAt} onOp={change} onAskDelete={askDelete} onArchive={() => changeMany([{ kind: 'archiveCard', cardId: card.id }], `Archived ${card.title}`)}
+            onOpenCard={(id) => openCard(id)} onClose={closeCard} toasts={toasts} />
         )}
         {sharing && board && open && (
           <ShareDialog ws={open.ws} board={board} view={view ?? undefined} onOp={change} onClose={() => setSharing(false)} />

@@ -2,13 +2,14 @@
 // them over stdio; the in-app chat gets the same server (server/claude.ts); the tests call them here (src/mcp.test.ts).
 // Every change goes through the store's lock and applyLogged, so it shows in the card's activity like a person's, by the
 // agent that called (Claude, Codex…: the MCP client, server/mcp.ts) unless `by` says otherwise, with that agent recorded.
-// Nothing can be deleted through them but a file an agent attached: a person deletes in the app.
+// Nothing can be deleted through them but a file an agent attached: a person deletes in the app. An agent may archive a
+// card (archive_card: off the board, kept whole) and restore it; deleting an archived card for good is a person's, in the app.
 import { readFileSync, statSync } from 'node:fs';
 import { basename, extname, resolve } from 'node:path';
 import * as z from 'zod/v4';
 import { AGENTS, agentIn, type AgentId } from '../src/agents.ts';
 import { DIR, attachFile, createBoard, createWorkspace, editBoard, listWorkspaces, readWorkspace } from './store.ts';
-import { FILE_MAX, ID, LABEL_COLORS, LABEL_MAX, applyLogged, byOk, cardsIn, isImage, newId, type Attachment, type Board, type Card, type Op, type WorkspaceInfo } from '../src/model.ts';
+import { FILE_MAX, ID, LABEL_COLORS, LABEL_MAX, allCards, applyLogged, byOk, cardsIn, isImage, newId, type Attachment, type Board, type Card, type Op, type WorkspaceInfo } from '../src/model.ts';
 
 const NO_DELETE = 'Nothing is deleted through these tools (but a file an agent attached, remove_attachment): a person deletes cards, boards and workspaces in the app.';
 /**
@@ -71,27 +72,32 @@ function cardsWith(text: string, where?: { ws: string; board?: string }) {
     if (where && info.id !== where.ws) continue;
     for (const b of readWorkspace(info.id)?.boards ?? []) {
       if (where?.board && b.id !== where.board) continue;
-      for (const c of b.cards) if (ci(c.title).includes(ci(text))) out.push({ ws: info.id, board: b, card: c });
+      for (const c of allCards(b)) if (ci(c.title).includes(ci(text))) out.push({ ws: info.id, board: b, card: c });
     }
   }
   return out;
 }
-const cardLine = (b: Board, c: Card) => `«${c.title}» [${c.id}] in ${b.columns.find((x) => x.id === c.columnId)?.name ?? '?'} on ${b.name}`;
+const cardLine = (b: Board, c: Card) => `«${c.title}» [${c.id}] ${c.archived ? 'archived from' : 'in'} ${b.columns.find((x) => x.id === c.columnId)?.name ?? '?'} on ${b.name}`;
 
 /**
  * The card a change is for: by its id only. A title is refused, ambiguous or not (a write must hit the card it means),
- * and the answer lists the cards it matches with their ids.
+ * and the answer lists the cards it matches with their ids. `archived`: a card in the board's Archived list (restore_card).
  */
-function cardOf(raw: string) {
+function cardOf(raw: string, archived = false) {
   const id = raw.trim();
   const hits: { ws: string; board: string }[] = [];
+  let other = false; // on the board when an archived card is asked for, or archived when a card on the board is
   if (ID.test(id)) {
     for (const info of listWorkspaces()) {
-      for (const b of readWorkspace(info.id)?.boards ?? []) if (b.cards.some((c) => c.id === id)) hits.push({ ws: info.id, board: b.id });
+      for (const b of readWorkspace(info.id)?.boards ?? []) {
+        if ((archived ? b.archived ?? [] : b.cards).some((c) => c.id === id)) hits.push({ ws: info.id, board: b.id });
+        else if ((archived ? b.cards : b.archived ?? []).some((c) => c.id === id)) other = true;
+      }
     }
   }
   if (hits.length === 1) return { ...hits[0], id };
   if (hits.length > 1) throw new Error(`The id ${id} is on ${hits.length} boards: this tool cannot tell which.`);
+  if (other) throw new Error(archived ? `The card ${id} is on its board, not archived.` : `The card ${id} is archived: restore_card puts it back on its board first.`);
   const like = cardsWith(id);
   throw new Error(`No card with the id «${id}»: a change needs the card's id.${like.length
     ? ` ${like.length === 1 ? 'One card matches' : `${like.length} cards match`} that title: ${like.slice(0, 10).map((h) => cardLine(h.board, h.card)).join('; ')}. Use the id.`
@@ -162,7 +168,8 @@ function boardText(wsId: string, boardId: string) {
     `Columns:\n${cols.join('\n')}`,
     `Labels: ${b.labels.map((l) => `${l.name} (${l.group})`).join(', ') || 'none'}`,
     `Views: ${b.views.map((v) => `${v.name} (${v.type})`).join(', ')}`,
-  ].join('\n\n');
+    b.archived?.length ? `Archived: ${b.archived.length === 1 ? '1 card' : `${b.archived.length} cards`}, off the board (find_card lists them, restore_card puts one back)` : '',
+  ].filter(Boolean).join('\n\n');
 }
 
 function cardText(wsId: string, boardId: string, cardId: string) {
@@ -254,6 +261,30 @@ export const TOOLS: Record<string, Tool> = {
         applyLogged(b, op, s.by(a.by), s.agent);
         const card = b.cards.find((x) => x.id === c.id)!;
         return `Saved ${cardLine(b, card)}${card.activity?.at(-1)?.by === s.by(a.by) ? `: ${card.activity.at(-1)!.text}` : ''}.`;
+      });
+    },
+  },
+  archive_card: {
+    description: 'Archive a card by its id: it leaves the board and every view and share, and is kept whole (comments, files, checklists) in the board\'s Archived list. The cards that wait for it keep the link, which counts for nothing until it is restored. restore_card puts it back. Nothing is deleted.',
+    input: { card: z.string().describe('The card id (find_card gives it)'), by },
+    write: true,
+    run: (a, s) => {
+      const c = cardOf(a.card);
+      return editBoard(c.ws, c.board, (b) => {
+        applyLogged(b, { kind: 'archiveCard', cardId: c.id }, s.by(a.by), s.agent);
+        return `Archived ${cardLine(b, b.archived!.find((x) => x.id === c.id)!)}. restore_card puts it back.`;
+      });
+    },
+  },
+  restore_card: {
+    description: 'Put an archived card back on its board by its id, at the end of the column it was in (the first column when that one is gone). find_card lists archived cards too.',
+    input: { card: z.string().describe('The archived card id'), by },
+    write: true,
+    run: (a, s) => {
+      const c = cardOf(a.card, true);
+      return editBoard(c.ws, c.board, (b) => {
+        applyLogged(b, { kind: 'restoreCard', cardId: c.id }, s.by(a.by), s.agent);
+        return `Restored ${cardLine(b, b.cards.find((x) => x.id === c.id)!)}.`;
       });
     },
   },

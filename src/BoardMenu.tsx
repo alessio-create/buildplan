@@ -1,10 +1,13 @@
 // The board menu, under the board's name in the top bar: every workspace with its
 // boards; open one, rename either where it stands, add a board or a workspace, delete (asked in a dialog, ConfirmDelete).
-// A board's menu also makes a new board from it (Duplicate board) and, for the open board, edits its labels (Labels.tsx).
+// A board's menu also makes a new board from it (Duplicate board) and, for the open board, edits its labels (Labels.tsx)
+// and opens its archived cards (ArchivedCards). Under New workspace: the Agents panel (AgentsPanel.tsx).
 import { useEffect, useRef, useState } from 'react';
-import { Copy, Ellipsis, Euro, Pencil, Plus, Tag, Trash2, TriangleAlert } from 'lucide-react';
+import { Archive, Copy, Ellipsis, Euro, Pencil, Plus, Search, Tag, Trash2, TriangleAlert, Undo2 } from 'lucide-react';
 import { asModal } from './Bar.tsx';
+import { AgentsEntry } from './AgentsPanel.tsx';
 import type { Open } from './boards.ts';
+import { fold } from './dashboard.ts';
 import Labels from './Labels.tsx';
 import { NAME_MAX, type Board, type Op, type WorkspaceInfo } from './model.ts';
 import './maps.css';
@@ -147,9 +150,52 @@ function CopyFields({ name, onSave, onDone }: { name: string; onSave: (name: str
   );
 }
 
+/**
+ * The open board's archived cards, the last archived first: words find them by title (case and accents ignored); Restore
+ * puts one back at the end of its column (of the first column when its own is gone); Delete deletes it for good, with Undo
+ * in the toast for 8 seconds (App, as a card was deleted before phase 17).
+ */
+function ArchivedCards({ board, onOp, onAskDelete }: { board: Board; onOp: (op: Op) => void; onAskDelete: (what: Doomed) => void }) {
+  const [q, setQ] = useState('');
+  const all = [...(board.archived ?? [])].reverse();
+  const words = fold(q).split(/\s+/).filter(Boolean);
+  const shown = all.filter((c) => words.every((w) => fold(c.title).includes(w)));
+  const when = (iso?: string) => (iso ? new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : '');
+  return (
+    <div className="map-archived" role="group" aria-label={`Archived cards of ${board.name}`}>
+      {all.length > 0 && (
+        <label className="ar-search"><Search size={14} aria-hidden="true" />
+          <input type="search" value={q} placeholder="Find archived cards" aria-label="Find archived cards: words in a title" autoFocus
+            onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape' && q) { e.stopPropagation(); setQ(''); } }} />
+        </label>
+      )}
+      {!all.length && <p className="map-none">No archived cards. Archive one from its menu, or press the Delete key on a card.</p>}
+      {all.length > 0 && !shown.length && <p className="map-none">No archived card has those words.</p>}
+      {shown.length > 0 && (
+        <ul className="ar-list">
+          {shown.map((c) => {
+            const col = board.columns.find((k) => k.id === c.columnId);
+            const meta = `${col ? col.name : `${board.columns[0]?.name ?? 'No column'}, its own is gone`} · ${when(c.archived)}`;
+            return (
+              <li key={c.id} className="ar-row">
+                <span className="ar-title" title={c.title}>{c.title}</span>
+                <small title={meta}>{meta}</small>
+                <span className="ar-acts">
+                  <button type="button" className="ghost small" aria-label={`Restore ${c.title}`} onClick={() => onOp({ kind: 'restoreCard', cardId: c.id })}><Undo2 size={13} /> Restore</button>
+                  <button type="button" className="ghost small danger" aria-label={`Delete ${c.title} for good`} onClick={() => onAskDelete({ kind: 'card', card: c.id, name: c.title })}><Trash2 size={13} /> Delete</button>
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 type Act =
   | { kind: 'ws'; id: string; mode: 'more' | 'rename' | 'price' }
-  | { kind: 'board'; id: string; mode: 'more' | 'rename' | 'copy' | 'labels' }
+  | { kind: 'board'; id: string; mode: 'more' | 'rename' | 'copy' | 'labels' | 'archived' }
   | { kind: 'new-board'; ws: string }
   | { kind: 'new-ws' }
   | null;
@@ -162,6 +208,8 @@ export default function BoardMenu(p: {
   onDuplicateBoard: (ws: string, from: string, name: string, cards: boolean) => void;
   /** The open board as on screen, and its changes: for its labels. */
   board: Board | null; onOp: (op: Op) => void;
+  /** Open the Agents panel (App). */
+  onAgents: () => void;
 }) {
   const [act, setAct] = useState<Act>(null);
   const { onShown } = p;
@@ -169,7 +217,7 @@ export default function BoardMenu(p: {
   const list = p.list ?? [];
   const more = (kind: 'ws' | 'board', id: string) => act && 'id' in act && act.kind === kind && act.id === id ? act.mode : null;
   // A form opened in a row of the scrolling list comes into view whole (it may open near the menu's foot).
-  useEffect(() => { document.querySelector('.map-menu .bd-copy, .map-menu .map-labels')?.scrollIntoView({ block: 'nearest' }); }, [act]);
+  useEffect(() => { document.querySelector('.map-menu .bd-copy, .map-menu .map-labels, .map-menu .map-archived')?.scrollIntoView({ block: 'nearest' }); }, [act]);
   const toggleMore = (kind: 'ws' | 'board', id: string) => setAct(more(kind, id) === 'more' ? null : { kind, id, mode: 'more' });
   const ask = (what: Doomed) => { p.close(); p.onAskDelete(what); };
 
@@ -221,6 +269,7 @@ export default function BoardMenu(p: {
                         <div className="map-more">
                           <button className="pop-item compact" onClick={() => setAct({ kind: 'board', id: b.id, mode: 'rename' })}><Pencil size={14} /> Rename</button>
                           {on && p.board?.id === b.id && <button className="pop-item compact" onClick={() => setAct({ kind: 'board', id: b.id, mode: 'labels' })}><Tag size={14} /> Labels<small>{p.board.labels.length}</small></button>}
+                          {on && p.board?.id === b.id && <button className="pop-item compact" onClick={() => setAct({ kind: 'board', id: b.id, mode: 'archived' })}><Archive size={14} /> Archived cards<small>{p.board.archived?.length ?? 0}</small></button>}
                           <button className="pop-item compact" onClick={() => setAct({ kind: 'board', id: b.id, mode: 'copy' })}><Copy size={14} /> Duplicate board</button>
                           <button className="pop-item compact danger" onClick={() => ask({ kind: 'board', ws: w.id, board: b.id, name: b.name })}><Trash2 size={14} /> Delete board</button>
                         </div>
@@ -229,6 +278,7 @@ export default function BoardMenu(p: {
                       {bMode === 'labels' && p.board?.id === b.id && (
                         <div className="map-labels" role="group" aria-label={`Labels of ${b.name}`}><Labels board={p.board} onOp={p.onOp} onAskDelete={p.onAskDelete} /></div>
                       )}
+                      {bMode === 'archived' && p.board?.id === b.id && <ArchivedCards board={p.board} onOp={p.onOp} onAskDelete={p.onAskDelete} />}
                     </div>
                   );
                 })}
@@ -253,6 +303,9 @@ export default function BoardMenu(p: {
             <span className="pop-text"><b>New workspace</b><small>One per client: its boards, its hourly rate and its payments</small></span>
           </button>
         )}
+      </div>
+      <div className="pop-section agents-section">
+        <AgentsEntry onOpen={p.onAgents} />
       </div>
     </>
   );
