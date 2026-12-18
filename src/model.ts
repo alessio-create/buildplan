@@ -153,18 +153,28 @@ export const addedViewId = (b: Pick<Board, 'id'>, type: View['type']) => `${type
  * Board `b` with exactly one view of each FIXED_VIEWS type, changed in place (every read of a workspace goes through here,
  * server/store.ts). The first view of each type is kept with its id, tiles, language and prices, in the order the person
  * gave them: views are never moved against each other. Each takes its type's name (names are fixed). A second view of a
- * type, or of a type this version does not know, is dropped. A missing type is put right after the view of the type
- * before it in FIXED_VIEWS (a missing Kanban: first): [Kanban] becomes Kanban, Gantt, Dashboard, Plan; [Kanban, Plan,
- * Gantt] becomes Kanban, Plan, Gantt, Dashboard. An added Dashboard has the default tiles.
+ * type, or of a type this version does not know, is dropped; a second Dashboard's tiles join the first's (one of two
+ * identical tiles, at most TILES_MAX), so none is lost. A missing type is put right after the view of the type before it
+ * in FIXED_VIEWS (a missing Kanban: first): [Kanban] becomes Kanban, Gantt, Dashboard, Plan; [Kanban, Plan, Gantt]
+ * becomes Kanban, Plan, Gantt, Dashboard. An added Dashboard has the default tiles.
  */
 export function fixViews(b: Board): Board {
   const kept: View[] = [];
-  for (const v of b.views) if (FIXED_VIEWS.some(([t]) => t === v.type) && !kept.some((k) => k.type === v.type)) kept.push(v);
+  for (const v of b.views) {
+    const first = kept.find((k) => k.type === v.type);
+    if (!first) { if (FIXED_VIEWS.some(([t]) => t === v.type)) kept.push(v); continue; }
+    if (v.type !== 'dashboard') continue;
+    const tiles = (first.widgets ??= []);
+    for (const w of v.widgets ?? []) {
+      if (tiles.length < TILES_MAX && !tiles.some((t) => t.id === w.id || (t.kind === w.kind && t.by === w.by && t.measure === w.measure && t.title === w.title))) tiles.push(w);
+    }
+  }
   FIXED_VIEWS.forEach(([type, name], i) => {
     let v = kept.find((k) => k.type === type);
     if (!v) {
       const taken = (id: Id) => [...b.cards, ...b.columns, ...b.labels, ...kept].some((x) => x.id === id);
-      const id = taken(addedViewId(b, type)) ? newId() : addedViewId(b, type);
+      let id = addedViewId(b, type);
+      for (let n = 1; taken(id); n++) id = `${type.slice(0, 4)}${n}${b.id}`.slice(0, 24); // the same id on every read
       v = { id, name, type, filter: {}, ...(type === 'dashboard' && { widgets: DEFAULT_TILES.map((w, n) => ({ id: `t${n}${id}`.slice(0, 24), ...w })) }) };
       kept.splice(i ? kept.findIndex((k) => k.type === FIXED_VIEWS[i - 1][0]) + 1 : 0, 0, v);
     }
@@ -292,11 +302,11 @@ export type Op =
   /** Refused since phase 16 (FIXED_SAID): kept so an older app, file or agent that sends it hears why. */
   | { kind: 'addView'; name: string; type: View['type']; id?: Id }
   /**
-   * The tiles (the whole list, a Dashboard's only), a Document's language and prices, the place among the tabs (`index`),
-   * the filter (whole; the app no longer sends it). A `name` other than the view's own is refused (FIXED_SAID). Never a
-   * card change: nothing is logged.
+   * The tiles (the whole list, a Dashboard's only), a Document's language and prices, the place among the tabs (`index`).
+   * A `name` other than the view's own is refused (FIXED_SAID), and so is a `filter` (NO_FILTER_SAID). Never a card
+   * change: nothing is logged.
    */
-  | { kind: 'view'; viewId: Id; name?: string; filter?: View['filter']; widgets?: Widget[]; lang?: 'en' | 'it'; prices?: boolean; index?: number }
+  | { kind: 'view'; viewId: Id; name?: string; filter?: unknown; widgets?: Widget[]; lang?: 'en' | 'it'; prices?: boolean; index?: number }
   /** When the work starts (YYYY-MM-DD, a day that exists); null: next Monday, as before it was set. Never logged on a card. */
   | { kind: 'start'; start: string | null }
   /** The board's description for the client (the plan's), up to ABOUT_MAX characters; empty: none, the plan writes one. Never logged on a card. */
@@ -464,23 +474,8 @@ export const DEFAULT_TILES: Omit<Widget, 'id'>[] = [
 export const TILES_MAX = 24;
 /** What an older app or agent hears when it adds, renames or deletes a view. */
 export const FIXED_SAID = 'A board has four views, Kanban, Gantt, Dashboard and Plan, with those names: a view is not added, renamed or deleted. Drag a tab to change their order.';
-/** A filter as sent: labels and columns of this board, people's names; empty lists dropped, anything else refused. */
-const filterOk = (b: Board, v: unknown): View['filter'] => {
-  if (!isObj(v)) throw new Error('A filter is { labelIds?, who?, columnIds? }.');
-  const ids = (list: unknown, of: { id: Id }[], what: string) => {
-    if (!Array.isArray(list)) throw new Error(`The filter's ${what}s are a list of ids.`);
-    return [...new Set(list)].map((id) => find(of, id, what).id);
-  };
-  const out: View['filter'] = {};
-  if (v.labelIds !== undefined) out.labelIds = ids(v.labelIds, b.labels, 'label');
-  if (v.columnIds !== undefined) out.columnIds = ids(v.columnIds, b.columns, 'column');
-  if (v.who !== undefined) {
-    if (!Array.isArray(v.who) || v.who.length > 200) throw new Error("The filter's people are a list of names.");
-    out.who = [...new Set(v.who.map((w) => { const n = cleanName(w); if (!n) throw new Error(`A name is 1 to ${NAME_MAX} characters.`); return n; }))];
-  }
-  for (const k of ['labelIds', 'columnIds', 'who'] as const) if (!out[k]?.length) delete out[k];
-  return out;
-};
+/** What an older app or agent hears when it saves a view's filter: the filter bar is the browser tab's, never the file's. */
+export const NO_FILTER_SAID = 'A view keeps no filter: the filter bar is the same in the Kanban, the Gantt and the Dashboard, and it is kept in the browser tab, never in the board.';
 /** A Dashboard's tiles as sent, each rebuilt from its checked fields: ids unique, at most TILES_MAX; an empty title is none. */
 const tilesOk = (v: unknown): Widget[] => {
   if (!Array.isArray(v) || v.length > TILES_MAX) throw new Error(`Tiles are a list of at most ${TILES_MAX}.`);
@@ -712,7 +707,7 @@ export function applyOp(b: Board, op: Op): void {
     case 'view': {
       const view = find(b.views, op.viewId, 'view');
       if (op.name !== undefined && op.name !== view.name) throw new Error(FIXED_SAID);
-      const filter = op.filter === undefined ? undefined : filterOk(b, op.filter);
+      if (op.filter !== undefined) throw new Error(NO_FILTER_SAID);
       if (op.widgets !== undefined && view.type !== 'dashboard') throw new Error('Only a Dashboard view has tiles.');
       const tiles = op.widgets === undefined ? undefined : tilesOk(op.widgets);
       if (op.lang !== undefined && (view.type !== 'document' || !oneOf(op.lang, ['en', 'it']))) throw new Error('Only a Document has a language: en or it.');
@@ -721,7 +716,6 @@ export function applyOp(b: Board, op: Op): void {
       if (tiles) view.widgets = tiles;
       if (op.lang === 'it') view.lang = 'it'; else if (op.lang === 'en') delete view.lang;
       const at = op.index === undefined ? undefined : place(op.index, b.views.length - 1);
-      if (filter) view.filter = filter;
       if (at !== undefined) { b.views = b.views.filter((v) => v !== view); b.views.splice(at, 0, view); }
       break;
     }
@@ -937,13 +931,7 @@ export function boardCopy(from: Board, name: string, cards: boolean, by: string)
     columns: from.columns.map((c) => ({ ...c, id: re(c.id) })),
     labels: from.labels.map((l) => ({ ...l, id: re(l.id) })),
     cards: [],
-    views: from.views.map((v) => {
-      const filter: View['filter'] = {};
-      if (v.filter.labelIds?.length) filter.labelIds = v.filter.labelIds.filter(has(from.labels)).map(re);
-      if (v.filter.columnIds?.length) filter.columnIds = v.filter.columnIds.filter(has(from.columns)).map(re);
-      if (v.filter.who?.length) filter.who = [...v.filter.who];
-      return { ...structuredClone(v), id: newId(), filter, ...(v.widgets && { widgets: v.widgets.map((w) => ({ ...w, id: newId() })) }) };
-    }),
+    views: from.views.map((v) => ({ ...structuredClone(v), id: newId(), filter: {}, ...(v.widgets && { widgets: v.widgets.map((w) => ({ ...w, id: newId() })) }) })),
     ...(from.start && { start: from.start }),
     ...(from.holidays && { holidays: [...from.holidays] }),
     ...(from.description && { description: from.description }),

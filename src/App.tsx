@@ -4,7 +4,7 @@ import { Popover } from './Bar.tsx';
 import BoardMenu, { ConfirmDelete, type Doomed } from './BoardMenu.tsx';
 import { api, pickOpen, readOpen, saveOpen, serial, withPending, type Open, type Pending } from './boards.ts';
 import { FILE_MAX, HOURS_A_DAY, applyOp, hoursADay, type Board, type Op, type WorkspaceInfo } from './model.ts';
-import { legacyFilter, liveSearch, searching, type Search } from './dashboard.ts';
+import { liveSearch, searching, type Search } from './dashboard.ts';
 import Kanban from './Kanban.tsx';
 import Dashboard, { ViewTabs } from './Dashboard.tsx';
 import GanttView from './GanttView.tsx';
@@ -49,8 +49,6 @@ const readFilter = (b: Board): Search => {
     return JSON.parse(sessionStorage.getItem(filterKey(b.id)) ?? sessionStorage.getItem(`buildplan:find:${kanban}`) ?? '{}') ?? {};
   } catch { return {}; }
 };
-/** A Dashboard view whose filter, saved in the file before phase 16, this browser has already taken as its tab's filter. */
-const MOVED_KEY = 'buildplan:filter-moved';
 
 /** The Buildplan mark: three columns of cards, the board seen from afar. */
 function Logo() {
@@ -337,17 +335,6 @@ export default function App() {
     try { if (searching(s)) sessionStorage.setItem(filterKey(board.id), JSON.stringify(s)); else sessionStorage.removeItem(filterKey(board.id)); } catch { /* storage blocked */ }
     try { sessionStorage.removeItem(`buildplan:find:${board.views.find((v) => v.type === 'kanban')?.id}`); } catch { /* storage blocked */ }
   };
-  // A Dashboard's filter saved in the file before phase 16 becomes this tab's filter the first time it opens here (when the
-  // tab has none), so its tiles show what they showed. The file keeps it as it was, for its online shares made before.
-  useEffect(() => {
-    if (!board || view?.type !== 'dashboard') return;
-    let moved: string[] = [];
-    try { moved = JSON.parse(localStorage.getItem(MOVED_KEY) ?? '[]'); } catch { /* none yet */ }
-    if (moved.includes(view.id)) return;
-    try { localStorage.setItem(MOVED_KEY, JSON.stringify([...moved, view.id])); } catch { /* storage blocked */ }
-    const was = legacyFilter(view, moved, filter);
-    if (was) setFilter(was);
-  }, [board?.id, view?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   // A card that is gone (deleted, or on another board) closes.
   useEffect(() => {
     if (cardId && ((board && !card) || (list && !open))) setCardId(null);

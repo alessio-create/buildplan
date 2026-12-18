@@ -390,6 +390,8 @@ test('review 3, finding 2: a damaged cache is made again: one failed round, then
 // ---------- Phase 15: several views as one online share ----------
 
 test('a bundle goes online as one share: sealed, its views checked when opened, What changed by view; a new proposal is refused', async () => {
+  // its plan follows the board's Plan, Prices on there (PR #21 review, finding 1: every share has its board's Plan)
+  store.changeBoard(ws.id, board.id, { kind: 'view', viewId: board.views.find((v) => v.type === 'document')!.id, prices: true });
   const made = await shares.createShare({ ws: ws.id, board: board.id, kinds: ['board', 'plan'], lang: 'en', prices: true });
   assert.equal(made.lastError, undefined);
   assert.equal(made.kind, 'bundle');
@@ -439,5 +441,23 @@ test('review 3: an online plan follows its Document view: Prices off takes the p
   assert.ok(it?.kind === 'plan' && it.lang === 'it', 'the language follows');
   assert.equal(shares.listShares(ws.id, board.id).find((e) => e.id === made.id)?.options.lang, 'it');
   await assert.rejects(shares.createShare({ ws: ws.id, board: board.id, kind: 'plan', document: '../x' }), /Not a view id/);
+  await shares.stopShare(made.id);
+});
+
+test('PR #21 review, finding 1: a board made since phase 16 (MCP create_board), shared with no document, follows its Plan\'s language and Prices', async () => {
+  const { callTool } = await import('../server/tools.ts');
+  const said = callTool('create_board', { workspace: 'Cliente nuovo', board: 'Sito nuovo' });
+  assert.ok(!said.isError, said.content[0].text);
+  const w = store.listWorkspaces().find((x) => x.name === 'Cliente nuovo')!;
+  const b = store.readWorkspace(w.id)!.boards[0];
+  store.changeBoard(w.id, b.id, { kind: 'addCard', columnId: b.columns[0].id, title: 'Home', id: 'cardnew001' });
+  store.changeBoard(w.id, b.id, { kind: 'card', cardId: 'cardnew001', hours: 8 });
+  const made = await shares.createShare({ ws: w.id, board: b.id, kind: 'plan', lang: 'en', withBoard: true }); // the old app's call: no document
+  const entry = (JSON.parse(readFileSync(shares.REGISTRY, 'utf8')) as { id: string; options: { document?: string } }[]).find((e) => e.id === made.id)!;
+  assert.equal(entry.options.document, b.views.find((v) => v.type === 'document')!.id, 'the board\'s Plan is kept with it');
+  const plan = b.views.find((v) => v.type === 'document')!.id;
+  store.changeBoard(w.id, b.id, { kind: 'view', viewId: plan, lang: 'it' });
+  store.changeBoard(w.id, b.id, { kind: 'view', viewId: plan, prices: true });
+  assert.deepEqual([shares.listShares(w.id, b.id)[0].options.lang, shares.listShares(w.id, b.id)[0].options.prices], ['it', true], 'the Plan\'s Italian and Prices on');
   await shares.stopShare(made.id);
 });

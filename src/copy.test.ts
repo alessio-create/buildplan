@@ -30,14 +30,14 @@ function full() {
   applyLogged(b, { kind: 'addComment', cardId: 'home1111', author: 'Alessio', text: 'Ok', id: 'comm1111' }, 'Alessio');
   applyOp(b, { kind: 'addAttachment', cardId: 'logo1111', id: 'file1111', name: 'logo.png', type: 'image/png', size: 10, by: 'Alessio' });
   applyOp(b, { kind: 'card', cardId: 'logo1111', cover: 'file1111' });
-  // a Dashboard filter as one from before phase 16 (the app no longer sets it): copied with its board
-  applyOp(b, { kind: 'view', viewId: b.views.find((v) => v.type === 'dashboard')!.id, filter: { labelIds: [lab('Alta')], columnIds: [col('In coda')], who: ['Giuseppe'] } });
+  // a Dashboard filter as a file from before phase 16 holds it (the app no longer sets one)
+  b.views.find((v) => v.type === 'dashboard')!.filter = { labelIds: [lab('Alta')], columnIds: [col('In coda')], who: ['Giuseppe'] };
   return b;
 }
 const allIds = (b: Board) => [b.id, ...b.columns, ...b.labels, ...b.views, ...b.views.flatMap((v) => v.widgets ?? []), ...b.cards,
   ...b.cards.flatMap((c) => [...c.checklists, ...c.checklists.flatMap((l) => l.items)])].map((x) => (typeof x === 'string' ? x : x.id));
 
-test('a board made from another has its columns, labels and views (filters and tiles) under new ids, and no cards unasked', () => {
+test('a board made from another has its columns, labels and views (tiles, no filter) under new ids, and no cards unasked', () => {
   const from = full();
   const was = structuredClone(from);
   const b = boardCopy(from, 'Sito Bianchi', false, 'Alessio');
@@ -51,7 +51,7 @@ test('a board made from another has its columns, labels and views (filters and t
   const old = new Set(allIds(from));
   assert.ok(allIds(b).every((id) => !old.has(id)), 'every id is new');
   const dash = b.views.find((v) => v.type === 'dashboard')!;
-  assert.deepEqual(dash.filter, { labelIds: [b.labels.find((l) => l.name === 'Alta')!.id], columnIds: [b.columns.find((c) => c.name === 'In coda')!.id], who: ['Giuseppe'] });
+  assert.deepEqual(dash.filter, {}, 'a view\'s old filter is not copied: the app reads none');
 });
 
 test('with its cards: new ids, same columns, order, fields, labels and waits; checklists unticked; no comments, files, cover or old activity', () => {

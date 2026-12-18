@@ -1,6 +1,6 @@
 // What a Dashboard tile shows, worked out from the board: one pure function (tileData), so the numbers are tested
 // (dashboard.test.ts) and the tiles (Dashboard.tsx) only draw them.
-import type { Board, Card, View, Widget } from './model.ts';
+import type { Board, Card, Widget } from './model.ts';
 
 export interface Slice { key: string; name: string; color: string; value: number }
 /**
@@ -126,16 +126,6 @@ export const liveSearch = (b: Board, s: Search): Search => ({
   ...(s.labelIds && { labelIds: s.labelIds.filter((id) => b.labels.some((l) => l.id === id)) }),
   ...(s.columnIds && { columnIds: s.columnIds.filter((id) => b.columns.some((c) => c.id === id)) }),
 });
-/**
- * A Dashboard's filter saved in the file before phase 16, to become the tab's filter (App.tsx) so its tiles show what they
- * showed: only for a Dashboard with one, the first time this browser opens it (`moved`: the views already done), and only
- * when the tab has no filter of its own (`now`). Null: nothing to do.
- */
-export function legacyFilter(v: View, moved: string[], now: Search): Search | null {
-  const f = v.filter;
-  if (v.type !== 'dashboard' || moved.includes(v.id) || searching(now) || !(f.labelIds?.length || f.who?.length || f.columnIds?.length)) return null;
-  return { ...(f.labelIds?.length && { labelIds: [...f.labelIds] }), ...(f.who?.length && { who: [...f.who] }), ...(f.columnIds?.length && { columnIds: [...f.columnIds] }) };
-}
 /** What every view's head says of its cards: "8 cards", or "3 of 8 cards" while a filter is on. */
 export const countText = (shown: number, total: number, filtering: boolean) =>
   filtering ? `${shown} of ${total} ${total === 1 ? 'card' : 'cards'}` : total === 1 ? '1 card' : `${total} cards`;

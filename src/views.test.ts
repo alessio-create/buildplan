@@ -1,21 +1,21 @@
 // Phase 16: every board has exactly four views, Kanban, Gantt, Dashboard and Plan (src/model.ts fixViews), in the order
 // the person dragged them to, and one filter bar for the Kanban, the Gantt and the Dashboard (src/dashboard.ts matches),
 // kept in the tab. Here: the four shapes of Alessio's real boards and duplicates, new boards (the app, duplicate, MCP),
-// the shared filter, a Dashboard's old filter taken over once, and online shares that keep meaning what they meant.
+// the shared filter, and online shares that keep meaning what they meant.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { FIXED_VIEWS, addedViewId, applyOp, boardCopy, fixViews, newBoard, type Board, type View } from './model.ts';
-import { countText, filtered, legacyFilter, liveSearch, matches, searching, tileData } from './dashboard.ts';
+import { countText, filtered, liveSearch, matches, searching, tileData } from './dashboard.ts';
 
 const home = mkdtempSync(join(tmpdir(), 'bp-views-'));
 process.env.BUILDPLAN_HOME = home;
 process.env.BUILDPLAN_SHARES_REPO = join(home, 'no-remote.git'); // never pushed to here: only shareOf is called
 const store = await import('../server/store.ts');
 const { callTool } = await import('../server/tools.ts');
-const { shareOf } = await import('../server/shares.ts');
+const { shareOf, adopt, REGISTRY } = await import('../server/shares.ts');
 
 const ORDER = ['kanban', 'gantt', 'dashboard', 'document'];
 const NAME: Record<string, string> = Object.fromEntries(FIXED_VIEWS);
@@ -25,6 +25,13 @@ const DASH = v('dashview01', 'dashboard', { filter: { who: ['Alessio'] }, widget
 const PLAN = v('planview01', 'document', { lang: 'it', prices: true });
 const board = (id: string, views: View[]): Board => ({ ...newBoard('x'), id, name: id, views: structuredClone(views) });
 const shape = (b: Board) => b.views.map((x) => `${x.type}:${x.id}`);
+/** A view's filter written in the file, as Buildplan saved it before phase 16 (the app no longer can). */
+function saveFilter(ws: string, boardId: string, viewId: string, filter: View['filter']) {
+  const file = join(home, 'workspaces', `${ws}.json`);
+  const w = JSON.parse(readFileSync(file, 'utf8'));
+  w.boards.find((x: Board) => x.id === boardId).views.find((x: View) => x.id === viewId).filter = filter;
+  writeFileSync(file, JSON.stringify(w));
+}
 
 test('Alessio\'s four boards: kept views keep their ids, settings and order; missing ones go after their default neighbour', () => {
   // Prodotti e software: all four, nothing moves, only the names become the fixed ones
@@ -57,10 +64,25 @@ test('a second view of a type, or one of a kind this version has not, is dropped
   assert.deepEqual(fixViews(again), b, 'a second pass changes nothing');
   // the id a view is added with comes from the board: two reads agree
   assert.deepEqual(fixViews(board('same000001', [])).views.map((x) => x.id), fixViews(board('same000001', [])).views.map((x) => x.id));
-  // an added id that some card already has: a random one instead
+  // an added id that a card already has: another, the same on every read (a random one would change the picked view)
   const clash = board('clash00001', [v('kanb000001', 'kanban')]);
-  clash.columns[0].id = addedViewId(clash, 'gantt');
-  assert.notEqual(fixViews(clash).views[1].id, clash.columns[0].id);
+  clash.cards.push({ id: addedViewId(clash, 'gantt'), columnId: clash.columns[0].id, order: 0, title: 'x', description: '', labelIds: [], dependsOn: [], checklists: [], comments: [], createdAt: '2026-12-18T00:00:00Z' });
+  const one = fixViews(structuredClone(clash)).views[1].id, two = fixViews(structuredClone(clash)).views[1].id;
+  assert.notEqual(one, clash.cards[0].id);
+  assert.equal(one, two, 'two reads, one id');
+});
+
+test('a second Dashboard\'s tiles join the first\'s: an identical one once, at most TILES_MAX; a second Plan goes', () => {
+  const tile = (id: string, by: string, measure = 'cards') => ({ id, kind: 'pie', by, measure }) as NonNullable<View['widgets']>[number];
+  const first = v('dash000001', 'dashboard', { widgets: [tile('tilea00001', 'column'), tile('tileb00001', 'who')] });
+  const second = v('dash000002', 'dashboard', { filter: { who: ['Giuseppe'] }, widgets: [tile('tilec00001', 'column'), tile('tiled00001', 'label-type'), tile('tilee00001', 'due-week', 'hours')] });
+  const b = fixViews(board('twodash001', [v('kanb000001', 'kanban'), first, second, PLAN, v('docu000002', 'document', { lang: 'en' })]));
+  assert.deepEqual(b.views.map((x) => x.id), ['kanb000001', 'ganttwodash001', 'dash000001', 'planview01']);
+  assert.deepEqual(b.views[2].widgets!.map((w) => w.id), ['tilea00001', 'tileb00001', 'tiled00001', 'tilee00001'], 'its tiles kept, the identical pie by column once');
+  assert.equal(b.views[3].lang, 'it', 'the first Plan is kept');
+  const many = (n: number, p: string) => Array.from({ length: n }, (_, i) => ({ ...tile(`${p}${String(i).padStart(6, '0')}`, 'column'), title: `${p}${i}` }));
+  const full = fixViews(board('fulldash01', [v('dash000001', 'dashboard', { widgets: many(20, 'tilex') }), v('dash000002', 'dashboard', { widgets: many(10, 'tiley') })]));
+  assert.equal(full.views.find((x) => x.type === 'dashboard')!.widgets!.length, 24, 'at most TILES_MAX');
 });
 
 test('through the store: a file with old views reads as the four, the same ids every read, saved so at the next change', () => {
@@ -149,18 +171,6 @@ test('one filter for the three views: words, labels, people with Unassigned, due
   assert.deepEqual(liveSearch(b, { labelIds: ['gonelabel1', lab('Alta')], columnIds: ['gonecol001'] }), { labelIds: [lab('Alta')], columnIds: [] });
 });
 
-test('a Dashboard\'s filter saved before phase 16 becomes the tab\'s filter once, and only over an empty one', () => {
-  const dash = v('dashview01', 'dashboard', { filter: { labelIds: ['lab0000001'], who: ['Alessio'], columnIds: [] } });
-  assert.deepEqual(legacyFilter(dash, [], {}), { labelIds: ['lab0000001'], who: ['Alessio'] }, 'the tiles show what they showed');
-  assert.equal(legacyFilter(dash, ['dashview01'], {}), null, 'once per view in this browser');
-  assert.equal(legacyFilter(dash, [], { text: 'login' }), null, 'a filter set in the tab wins');
-  assert.equal(legacyFilter(v('dashview02', 'dashboard'), [], {}), null, 'nothing saved, nothing to take');
-  assert.equal(legacyFilter(v('kanb000001', 'kanban', { filter: { who: ['X'] } }), [], {}), null, 'only a Dashboard\'s');
-  const got = legacyFilter(dash, [], {})!;
-  got.labelIds!.push('mutated01');
-  assert.deepEqual(dash.filter.labelIds, ['lab0000001'], 'the view is never changed');
-});
-
 test('online shares: an old one of a filtered Dashboard keeps its filter, a new one counts every card; an old plan keeps its own language', () => {
   const w = store.createWorkspace('Condivisi');
   const b = store.createBoard(w.id, 'Con filtro');
@@ -170,7 +180,7 @@ test('online shares: an old one of a filtered Dashboard keeps its filter, a new 
     if (who) store.changeBoard(w.id, b.id, { kind: 'card', cardId: id, who });
   }
   const dash = b.views.find((x) => x.type === 'dashboard')!;
-  store.changeBoard(w.id, b.id, { kind: 'view', viewId: dash.id, filter: { who: ['Alessio'] } }); // as saved before phase 16
+  saveFilter(w.id, b.id, dash.id, { who: ['Alessio'] });
   const entry = (options: object) => ({ id: 'x', key: 'k', ws: w.id, board: b.id, kind: 'dashboard' as const, created: '2026-12-01T00:00:00Z', options: { lang: 'en' as const, withBoard: false, dashboard: dash.id, ...options } });
   const cards = (s: unknown) => (s as { cards: number }).cards;
   assert.equal(cards(shareOf(entry({}))), 1, 'made before: the client still sees one card');
@@ -185,6 +195,41 @@ test('online shares: an old one of a filtered Dashboard keeps its filter, a new 
   assert.ok(plan({}).price, 'with the prices it was made with');
   // one made from the added Plan follows it, as any share made from a Plan view does
   assert.equal(plan({ document: addedViewId({ id: 'noplan0001' }, 'document') }).lang, 'en');
+});
+
+test('a share made before phase 16 adopts, once, its Dashboard\'s filter and the kept Plan, from the file as it was', () => {
+  const tile = (id: string, by: string) => ({ id, kind: 'pie', by, measure: 'cards' }) as NonNullable<View['widgets']>[number];
+  const raw = board('dupboard01', [
+    v('kanb000001', 'kanban'),
+    v('dash000001', 'dashboard', { widgets: [tile('tilea00001', 'column')] }),
+    v('dash000002', 'dashboard', { filter: { who: ['Giuseppe'] }, widgets: [tile('tileb00001', 'label-type')] }),
+    v('docu000001', 'document', { prices: true }),
+    v('docu000002', 'document', { lang: 'it' }),
+  ]);
+  raw.cards = [['cardaa0001', 'Alessio'], ['cardbb0001', 'Giuseppe'], ['cardcc0001', '']].map(([id, who], order) => ({ id, columnId: raw.columns[0].id, order, title: id, description: '', labelIds: [], dependsOn: [], checklists: [], comments: [], createdAt: '2026-12-01T00:00:00Z', ...(who && { who }) }));
+  mkdirSync(join(home, 'workspaces'), { recursive: true });
+  writeFileSync(join(home, 'workspaces', 'dupws00001.json'), JSON.stringify({ id: 'dupws00001', name: 'Doppi', color: '#3b82f6', rate: 55, payments: [30, 40, 30], boards: [raw] }));
+  const made = (id: string, kind: string, options: object) => ({ id, key: 'k', ws: 'dupws00001', board: 'dupboard01', kind, created: '2026-12-01T00:00:00Z', options: { lang: 'en', withBoard: false, ...options } });
+  writeFileSync(REGISTRY, JSON.stringify([
+    made('olddash001', 'dashboard', { dashboard: 'dash000002' }),
+    made('oldplan001', 'plan', { document: 'docu000002', lang: 'it' }),
+    made('newdash001', 'dashboard', { dashboard: 'dash000001', whole: true }),
+  ]));
+  adopt();
+  const reg = () => JSON.parse(readFileSync(REGISTRY, 'utf8')) as Parameters<typeof shareOf>[0][];
+  const [d, p, n] = reg();
+  assert.deepEqual(d.options.filter, { who: ['Giuseppe'] }, 'the dropped Dashboard\'s filter, snapshotted');
+  assert.equal(p.options.document, 'docu000001', 'a share of the dropped Plan follows the kept one');
+  assert.equal(n.options.filter, undefined, 'one made since phase 16 is left as it is');
+  store.renameBoard('dupws00001', 'dupboard01', 'Doppi'); // saved with its four views: the second Dashboard and Plan are gone from the file
+  adopt();
+  assert.deepEqual(reg()[0].options.filter, { who: ['Giuseppe'] }, 'taken once: never again from the kept Dashboard');
+  const dash = shareOf(reg()[0]) as unknown as { cards: number; tiles: { title: string }[] };
+  assert.equal(dash.cards, 1, 'the client still counts Giuseppe\'s card only');
+  assert.equal(dash.tiles.length, 2, 'its tile, now in the kept Dashboard, still goes');
+  const plan = shareOf(reg()[1]) as { lang: string; price?: unknown };
+  assert.equal(plan.lang, 'en');
+  assert.ok(plan.price, 'the kept Plan\'s Prices');
 });
 
 test('NAME covers every fixed view', () => assert.deepEqual(Object.keys(NAME), ORDER));

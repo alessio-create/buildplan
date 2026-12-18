@@ -173,16 +173,16 @@ test('view ops: tiles, a Document\'s language, the place among the tabs; add, re
   const kanban = b.views[0].id;
   const v = b.views.find((x) => x.type === 'dashboard')!;
   assert.deepEqual(v.widgets!.map((w) => [w.kind, w.by, w.measure]), [['pie', 'column', 'cards'], ['bar', 'who', 'hours'], ['total', 'column', 'hours'], ['total', 'column', 'euro'], ['progress', 'column', 'cards']]);
-  // a filter is still read and checked (older apps sent it), its own name is no rename
-  applyOp(b, { kind: 'view', viewId: v.id, name: 'Dashboard', filter: { labelIds: [lab('Alta'), lab('Alta')], who: [' Alessio '], columnIds: [] } });
-  assert.deepEqual(v.filter, { labelIds: [lab('Alta')], who: ['Alessio'] });
+  // its own name is no rename
+  applyOp(b, { kind: 'view', viewId: v.id, name: 'Dashboard' });
   applyOp(b, { kind: 'view', viewId: v.id, widgets: [{ id: 'tile1111', kind: 'bar', by: 'due-week', measure: 'euro', title: '  ' }, { id: 'tile2222', kind: 'pie', by: 'who', measure: 'cards', title: ' Chi ', extra: 1 } as Widget] });
   assert.deepEqual(v.widgets, [{ id: 'tile1111', kind: 'bar', by: 'due-week', measure: 'euro' }, { id: 'tile2222', kind: 'pie', by: 'who', measure: 'cards', title: 'Chi' }]);
   applyOp(b, { kind: 'view', viewId: kanban, index: 3 });
   assert.deepEqual(b.views.map((x) => x.type), ['gantt', 'dashboard', 'document', 'kanban'], 'a tab dragged to the end');
   const same = structuredClone(b);
   const refused: [Parameters<typeof applyOp>[1], RegExp | typeof NotFound][] = [
-    [{ kind: 'view', viewId: v.id, filter: { columnIds: ['nothere1'] } }, NotFound],
+    [{ kind: 'view', viewId: v.id, filter: { labelIds: [lab('Alta')] } }, /keeps no filter.*browser tab/],
+    [{ kind: 'view', viewId: v.id, filter: {} }, /keeps no filter/],
     [{ kind: 'view', viewId: v.id, name: 'Soldi' }, /four views.*not added, renamed or deleted/],
     [{ kind: 'view', viewId: v.id, name: '' }, /four views/],
     [{ kind: 'view', viewId: v.id, widgets: [{ id: 'tile1111', kind: 'line', by: 'who', measure: 'cards' } as unknown as Widget] }, /A tile is/],
@@ -223,10 +223,11 @@ test('views over HTTP: saved, refused byte for byte, never in a card\'s activity
       ['PATCH', `/views/${dash}`, { name: 'Numbers' }, 400],
       ['PATCH', '/views/nothere1', { name: 'X' }, 404],
       ['PATCH', `/views/${dash}`, { widgets: 'all of them' }, 400],
+      ['PATCH', `/views/${dash}`, { filter: { who: ['Alessio'] } }, 400],
     ] as const) {
       const r = await send(method, path, body);
-      assert.equal(r.status, status, `${method} ${path}`);
-      assert.match(r.json.error, status === 400 && !(body && 'widgets' in body) ? /four views/ : /\w/);
+      assert.equal(r.status, status, `${method} ${path} ${JSON.stringify(body)}`);
+      assert.match(r.json.error, body && 'filter' in body ? /keeps no filter/ : status === 400 && !(body && 'widgets' in body) ? /four views/ : /\w/);
     }
     assert.deepEqual(readFileSync(file), before); // byte for byte
     const after = store.readWorkspace(w.id)!.boards[0];

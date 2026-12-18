@@ -27,13 +27,14 @@ const fileOf = (id: string) => {
 
 /**
  * A workspace, or null when there is none under that id. A file that cannot be read, or is not a workspace, throws:
- * read as empty, the next save would write that empty workspace over the person's boards.
+ * read as empty, the next save would write that empty workspace over the person's boards. `asSaved`: its boards' views as
+ * the file holds them, before fixViews (server/shares.ts adopt).
  */
-export function readWorkspace(id: string): Workspace | null {
+export function readWorkspace(id: string, asSaved = false): Workspace | null {
   const file = fileOf(id);
   if (!existsSync(file)) return null;
   // Each board with its four views (src/model.ts fixViews): saved so by the next change, read the same way until then.
-  try { const w = checkWorkspace(JSON.parse(readFileSync(file, 'utf8'))); w.boards.forEach(fixViews); return w; } catch (e) {
+  try { const w = checkWorkspace(JSON.parse(readFileSync(file, 'utf8'))); if (!asSaved) w.boards.forEach(fixViews); return w; } catch (e) {
     throw new Error(`The workspace file ${file} cannot be read (${(e as Error).message}). Nothing was saved over it.`);
   }
 }

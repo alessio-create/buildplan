@@ -118,10 +118,10 @@ export default function Kanban({ ws, board, title, open, find, onFind, onOp, onA
   const day = today();
   // ---------- The filter bar: what is on screen ----------
   const finding = searching(find);
-  const added = useRef(new Set<string>()); // cards added here while finding: shown, though they may not match
+  const added = useRef(new Set<string>()); // cards and columns added here while finding: shown, though they may not match
   const shows = (c: Card) => !finding || added.current.has(c.id) || matches(c, find, day);
-  // Columns picked: only those show (Alt + left and right move a card among them).
-  const shownCols = find.columnIds?.length ? board.columns.filter((c) => find.columnIds!.includes(c.id)) : board.columns;
+  // Columns picked: only those show, and those added here meanwhile (Alt + left and right move a card among them).
+  const shownCols = find.columnIds?.length ? board.columns.filter((c) => find.columnIds!.includes(c.id) || added.current.has(c.id)) : board.columns;
   const columns = shownCols.map((col) => ({ col, cards: cardsIn(board, col.id).filter(shows) }));
   const total = board.cards.length;
   const matched = columns.reduce((n, c) => n + c.cards.length, 0);
@@ -322,7 +322,11 @@ export default function Kanban({ ws, board, title, open, find, onFind, onOp, onA
             </div>
           );
         })}
-        <div className="kb-col kb-col-new"><AddColumn onAdd={(name) => onOp({ kind: 'addColumn', name, id: newId() })} /></div>
+        <div className="kb-col kb-col-new"><AddColumn onAdd={(name) => {
+          const id = newId();
+          if (finding) added.current.add(id);
+          onOp({ kind: 'addColumn', name, id });
+        }} /></div>
       </div>
 
       <div ref={pop} popover="auto" className="kb-menu" role="menu" aria-label={menuCard ? 'Card' : menuCol ? `${menuCol.name} column` : 'Menu'}
