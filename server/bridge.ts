@@ -1,10 +1,10 @@
-// Local endpoint the app calls: /api/claude/status and /api/claude (streams NDJSON), and /api/workspaces.
+// Local endpoint the app calls: /api/claude/status and /api/claude (streams NDJSON), /api/workspaces and /api/agents.
 // Mounted on the Vite dev and preview servers, so it only exists on this machine.
 import type { Plugin, Connect } from 'vite';
 import type { ServerResponse } from 'node:http';
-import { claudeVersion, runClaude } from './claude.ts';
+import { MCP, claudeVersion, runClaude } from './claude.ts';
 import {
-  NotFound, attachFile, changeBoard, createBoard, createWorkspace, deleteBoard, duplicateBoard, deleteWorkspace, listWorkspaces, priceWorkspace, readAttachment, readWorkspace, renameBoard, renameWorkspace, revision,
+  NotFound, attachFile, changeBoard, readAgents, createBoard, createWorkspace, deleteBoard, duplicateBoard, deleteWorkspace, listWorkspaces, priceWorkspace, readAttachment, readWorkspace, renameBoard, renameWorkspace, revision,
 } from './store.ts';
 import { FILE_MAX, ID, ID_OF, ROUTES, isImage, type Op } from '../src/model.ts';
 
@@ -152,9 +152,15 @@ function workspaces(req: Connect.IncomingMessage, res: ServerResponse) {
 }
 
 export const handler: Connect.NextHandleFunction = (req, res: ServerResponse, next) => {
-  if (!req.url?.startsWith('/api/claude') && !req.url?.startsWith('/api/workspaces')) return next();
+  if (!req.url?.startsWith('/api/claude') && !req.url?.startsWith('/api/workspaces') && req.url !== '/api/agents') return next();
   if (!trusted(req)) { res.statusCode = 403; return res.end('Forbidden'); }
   if (req.url.startsWith('/api/workspaces')) return workspaces(req, res);
+  // The Agents panel: the MCP clients that connected (~/.buildplan/agents.json) and this computer's path to the MCP server.
+  if (req.url === '/api/agents') {
+    if (req.method !== 'GET') { res.statusCode = 405; return res.end(); }
+    res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+    return res.end(JSON.stringify({ agents: readAgents(), mcp: MCP.split('\\').join('/') }));
+  }
 
   if (req.method === 'GET' && req.url.startsWith('/api/claude/status')) {
     claudeVersion().then((version) => {

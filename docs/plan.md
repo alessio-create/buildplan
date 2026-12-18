@@ -67,8 +67,13 @@ interface Card {
 
 interface Checklist { id: Id; title: string; items: ChecklistItem[]; hideDone?: boolean }   // hideDone: ticked items folded away
 interface ChecklistItem { id: Id; text: string; done: boolean; due?: string; who?: string }
-interface Comment { id: Id; author: string; text: string; at: string; edited?: string }
-interface Activity { id: Id; at: string; by: string; text: string }   // "moved from In coda to In corso", by whom, when
+interface Comment { id: Id; author: string; text: string; at: string; edited?: string; agent?: AgentId }
+interface Activity { id: Id; at: string; by: string; text: string; agent?: AgentId }   // "moved from In coda to In corso", by whom, when
+// agent: the agent that made it, set only by the MCP server from the client's clientInfo.name (src/agents.ts agentOf);
+// none for a person. An older entry with none, signed "Claude", reads as Claude's (agentIn).
+type AgentId = "claude" | "codex" | "chatgpt" | "gemini" | "cursor" | "copilot" | "windsurf" | "other";
+// ~/.buildplan/agents.json: the MCP clients that connected, one per client name, written by server/mcp.ts on initialize
+interface AgentSeen { client: string; agent: AgentId; firstSeen: string; lastSeen: string }
 interface Attachment { id: Id; name: string; type: string; size: number; at: string; by: string }  // type: an image type only when the bytes are one
 
 interface View {
@@ -111,6 +116,7 @@ Each phase is one pull request into `main`, with typecheck, tests and a look in 
 | 10 | **Daily use**: find and filter on the Kanban (words, labels, people, due; kept in the tab, not the file), Undo after deleting a card or a checklist (hidden until the toast goes, then sent: files kept until then), hours per person never a blank tile (Unassigned), donut shares adding to 100, checklist "on N cards" right | a filter, an Undo after a reload and with Claude writing meanwhile, the tiles, all in a browser at 1366x650 and 390; `src/undo.test.ts` fails on main | done, #12 |
 | 11 | **The plan and the labels**: labels you manage (add, rename, recolour from 12 colours, move between Priority / Type / Phase / Other, delete with Undo; MCP `create_label`), a Gantt view (by phase, from the board's `start`, drag a bar's end for its days), a Document view (the board as a plan for the client, English or Italian, edited in place, shared as the proposal is: PDF, page, `#plan=` link), Duplicate board (cards optional), "Make it a card" with no English line | the ops and the old-file load in `npm run check` (labels, copy, plan tests); 70 browser checks at 1366x650 and 390 plus phase 10's 47; design review | done, #13 |
 | 12 | **Share any view** (part A): one Share in the top bar for every view, opening on the view's own share; the dialog picks Plan, Proposal, Gantt, Board or Dashboard (one `Share` with a `kind` in `src/share.ts`, built once, one encoder and decoder, a sanitizer per kind, `#share=` links, `#proposal=` and `#plan=` still open); "Who can open it" says anyone with the link; the same bar in every view; view tabs with ×, Manage views and + View; one label chip. Part B, choosing who opens a share, waits on where shared pages live | nothing internal in any kind and the old links in `npm run check` (`src/share.test.ts`); 87 browser checks at 1366x650 and 390 plus phases 10 and 11; design review | in review |
+| 14 | **Agents with their marks**: the MCP server knows which agent calls (clientInfo.name: Claude Code, Codex, Gemini CLI, Cursor, VS Code / Copilot, Windsurf, ChatGPT, else "Other agent") and records it on each activity line and comment (`agent`), `by` defaulting to its name; the agent's mark beside its name in a card's activity and comments, a quiet stack on Kanban cards; Display > Agents: each agent with "Connected · last seen" (`~/.buildplan/agents.json`) or "Not connected" and its connect line with this computer's path; ChatGPT said plainly (it needs a server on the web, not built) | mapping, an MCP write with its agent, the legacy "Claude", agents.json, old files and no agent in any share in `npm run check` (`src/agents.test.ts`); browser checks at 1366x650 and 390, seeded through the real MCP server, plus phases 10, 11 and 12; design review | in review |
 
 Direction from Alessio on 16/12/2026: simple like kan.bn, only the kanban and task management; agents work on the boards and leave comments as they do today through the script.
 

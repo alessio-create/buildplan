@@ -10,6 +10,7 @@ import {
   FILE_MAX, ID, IMAGE_TYPES, NotFound, applyLogged, boardCopy, byOk, checkWorkspace, cleanName, fileName, infoOf, mimeOk, newBoard, newId, newWorkspace,
   type Attachment, type Board, type Op, type Workspace, type WorkspaceInfo,
 } from '../src/model.ts';
+import { agentOf, isAgent, type AgentId, type AgentSeen } from '../src/agents.ts';
 
 export { NotFound };
 
@@ -151,7 +152,7 @@ export function typeOf(bytes: Uint8Array, said: unknown): string {
  * Attach a file to a card: its bytes saved whole under a new id, then the card's record through applyLogged, by `by`.
  * Nothing is kept when either step fails. The board as saved, and the new attachment.
  */
-export function attachFile(workspaceId: string, boardId: string, cardId: string, bytes: Uint8Array, name: unknown, type: unknown, by?: unknown) {
+export function attachFile(workspaceId: string, boardId: string, cardId: string, bytes: Uint8Array, name: unknown, type: unknown, by?: unknown, agent?: AgentId) {
   if (bytes.length > FILE_MAX) throw new Error('A file is up to 10 MB.');
   const who = byOk(by);
   if (!readWorkspace(workspaceId)) throw new NotFound('No workspace with that id.');
@@ -161,7 +162,7 @@ export function attachFile(workspaceId: string, boardId: string, cardId: string,
   mkdirSync(join(FILES, workspaceId), { recursive: true });
   writeWhole(file, bytes);
   try {
-    const board = changeBoard(workspaceId, boardId, { kind: 'addAttachment', cardId, id, name: fileName(name) || 'file', type: typeOf(bytes, type), size: bytes.length, by: who }, who);
+    const board = changeBoard(workspaceId, boardId, { kind: 'addAttachment', cardId, id, name: fileName(name) || 'file', type: typeOf(bytes, type), size: bytes.length, by: who }, who, agent);
     const attachment = board.cards.find((c) => c.id === cardId)!.attachments!.find((a) => a.id === id)!;
     return { board, attachment };
   } catch (e) { rmSync(file, { force: true }); throw e; }
@@ -243,12 +244,44 @@ export const deleteBoard = (workspaceId: string, boardId: string) => {
 
 /**
  * Change one board as `op` says (src/model.ts applyOp), under the lock, and log it in its card's activity as done by `by`
- * (1 to 60 characters, default Alessio): the board as saved, for the app to show.
+ * (1 to 60 characters, default Alessio), and `agent` when an agent made it (never from the app's requests): the board
+ * as saved, for the app to show.
  */
-export const changeBoard = (workspaceId: string, boardId: string, op: Op, by?: unknown): Board => {
+export const changeBoard = (workspaceId: string, boardId: string, op: Op, by?: unknown, agent?: AgentId): Board => {
   const who = byOk(by);
-  return editBoard(workspaceId, boardId, (b) => { applyLogged(b, op, who); return b; });
+  return editBoard(workspaceId, boardId, (b) => { applyLogged(b, op, who, agent); return b; });
 };
+
+// ---------- The agents that connected ----------
+
+const AGENTS_FILE = join(DIR, 'agents.json');
+const seenOk = (x: unknown): x is AgentSeen => {
+  const s = x as AgentSeen;
+  return !!s && typeof s === 'object' && typeof s.client === 'string' && s.client.length > 0 && s.client.length <= 100 && isAgent(s.agent)
+    && typeof s.firstSeen === 'string' && typeof s.lastSeen === 'string';
+};
+
+/** Every MCP client that has connected (agents.json), the last seen first. A missing or broken file reads as none: it is only a record. */
+export function readAgents(): AgentSeen[] {
+  let raw: unknown;
+  try { raw = JSON.parse(readFileSync(AGENTS_FILE, 'utf8')); } catch { return []; }
+  return (Array.isArray(raw) ? raw.filter(seenOk) : []).sort((a, b) => b.lastSeen.localeCompare(a.lastSeen));
+}
+
+/**
+ * Note that MCP client `client` (its clientInfo.name) connected now: one record per client name, its agent from
+ * agentOf, when it was first and last seen. Written by the MCP server as a client connects.
+ */
+export function seeAgent(client: string, now = new Date().toISOString()): AgentSeen {
+  const name = client.trim().slice(0, 100) || 'unknown';
+  return withLock(() => {
+    const all = readAgents();
+    const was = all.find((a) => a.client === name);
+    const seen: AgentSeen = { client: name, agent: agentOf(name), firstSeen: was?.firstSeen ?? now, lastSeen: now };
+    writeWhole(AGENTS_FILE, JSON.stringify([seen, ...all.filter((a) => a !== was)].slice(0, 50), null, 1));
+    return seen;
+  });
+}
 
 /** Change one board under the lock with `fn` (several applyLogged at once, as Claude's tools do): nothing is saved when it throws. */
 export const editBoard = <T>(workspaceId: string, boardId: string, fn: (b: Board) => T): T => change(workspaceId, (w) => fn(boardIn(w, boardId)));
