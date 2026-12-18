@@ -1,12 +1,15 @@
 // The app's side of /api/workspaces (server/bridge.ts): the workspaces and boards kept on this computer.
 import { signsAsAgent } from './agents.ts';
 import { BY_MAX, ID_OF, ROUTES, applyOp, isImage, type Attachment, type Board, type Op, type Workspace, type WorkspaceInfo } from './model.ts';
+import type { OnlineEntry } from './online.ts';
+import type { ShareKind } from './share.ts';
+import type { Lang } from './plan.ts';
 
 /** `keepalive`: the request goes on after the page is gone (a delete sent as the tab closes). */
-async function call<T>(path: string, method = 'GET', body?: unknown, keepalive = false): Promise<T> {
+async function call<T>(path: string, method = 'GET', body?: unknown, keepalive = false, base = '/api/workspaces'): Promise<T> {
   let r: Response;
   try {
-    r = await fetch(`/api/workspaces${path}`, {
+    r = await fetch(`${base}${path}`, {
       method, keepalive, headers: { 'x-buildplan': '1', ...(body ? { 'content-type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined,
     });
   } catch { throw new Error('Buildplan on this computer did not answer. Is it still running?'); }
@@ -71,6 +74,14 @@ export const api = {
     if (!r.ok) throw new Error(out?.error ?? `The server answered ${r.status}.`);
     return out as Board;
   },
+};
+
+/** The board's online shares (server/shares.ts, /api/shares): made, updated and stopped from the Share dialog. */
+export const online = {
+  list: (ws: string, board: string) => call<OnlineEntry[]>(`?ws=${ws}&board=${board}`, 'GET', undefined, false, '/api/shares'),
+  create: (body: { ws: string; board: string; kind: ShareKind; lang: Lang; withBoard: boolean; dashboard?: string }) => call<OnlineEntry>('', 'POST', body, false, '/api/shares'),
+  update: (id: string) => call<OnlineEntry & { changed: boolean }>(`/${id}`, 'POST', undefined, false, '/api/shares'),
+  stop: (id: string) => call<{ stopped: boolean; error?: string }>(`/${id}`, 'DELETE', undefined, false, '/api/shares'),
 };
 
 // An <img> cannot send the x-buildplan header, so a file is fetched with it and shown from an object URL.

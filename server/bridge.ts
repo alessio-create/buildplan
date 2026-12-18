@@ -8,6 +8,7 @@ import {
 } from './store.ts';
 import { FILE_MAX, ID, ID_OF, ROUTES, isImage, type Op } from '../src/model.ts';
 import { signsAsAgent } from '../src/agents.ts';
+import { createShare, listShares, startPublisher, stopShare, updateShare } from './shares.ts';
 
 const MAX_BODY = 1_000_000;
 
@@ -158,10 +159,42 @@ function workspaces(req: Connect.IncomingMessage, res: ServerResponse) {
   end(405);
 }
 
+/**
+ * Online shares (server/shares.ts), this board's in the Share dialog:
+ *   GET    /api/shares?ws=<id>&board=<id>   the board's online shares, each with its link
+ *   POST   /api/shares { ws, board, kind, lang, withBoard, dashboard? }   a new one, published at once
+ *   POST   /api/shares/<id>                 Update now      DELETE /api/shares/<id>   Stop sharing
+ * The ones that push answer once the push is done or has failed (the error is in the answer, and it is tried again).
+ */
+function shares(req: Connect.IncomingMessage, res: ServerResponse) {
+  res.setHeader('content-type', 'application/json');
+  res.setHeader('cache-control', 'no-store');
+  const end = (status: number, body: unknown) => { res.statusCode = status; res.end(JSON.stringify(body)); };
+  const fail = (e: unknown) => end((e as { status?: number }).status ?? 400, { error: (e as Error).message });
+  const [path, query] = req.url!.slice('/api/shares'.length).split('?');
+  const id = path.replace(/^\//, '');
+  if (!id && req.method === 'GET') {
+    const q = new URLSearchParams(query);
+    const ws = q.get('ws') ?? '', board = q.get('board') ?? '';
+    return ID.test(ws) && ID.test(board) ? end(200, listShares(ws, board)) : end(400, { error: 'Not a workspace or board id.' });
+  }
+  if (!id && req.method === 'POST') {
+    return readBody(req, res, (text) => {
+      let body: unknown;
+      try { body = JSON.parse(text); } catch { return end(400, { error: 'Not JSON.' }); }
+      createShare(body && typeof body === 'object' ? body as Record<string, unknown> : {}).then((v) => end(201, v), fail);
+    });
+  }
+  if (id && req.method === 'POST') return void updateShare(id).then((v) => end(200, v), fail);
+  if (id && req.method === 'DELETE') return void stopShare(id).then((v) => end(200, v), fail);
+  end(405, { error: 'Not allowed.' });
+}
+
 export const handler: Connect.NextHandleFunction = (req, res: ServerResponse, next) => {
-  if (!req.url?.startsWith('/api/claude') && !req.url?.startsWith('/api/workspaces') && req.url !== '/api/agents') return next();
+  if (!req.url?.startsWith('/api/claude') && !req.url?.startsWith('/api/workspaces') && !req.url?.startsWith('/api/shares') && req.url !== '/api/agents') return next();
   if (!trusted(req)) { res.statusCode = 403; return res.end('Forbidden'); }
   if (req.url.startsWith('/api/workspaces')) return workspaces(req, res);
+  if (req.url.startsWith('/api/shares')) return shares(req, res);
   // The Agents panel: the MCP clients that connected (~/.buildplan/agents.json) and this computer's path to the MCP server.
   if (req.url === '/api/agents') {
     if (req.method !== 'GET') { res.statusCode = 405; return res.end(); }
@@ -205,7 +238,8 @@ export const handler: Connect.NextHandleFunction = (req, res: ServerResponse, ne
 export function claudeBridge(): Plugin {
   return {
     name: 'buildplan-claude-bridge',
-    configureServer(server) { server.middlewares.use(handler); },
-    configurePreviewServer(server) { server.middlewares.use(handler); },
+    // The publisher of online shares runs with either server: it does nothing until a share is made.
+    configureServer(server) { server.middlewares.use(handler); startPublisher(); },
+    configurePreviewServer(server) { server.middlewares.use(handler); startPublisher(); },
   };
 }

@@ -1,7 +1,7 @@
 // Share any view (docs/plan.md, phase 12): what goes to the client, built once from the board as a Share, then sent
-// by one of the outputs (Proposal.tsx ShareDialog: PDF, page, link). A Share is one of five kinds, each worked out here
-// or beside its view in one pure function, each checked on the way back in from a link by its own sanitizer: anyone can
-// write a link. Never in any kind: comments, activity, attachments (a proposal's covers apart, never in a link), notes
+// by one of the outputs (Proposal.tsx ShareDialog: PDF, page, link; online, server/shares.ts). A Share is one of five
+// kinds, each worked out here or beside its view in one pure function, each checked on the way back in from a link or an
+// online file by its own sanitizer: anyone can write a link. Never in any kind: comments, activity, attachments (a proposal's covers apart, never in a link), notes
 // after a description's first paragraph. Hours and prices only in the proposal. Tested in share.test.ts.
 import { cardsIn, daysOf, hoursADay, labelsOf, type Board, type View, type Workspace } from './model.ts';
 import { A, C, D, N, O, S, boardSchedule, checkProposal, noDash, packLink, proposal, unpackLink, type Proposal } from './proposal.ts';
@@ -112,12 +112,14 @@ export function buildShare(kind: ShareKind, ws: Workspace, board: Board, o: Shar
 
 // ---------- The link: #share=<the share, packed>; the older #proposal= and #plan= still open ----------
 
-/** The share as the text after #share=: a proposal without its covers (images make a link too long), a plan without ids. */
-export function encodeShare(s: Share): Promise<string> {
-  if (s.kind === 'proposal') return packLink({ ...s, columns: s.columns?.map((c) => ({ ...c, cards: c.cards.map(({ cover: _, ...k }) => k) })) });
-  if (s.kind === 'plan') return packLink({ ...s, phases: s.phases.map(({ labelId: _, ...f }) => ({ ...f, activities: f.activities.map(({ id: _, ...a }) => a) })), yours: s.yours.map(({ id: _, ...a }) => a) });
-  return packLink(s);
+/** The share as it leaves this computer, in a link or online: a proposal without its covers (images make a link too long), a plan without ids. */
+export function linkData(s: Share): Share {
+  if (s.kind === 'proposal') return { ...s, columns: s.columns?.map((c) => ({ ...c, cards: c.cards.map(({ cover: _, ...k }) => k) })) };
+  if (s.kind === 'plan') return { ...s, phases: s.phases.map(({ labelId: _, ...f }) => ({ ...f, activities: f.activities.map(({ id: _, ...a }) => a) })), yours: s.yours.map(({ id: _, ...a }) => a) };
+  return s;
 }
+/** The share as the text after #share=. */
+export const encodeShare = (s: Share): Promise<string> => packLink(linkData(s));
 
 const head = (r: Record<string, unknown>) => ({ v: 1 as const, client: S(r.client, 200), board: S(r.board, 200), date: D(r.date) });
 const label = (x: unknown) => { const l = O(x); return { name: S(l.name, 120), color: C(l.color) }; };
@@ -179,6 +181,12 @@ export function checkDashboard(raw: unknown): DashboardShare {
 
 /** One sanitizer per kind: only its fields, of the right type, come through. */
 const CHECK: Record<ShareKind, (raw: unknown) => Share> = { plan: checkPlan, proposal: checkProposal, gantt: checkGantt, board: checkBoard, dashboard: checkDashboard };
+/** A share from an online file (src/online.ts), checked by the sanitizer of the kind it says. */
+export function checkShare(raw: unknown): Share {
+  const kind = O(raw).kind;
+  if (typeof kind !== 'string' || !Object.hasOwn(CHECK, kind)) throw new Error('Not a Buildplan share.');
+  return CHECK[kind as ShareKind](raw);
+}
 
 /** Is this address's hash a share link: #share=, or an older #proposal= or #plan=? */
 export const isShareLink = (hash: string) => /^#(share|proposal|plan)=/.test(hash);
