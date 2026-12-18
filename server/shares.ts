@@ -17,7 +17,7 @@ import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DIR, readWorkspace, revision, writeWhole } from './store.ts';
 import { ID, type Board } from '../src/model.ts';
@@ -365,7 +365,7 @@ export async function stopShare(id: string): Promise<{ stopped: boolean; error?:
 // ---------- The page that opens the links ----------
 
 /** Publish the built viewer (dist-viewer, `vite build --mode viewer`), its page as index.html: a round like any other. */
-export const publishViewer = (from = 'dist-viewer') => enqueue(from);
+export const publishViewer = (from = BUILT) => enqueue(resolve(from)); // a full path: git runs in the bare repo, not here
 
 if (process.argv[1]?.replace(/\\/g, '/').endsWith('server/shares.ts') && process.argv[2] === 'viewer') {
   await publishViewer();
