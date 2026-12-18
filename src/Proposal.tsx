@@ -1,12 +1,14 @@
 // Share any view (docs/plan.md, phases 8 and 12). The Share dialog picks what goes (src/share.ts Share: the plan, the
 // proposal, the Gantt, the board, a Dashboard), builds it once, draws it on the client's sheet (proposal.css) and sends it
 // by one of the outputs: the PDF (printed from a page of its own, so nothing of the app comes along), the downloaded page
-// (its HTML and CSS, no script, no request) or the link (#share=, opened by SharePage; the older #proposal= and #plan= too).
+// (its HTML and CSS, no script, no request), the link (#share=, opened by SharePage; the older #proposal= and #plan= too)
+// or an online share that follows the board (OnlineShares, server/shares.ts; the page that opens it is src/viewer.tsx).
 // ProposalView draws a proposal, in Italian; the plan's PlanView is in Plan.tsx; the other kinds are drawn here.
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type Ref } from 'react';
-import { ChartGantt, ChartPie, Columns3, Download, ExternalLink, FileText, Globe, Link2, Receipt, X } from 'lucide-react';
+import { ChartGantt, ChartPie, Columns3, Copy, Download, ExternalLink, FileText, Globe, Link2, Receipt, RefreshCw, X } from 'lucide-react';
 import { StartDate, asModal } from './Bar.tsx';
-import { api, fileUrl } from './boards.ts';
+import { api, fileUrl, online } from './boards.ts';
+import type { OnlineEntry } from './online.ts';
 import { daysOf, hoursADay, isImage, type Attachment, type Board, type Op, type View, type Workspace } from './model.ts';
 import { SHARE_BASE, WARRANTY, article, euro, longDate, num, startOf, type Proposal } from './proposal.ts';
 import { PlanView } from './Plan.tsx';
@@ -360,6 +362,108 @@ const KINDS: [ShareKind, string, string, ReactNode][] = [
 /** Each view's own share: what Share picks first there. */
 export const naturalShare = (type?: View['type']): ShareKind => (type === 'document' ? 'plan' : type === 'gantt' ? 'gantt' : type === 'dashboard' ? 'dashboard' : 'board');
 
+/** "17 Dec, 14:02", in this computer's time. */
+const stamp = (iso: string) => new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+const sameDay = (iso: string) => new Date(iso).toDateString() === new Date().toDateString();
+
+/**
+ * Who can open it: Share online (a link that follows the board, sealed on this computer and put on GitHub Pages by
+ * server/shares.ts), and this board's online shares, each with its state, Copy link, Update now and Stop sharing.
+ */
+function OnlineShares({ ws, board, kind, lang, withBoard, dashboard, ready, hush }: {
+  ws: string; board: string; kind: ShareKind; lang: Lang; withBoard: boolean; dashboard?: string; ready: boolean;
+  /** Moves when the Snapshot link is copied: what this section said is no longer the clipboard's, so it goes. */
+  hush: number;
+}) {
+  const [list, setList] = useState<OnlineEntry[]>([]);
+  const [busy, setBusy] = useState(''); // 'new', or the id at work
+  const [fresh, setFresh] = useState(''); // the one just made: its link shown in full
+  const [asking, setAsking] = useState(''); // the one whose Stop sharing waits for a yes
+  const [said, setSaid] = useState<{ id: string; text: string; bad?: boolean } | null>(null);
+  const load = () => online.list(ws, board).then(setList, (e) => setSaid({ id: '', text: (e as Error).message, bad: true }));
+  // Read again every few seconds: the publisher updates them while the dialog is open.
+  useEffect(() => { load(); const t = setInterval(load, 4000); return () => clearInterval(t); }, [ws, board]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setSaid(null); setFresh(''); }, [hush]);
+  // The one just made: scrolled into view (on a phone the sticky buttons cover the bottom) and its Copy link focused.
+  const shown = useRef('');
+  useEffect(() => {
+    const row = fresh && shown.current !== fresh ? document.getElementById(`share-${fresh}`) : null;
+    if (!row) return;
+    shown.current = fresh;
+    row.scrollIntoView({ block: 'nearest' });
+    row.querySelector<HTMLButtonElement>('.share-row-actions button')?.focus({ preventScroll: true });
+  }, [fresh, list]);
+  const act = async (id: string, fn: () => Promise<void>) => {
+    setBusy(id); setSaid(null);
+    try { await fn(); } catch (e) { setSaid({ id, text: (e as Error).message, bad: true }); }
+    setBusy(''); load();
+  };
+  const copy = async (e: OnlineEntry) => {
+    try { await navigator.clipboard.writeText(e.link); setSaid({ id: e.id, text: 'Link copied.' }); } catch { prompt('Copy this link', e.link); }
+  };
+  const create = () => act('new', async () => {
+    const e = await online.create({ ws, board, kind, lang, withBoard, ...(kind === 'dashboard' && dashboard && { dashboard }) });
+    setFresh(e.id);
+    await navigator.clipboard.writeText(e.link).catch(() => {});
+    setSaid({ id: e.id, text: e.lastError ? `Made, not online yet: ${e.lastError}` : 'Online, and the link is copied. GitHub takes a minute or two to serve it the first time.', bad: !!e.lastError });
+  });
+  const name = (k: ShareKind) => KINDS.find(([x]) => x === k)![1];
+  /** "Plan · English": a plan says its language, the one thing two plans of a board can differ by. */
+  const title = (e: OnlineEntry) => (e.kind === 'plan' ? `Plan · ${e.options.lang === 'it' ? 'Italiano' : 'English'}` : name(e.kind));
+  // The same share online already (same kind and options): one link each, so it is clear which one Stop sharing stops.
+  const twin = list.some((e) => !e.stopping && e.kind === kind && (kind !== 'plan' || e.options.lang === lang)
+    && (kind !== 'proposal' || e.options.withBoard === withBoard) && (kind !== 'dashboard' || e.options.dashboard === dashboard));
+  return (
+    <>
+      <p className="share-access"><Globe size={15} aria-hidden="true" /><span>Anyone with the link can open it. It follows the board while Buildplan is running on this computer.</span></p>
+      <button className="ghost share-online" disabled={!ready || !!busy || twin} onClick={create}>
+        <Globe size={15} /> {busy === 'new' ? 'Putting it online…' : twin ? `This ${name(kind)} is online: see below` : `Share the ${name(kind)} online`}
+      </button>
+      {said?.id === '' && <p className={`share-said${said.bad ? ' bad' : ''}`} role="status">{said.text}</p>}
+      {list.length > 0 && (
+        <ul className="share-list" aria-label="Online shares of this board">
+          {list.map((e) => (
+            <li key={e.id} id={`share-${e.id}`}>
+              <div className="share-row">
+                <b>{title(e)}</b>
+                <small className={e.lastError && !e.stopping ? 'bad' : ''}>
+                  {e.stopping ? 'Stopping: the link goes as soon as GitHub can be reached'
+                    : e.lastError ? `Not updated: ${e.lastError} Tried again every minute.`
+                      : e.lastPublished ? `Updated ${sameDay(e.lastPublished) ? new Date(e.lastPublished).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : stamp(e.lastPublished)}` : 'Not online yet'}
+                  {' · '}shared {stamp(e.created)}
+                </small>
+              </div>
+              {e.id === fresh && <input className="share-link" readOnly value={e.link} aria-label="The link" onFocus={(x) => x.currentTarget.select()} />}
+              {asking === e.id ? (
+                <div className="share-confirm" role="group" aria-label="Stop sharing?">
+                  <span>Stop sharing? The link stops working for everyone who has it.</span>
+                  <button className="ghost danger" disabled={!!busy} onClick={() => act(e.id, async () => {
+                    setAsking('');
+                    const r = await online.stop(e.id);
+                    setSaid(r.stopped ? { id: '', text: 'Stopped. Within a couple of minutes the link no longer opens.' } : { id: e.id, text: `Not stopped yet: ${r.error ?? 'GitHub could not be reached.'} It goes as soon as it can.`, bad: true });
+                  })}>Stop sharing</button>
+                  <button className="ghost" autoFocus onClick={() => setAsking('')}>Keep it</button>
+                </div>
+              ) : !e.stopping && (
+                <div className="share-row-actions">
+                  <button className="ghost small" onClick={() => copy(e)}><Copy size={13} /> Copy link</button>
+                  <button className="ghost small" disabled={!!busy} onClick={() => act(e.id, async () => {
+                    const r = await online.update(e.id);
+                    setSaid(r.lastError ? { id: e.id, text: `Not updated: ${r.lastError}`, bad: true } : { id: e.id, text: r.changed ? 'Updated: the new version is online in a minute or two.' : 'Nothing changed since the last update.' });
+                  })}><RefreshCw size={13} className={busy === e.id ? 'spin' : ''} /> {busy === e.id ? 'Updating…' : 'Update now'}</button>
+                  <button className="ghost small danger" disabled={!!busy} onClick={() => setAsking(e.id)}>Stop sharing</button>
+                </div>
+              )}
+              {said?.id === e.id && <p className={`share-said${said.bad ? ' bad' : ''}`} role="status">{said.text}</p>}
+            </li>
+          ))}
+        </ul>
+      )}
+      {said?.id === '' || !said || list.some((e) => e.id === said.id) ? null : <p className={`share-said${said.bad ? ' bad' : ''}`} role="status">{said.text}</p>}
+    </>
+  );
+}
+
 /**
  * The Share dialog, the top bar's: what to send (preselected on the view on screen), its options, who can open it, and
  * the outputs. The share is built once (buildShare); the PDF, the page and the link all read it.
@@ -391,14 +495,15 @@ export function ShareDialog({ ws, board, view, onOp, onClose }: { ws: string; bo
       .then((all) => setCovers(Object.fromEntries(all.filter(([, u]) => u))), () => setCovers({}));
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // The share, built once from the board as it is: every output below reads this one. A host for links (a page online
-  // that checks who opens it) would be one more output reading the same share.
+  // The share, built once from the board as it is: every output below reads this one. An online share is built the same
+  // way by the server (server/shares.ts), from the options picked here, every time its board changes.
   const s = useMemo(() => (w && (kind !== 'dashboard' || dashboard)
     ? buildShare(kind, w, board, { today, start, lang, withBoard, covers: withCovers && covers ? covers : undefined, dashboard })
     : null), [w, kind, board, today, start, lang, withBoard, withCovers, covers, dashboard]);
   const preview = useRef<HTMLElement>(null);
   const [opened, setOpened] = useState(''); // the last link, to open it here
-  useEffect(() => { setOpened(''); setSaid(''); }, [s]);
+  const [snapped, setSnapped] = useState(0); // Snapshot links copied: says so where the button is
+  useEffect(() => { setOpened(''); setSaid(''); setSnapped(0); }, [s]);
   const [fonts, setFonts] = useState<string | null>(null);
   useEffect(() => { fontFaces().then(setFonts); }, []);
   const ready = !!s && fonts !== null && (kind !== 'proposal' || covers !== null);
@@ -416,7 +521,7 @@ export function ShareDialog({ ws, board, view, onOp, onClose }: { ws: string; bo
     const code = await encodeShare(s!);
     setOpened(`${location.origin}${location.pathname}#share=${code}`);
     const url = `${SHARE_BASE}#share=${code}`;
-    try { await navigator.clipboard.writeText(url); setSaid('Link copied. It opens for others only once the public page is on: until then, send the page or the PDF.'); } catch { prompt('Copy this link', url); }
+    try { await navigator.clipboard.writeText(url); setSnapped((n) => n + 1); } catch { prompt('Copy this link', url); }
   };
 
   const noDays = board.cards.filter((c) => daysOf(c, hoursADay(w ?? undefined)) === undefined).length;
@@ -481,21 +586,22 @@ export function ShareDialog({ ws, board, view, onOp, onClose }: { ws: string; bo
             )}
             <section className="share-who" aria-labelledby="share-who">
               <h3 className="share-label" id="share-who">Who can open it</h3>
-              <p className="share-access"><Globe size={15} aria-hidden="true" /><span><b>Anyone with the link</b><small>Choosing people needs the online sharing, not set up yet.</small></span></p>
-              <p className="share-hint">
-                Not online yet: a link opens for others once shared pages are on (a copy of Buildplan on GitHub Pages). Until then, send the page or the PDF.
-                {opened && <> <a href={opened} target="_blank" rel="noopener">Open it here <ExternalLink size={12} /></a></>}
-              </p>
+              <OnlineShares ws={ws} board={board.id} kind={kind} lang={lang} withBoard={withBoard} dashboard={dashboard?.id} ready={ready} hush={snapped} />
             </section>
             {notes.some(Boolean) && <ul className="share-notes">{notes.filter(Boolean).map((n, i) => <li key={i}>{n}</li>)}</ul>}
             <p className="share-hint">The PDF: pick "Save as PDF" in the print window. The page: one .html file to attach to an email, it opens offline, on a phone too.</p>
-            {said && <p className="share-said" role="status">{said}</p>}
+            {said && <p className="share-said bad" role="status">{said}</p>}
           </div>
           <div className="share-actions">
             <button className="primary" disabled={!ready} onClick={() => printPage(page())}><FileText size={15} /> Download PDF</button>
             <button className="ghost" disabled={!ready} onClick={download}><Download size={15} /> Download page</button>
-            <button className="ghost" disabled={!ready} onClick={copyLink} title="The link is not online yet: send the page or the PDF"><Link2 size={15} /> Copy link</button>
-            <p className="share-offline">The link is not online yet: send the page or the PDF.</p>
+            <button className="ghost" disabled={!ready} onClick={copyLink} title="The share as it is now, inside the link: it does not follow the board"><Link2 size={15} /> Snapshot link</button>
+            {snapped ? (
+              <p className="share-offline share-said" role="status">
+                Snapshot link copied: a frozen copy of it as it is now, inside the link. It does not follow the board.
+                {opened && <> <a href={opened} target="_blank" rel="noopener">Open it here <ExternalLink size={12} /></a></>}
+              </p>
+            ) : <p className="share-offline">Snapshot link: a copy as it is now, inside the link. For a link that follows the board, Share online above.</p>}
           </div>
         </div>
         <div className="share-preview" aria-label="Preview">

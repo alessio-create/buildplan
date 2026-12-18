@@ -75,7 +75,7 @@ export function withLock<T>(fn: () => T): T {
 }
 
 /** Write one file whole: nobody ever reads half of it. The temp file is this process's own; a rename Windows refuses while another process reads is retried. */
-function writeWhole(file: string, text: string | Uint8Array) {
+export function writeWhole(file: string, text: string | Uint8Array) {
   const tmp = `${file}.${process.pid}.tmp`;
   writeFileSync(tmp, text);
   for (let i = 0; ; i++) {
