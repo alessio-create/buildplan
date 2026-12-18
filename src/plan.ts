@@ -178,7 +178,8 @@ export function plan(ws: { name: string; hoursADay?: number; rate?: number; paym
   const waiting = rows.filter((r) => !NOW.test(column(r.card)) && !DONE.test(column(r.card)));
   const late = waiting.filter((r) => r.start < options.today), ahead = waiting.filter((r) => r.start >= options.today);
   const first = ahead.reduce<string | undefined>((a, r) => (!a || r.start < a ? r.start : a), undefined);
-  const next = [...late.map((r) => step(r.card, { late: true })), ...doing.map((c) => step(c, { now: true })), ...ahead.filter((r) => r.start === first).map((r) => step(r.card))].slice(0, 8);
+  // At most 8 lines; late work takes at most 4 of them, so what is under way always shows too.
+  const next = [...late.slice(0, 4).map((r) => step(r.card, { late: true })), ...doing.map((c) => step(c, { now: true })), ...ahead.filter((r) => r.start === first).map((r) => step(r.card))].slice(0, 8);
   const rate = ws.rate ?? 0, shares = ws.payments ?? [];
   const hours = cents(billed.reduce((n, c) => n + c.hours!, 0)), total = cents(hours * rate);
   return {

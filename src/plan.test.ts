@@ -379,3 +379,17 @@ test('review 6: a milestone card\'s title loses its Milestone: / Traguardo: wher
   assert.ok(p.questions.some((q) => q.title === 'Milestones review'), 'a title that only starts with the word keeps it');
   assert.ok(!/milestone:|traguardo\./i.test(JSON.stringify(p)), JSON.stringify(p));
 });
+
+test('review 7: many late cards never push the work in progress out of the next steps', () => {
+  const b = site();
+  const queue = b.columns.find((c) => c.name === 'In coda')!.id, doing = b.columns.find((c) => c.name === 'In corso')!.id;
+  for (let i = 0; i < 10; i++) {
+    applyOp(b, { kind: 'addCard', columnId: queue, title: `Late ${i}`, id: `late${String(i).padStart(4, '0')}` });
+    applyOp(b, { kind: 'card', cardId: `late${String(i).padStart(4, '0')}`, hours: 2, days: 1 });
+  }
+  applyOp(b, { kind: 'addCard', columnId: doing, title: 'Under way', id: 'doin1111' });
+  const p = plan({ name: 'S' }, b, { today: '2027-02-01', lang: 'en' });
+  assert.ok(p.next.some((s) => s.title === 'Under way' && s.now), `in progress missing: ${p.next.map((s) => s.title).join(', ')}`);
+  assert.ok(p.next.some((s) => s.late), 'late work still listed');
+  assert.ok(p.next.length <= 8);
+});
