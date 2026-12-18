@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -41,16 +41,29 @@ store.changeBoard(ws.id, board.id, { kind: 'card', cardId: 'card0001', hours: 8,
 /** Every word anyone can read in the remote: its files at every commit, its commit messages and authors. */
 const everything = () => git(remote, 'log', '--all', '-p', '--format=%an %ae %cn %ce %s %b');
 const fileIn = (id: string) => join(shares.CLONE, 's', `${id}.json`);
-const files = () => git(remote, 'ls-tree', '-r', '--name-only', 'main').trim().split('\n').filter(Boolean);
-const commits = () => Number(git(remote, 'rev-list', '--all', '--count').trim());
+const files = (repo = remote) => git(repo, 'ls-tree', '-r', '--name-only', 'main').trim().split('\n').filter(Boolean);
+const commits = (repo = remote) => Number(git(repo, 'rev-list', '--all', '--count').trim());
+const tip = () => git(remote, 'rev-parse', 'main').trim();
+/** The publisher's git dir: a clone's .git, or the bare repo itself. */
+const gitDir = () => (existsSync(join(shares.CLONE, '.git')) ? join(shares.CLONE, '.git') : shares.CLONE);
 const registry = () => JSON.parse(readFileSync(shares.REGISTRY, 'utf8')) as { id: string; stopped?: string; note?: string; lastError?: string }[];
-/** A pre-push hook in the publisher's clone, run once: `body` is shell. */
-function hookOnce(body: string) {
+/** A hook in the publisher's repo (pre-push unless named), run once: `body` is shell. */
+function hookOnce(body: string, name = 'pre-push') {
   const mark = slash(join(home, `hook-${Date.now()}`));
-  mkdirSync(join(shares.CLONE, '.git', 'hooks'), { recursive: true });
-  writeFileSync(join(shares.CLONE, '.git', 'hooks', 'pre-push'), `#!/bin/sh\nunset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE\n[ -f "${mark}" ] && exit 0\ntouch "${mark}"\n${body}\n`);
+  mkdirSync(join(gitDir(), 'hooks'), { recursive: true });
+  writeFileSync(join(gitDir(), 'hooks', name), `#!/bin/sh\nunset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE\n[ -f "${mark}" ] && exit 0\ntouch "${mark}"\n${body}\n`);
 }
-const unhook = () => rmSync(join(shares.CLONE, '.git', 'hooks', 'pre-push'), { force: true });
+const unhook = (name = 'pre-push') => rmSync(join(gitDir(), 'hooks', name), { force: true });
+/**
+ * `code` run in another process with its own BUILDPLAN_HOME `name` (another computer, or another folder): `store` and
+ * `shares` in scope, its result back as JSON.
+ */
+function elsewhere(name: string, code: string, repo = remote) {
+  const f = join(home, `${name}-${Date.now()}.mjs`), url = (m: string) => JSON.stringify(new URL(m, import.meta.url).href);
+  writeFileSync(f, `const store = await import(${url('../server/store.ts')});\nconst shares = await import(${url('../server/shares.ts')});\nconsole.log(JSON.stringify(await (async () => { ${code} })()));\n`);
+  const out = execFileSync(process.execPath, [f], { encoding: 'utf8', env: { ...process.env, BUILDPLAN_HOME: join(home, name), BUILDPLAN_SHARES_REPO: repo } });
+  return JSON.parse(out.trim().split('\n').pop()!);
+}
 
 test('a share goes online sealed: random name, "update", nothing of the board readable; the key only in the registry', async () => {
   const made = await shares.createShare({ ws: ws.id, board: board.id, kind: 'plan', lang: 'en', withBoard: true });
@@ -124,11 +137,11 @@ test('finding 2: every commit is the noreply author and committer, whatever the 
   const [plan] = shares.listShares(ws.id, board.id);
   store.changeBoard(ws.id, board.id, { kind: 'card', cardId: 'card0002', days: 5 });
   let got = await shares.updateShare(plan.id);
-  if (got.lastError) got = await shares.updateShare(plan.id);
+  if (got.lastError || !got.changed) got = await shares.updateShare(plan.id); // refused, or someone pushed first: the next round
   unhook();
   assert.equal(got.lastError, undefined);
   assert.equal(git(remote, 'log', '-1', '--format=%an <%ae>|%cn <%ce>', 'main').trim(), `${NOREPLY}|${NOREPLY}`);
-  assert.ok(!/foreign/i.test(everything()), 'the global identity is in the repo');
+  assert.ok(!/Foreign Person|foreign@example/i.test(everything()), 'the global identity is in the repo');
   assert.equal(git(shares.CLONE, 'config', '--local', 'user.email').trim(), '265592666+alessio-create@users.noreply.github.com');
 });
 
@@ -157,7 +170,7 @@ test('finding 6: a git error never carries the credentials of a URL into the reg
 
 test('finding 3: a broken clone is deleted and cloned again', async () => {
   const [plan] = shares.listShares(ws.id, board.id);
-  writeFileSync(join(shares.CLONE, '.git', 'HEAD'), 'garbage\n');
+  writeFileSync(join(gitDir(), 'HEAD'), 'garbage\n');
   store.changeBoard(ws.id, board.id, { kind: 'card', cardId: 'card0002', days: 8 });
   const got = await shares.updateShare(plan.id);
   assert.equal(got.lastError, undefined);
@@ -165,7 +178,7 @@ test('finding 3: a broken clone is deleted and cloned again', async () => {
   assert.equal(commits(), 1);
 });
 
-test('finding 5: a deleted board or workspace stops its shares by itself: the file goes, the registry says why', async () => {
+test('finding 5: a deleted board or workspace stops its shares by itself after 24 hours: the file goes, the registry says why', async (t) => {
   const other = store.createBoard(ws.id, 'Other');
   const a = await shares.createShare({ ws: ws.id, board: other.id, kind: 'board', lang: 'en', withBoard: true });
   const gone = store.createWorkspace('Gone');
@@ -175,11 +188,16 @@ test('finding 5: a deleted board or workspace stops its shares by itself: the fi
   store.deleteBoard(ws.id, other.id);
   store.deleteWorkspace(gone.id);
   await shares.updateShare(a.id);
+  for (const id of [a.id, b.id]) assert.ok(files().includes(`s/${id}.json`), 'taken offline before 24 hours');
+  const since = (registry().find((x) => x.id === a.id) as { missingSince?: string }).missingSince!;
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse(since) + 24 * 3_600_000 });
+  await shares.updateShare(a.id);
+  t.mock.timers.reset();
   for (const id of [a.id, b.id]) {
     assert.ok(!files().includes(`s/${id}.json`), 'its file is still online');
     const r = registry().find((x) => x.id === id)!;
     assert.ok(r.stopped, 'the registry does not say it stopped');
-    assert.match(r.note ?? '', /deleted/);
+    assert.match(r.note ?? '', /24 hours/);
     assert.equal(r.lastError, undefined);
   }
   assert.deepEqual(shares.listShares(ws.id, other.id), []);
@@ -221,4 +239,118 @@ test('offline: the error is kept on the share and the next round sends it', asyn
   assert.deepEqual(shares.listShares(ws.id, board.id), []);
   assert.deepEqual(files().filter((f) => f.startsWith('s/')), [], 'no share left online');
   assert.equal(commits(), 1);
+});
+
+// ---------- Second review: the remote, not this registry, is what is online ----------
+
+/** A Board share of a new board in another BUILDPLAN_HOME, made there: its id, workspace and board. */
+const theirShare = (name: string, repo = remote): { id: string; ws: string; board: string; error?: string } => elsewhere(name, `
+  const w = store.createWorkspace('Theirs'), b = store.createBoard(w.id, 'Their board');
+  const e = await shares.createShare({ ws: w.id, board: b.id, kind: 'board', lang: 'en', withBoard: true });
+  return { id: e.id, error: e.lastError, ws: w.id, board: b.id };`, repo);
+
+let theirs: { id: string; ws: string; board: string };
+test('review 2, finding 2: two registries publishing to one remote both keep their files, in 1 commit', async () => {
+  const made = theirShare('their-home');
+  assert.equal(made.error, undefined);
+  theirs = made;
+  const mine = await shares.createShare({ ws: ws.id, board: board.id, kind: 'plan', lang: 'en', withBoard: true });
+  assert.equal(mine.lastError, undefined);
+  assert.ok(files().includes(`s/${mine.id}.json`));
+  assert.ok(files().includes(`s/${theirs.id}.json`), 'our push wiped the share of the other registry');
+  assert.equal(commits(), 1);
+  // They change their board: ours stays online too.
+  const got = elsewhere('their-home', `
+    const b = store.readWorkspace('${theirs.ws}').boards.find((x) => x.id === '${theirs.board}');
+    store.changeBoard('${theirs.ws}', '${theirs.board}', { kind: 'addCard', columnId: b.columns[0].id, title: 'More' });
+    return await shares.updateShare('${theirs.id}');`);
+  assert.equal(got.changed, true);
+  assert.ok(files().includes(`s/${mine.id}.json`) && files().includes(`s/${theirs.id}.json`), 'their push wiped ours');
+  assert.equal(commits(), 1);
+});
+
+test('review 2, finding 3: the viewer published with an empty registry keeps every share online', async () => {
+  const before = files().filter((f) => f.startsWith('s/'));
+  assert.ok(before.length >= 1);
+  const from = join(home, 'dist-viewer-2');
+  mkdirSync(join(from, 'assets'), { recursive: true });
+  writeFileSync(join(from, 'viewer.html'), '<!doctype html><title>viewer 2</title>');
+  writeFileSync(join(from, 'assets', 'v2.js'), 'console.log(2)');
+  elsewhere('empty-home', `await shares.publishViewer(${JSON.stringify(from)}); return 1;`);
+  assert.deepEqual(files().filter((f) => f.startsWith('s/')), before, 'the viewer took shares offline');
+  assert.equal(git(remote, 'show', 'main:index.html'), '<!doctype html><title>viewer 2</title>');
+  assert.ok(files().includes('assets/v2.js') && !files().includes('assets/v.js'), 'the old viewer files stay');
+  assert.equal(commits(), 1);
+});
+
+test('review 2, finding 1: someone pushing between our fetch and our push keeps their push; the next round sends ours', async () => {
+  const other = 'cafe'.repeat(8);
+  hookOnce(`cd "${slash(seed)}" && git fetch -q origin && git reset -q --hard origin/main && mkdir -p s && printf '{}' > s/${other}.json && git add -A && git -c user.name=t -c user.email=t@t commit -q -m other && git push -q -f origin HEAD:main`, 'post-index-change');
+  const [plan] = shares.listShares(ws.id, board.id);
+  store.changeBoard(ws.id, board.id, { kind: 'card', cardId: 'card0002', days: 9 });
+  const lost = await shares.updateShare(plan.id);
+  unhook('post-index-change');
+  assert.equal(git(remote, 'log', '-1', '--format=%s', 'main').trim(), 'other', 'a blind force over their push');
+  assert.ok(files().includes(`s/${other}.json`));
+  assert.equal(lost.changed, false);
+  assert.equal(lost.lastError, undefined, 'a lost race is not an error');
+  const next = await shares.updateShare(plan.id);
+  assert.equal(next.changed, true);
+  assert.equal(next.lastError, undefined);
+  for (const id of [other, plan.id, theirs.id]) assert.ok(files().includes(`s/${id}.json`), id);
+  assert.equal(commits(), 1);
+});
+
+test('review 2, finding 1: a lock taken from us before the push aborts it', async () => {
+  const [plan] = shares.listShares(ws.id, board.id);
+  const before = tip();
+  hookOnce(`printf '999 someone-else' > "${slash(LOCK)}"`, 'post-index-change');
+  store.changeBoard(ws.id, board.id, { kind: 'card', cardId: 'card0002', days: 10 });
+  const got = await shares.updateShare(plan.id);
+  unhook('post-index-change');
+  const held = readFileSync(LOCK, 'utf8');
+  rmSync(LOCK);
+  assert.equal(tip(), before, 'pushed with a lock it no longer held');
+  assert.equal(got.changed, false);
+  assert.equal(held, '999 someone-else');
+  assert.equal((await shares.updateShare(plan.id)).changed, true);
+});
+
+test('review 2, finding 4: a workspace file missing for a round keeps the share online; missing over 24 hours stops it', async (t) => {
+  const [plan] = shares.listShares(ws.id, board.id);
+  const file = join(process.env.BUILDPLAN_HOME!, 'workspaces', `${ws.id}.json`), away = `${file}.away`;
+  const blob = () => git(remote, 'rev-parse', `main:s/${plan.id}.json`).trim();
+  const was = blob();
+  const mine = () => registry().find((x) => x.id === plan.id) as { stopped?: string; note?: string; lastError?: string; missingSince?: string };
+  renameSync(file, away); // a sync placeholder, a restore, an undo
+  await shares.updateShare(plan.id);
+  assert.ok(files().includes(`s/${plan.id}.json`), 'taken offline at once');
+  assert.equal(blob(), was, 'its online file changed');
+  assert.equal(mine().stopped, undefined, 'stopped at once');
+  assert.ok(mine().missingSince);
+  assert.match(mine().lastError ?? '', /24 hours/);
+  renameSync(away, file);
+  await shares.updateShare(plan.id);
+  assert.equal(mine().missingSince, undefined, 'back: missingSince stays');
+  assert.equal(mine().lastError, undefined);
+  renameSync(file, away);
+  await shares.updateShare(plan.id);
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse(mine().missingSince!) + 24 * 3_600_000 + 60_000 });
+  await shares.updateShare(plan.id);
+  t.mock.timers.reset();
+  renameSync(away, file);
+  assert.ok(!files().includes(`s/${plan.id}.json`), 'still online after 24 hours missing');
+  assert.ok(mine().stopped);
+  assert.match(mine().note ?? '', /24 hours/);
+  assert.ok(files().includes(`s/${theirs.id}.json`));
+});
+
+test('review 2, finding 5: an empty remote (no commit) gets its first publish', async () => {
+  const empty = join(home, 'empty.git');
+  git(home, 'init', '-q', '--bare', '-b', 'main', empty);
+  const first = theirShare('first-home', empty);
+  assert.equal(first.error, undefined);
+  assert.ok(files(empty).includes(`s/${first.id}.json`));
+  assert.ok(files(empty).includes('README.md'));
+  assert.equal(commits(empty), 1);
 });
