@@ -481,6 +481,7 @@ export default function App() {
               {(close) => (
                 <BoardMenu close={close} list={list} error={listError} open={open} onShown={() => { refresh(); }} onOpen={setOpen}
                   onRenameWorkspace={(ws, name) => act(() => api.renameWorkspace(ws, name))}
+                  onContactWorkspace={(ws, contact) => act(() => api.contactWorkspace(ws, contact))}
                   onPriceWorkspace={(ws, rate, payments, hours) => act(async () => { await api.priceWorkspace(ws, rate, payments, hours); if (ws === open?.ws) { setRate(rate); setPerDay(hours); } })}
                   onRenameBoard={(ws, b, name) => act(() => api.renameBoard(ws, b, name))}
                   onNewWorkspace={newWorkspace} onNewBoard={newBoard} onAskDelete={askDelete} onDuplicateBoard={duplicateBoard} board={board} onOp={change}

@@ -28,7 +28,15 @@ interface Workspace {
   rate: number;               // € per hour, e.g. 55
   payments: number[];         // shares of the total, e.g. [30, 40, 30]
   hoursADay?: number;         // hours of work in a day, more than 0 and at most 24 (none: 8): a card with hours and no days lasts ceil(hours / hoursADay)
+  contact?: Contact;          // since phase 18: how this workspace's clients reach its owner; none: no Request a change on its shares
   boards: Board[];
+}
+
+// src/contact.ts. Saved through checkContact (PATCH /api/workspaces/<id> { contact }): each optional, all empty = none.
+interface Contact {
+  name?: string;              // at most 80 characters: "Prepared by" on the cover
+  whatsapp?: string;          // "+393331234567": a + and 8 to 15 digits (E.164), spaces and dashes typed are dropped
+  email?: string;             // an address with no space, quote, bracket, colon or slash; at most 254 characters
 }
 
 interface Board {
@@ -125,6 +133,10 @@ interface OnlineShare {
 // s/<id>.json in the shares repo, all anyone can see:
 interface SealedFile { v: 1; iv: string; data: string }   // base64url; data = AES-GCM(JSON of Online)
 
+// Since phase 18 every share (each kind and the bundle, src/share.ts Head) may carry the workspace's contact, checked
+// again by shareContact whatever kind's sanitizer reads it: { name?: string (≤ 80, no control characters); whatsapp?:
+// string (digits only, 8 to 15, what wa.me takes); email?: string }. None: the page has no Request a change.
+
 // What is inside, once the link's key opens it:
 interface Online {
   share: Share;                                // src/share.ts, checked by its kind's sanitizer when read
@@ -138,7 +150,7 @@ Default columns of a new software board (the ticket flow Alessio chose on 16/12)
 
 ## Phases
 
-Each phase is one pull request into `main`, with typecheck, tests and a look in a real browser. Alessio merges. Phases 1 to 9 are 0.1.0 (17/12/2026, [CHANGELOG.md](../CHANGELOG.md)); phase 10 is for daily use, after it; phase 11 adds the plan (Gantt and Document views) and labels you manage; phase 12 shares any view; phase 13 puts a share online, following the board; phase 15 structures the plan and sends several views in one share; phase 16 fixes the four views and gives them one filter bar; phase 17 makes the Kanban faster (quick edit, archive, several cards at once) and moves the Agents panel into the menu.
+Each phase is one pull request into `main`, with typecheck, tests and a look in a real browser. Alessio merges. Phases 1 to 9 are 0.1.0 (17/12/2026, [CHANGELOG.md](../CHANGELOG.md)); phase 10 is for daily use, after it; phase 11 adds the plan (Gantt and Document views) and labels you manage; phase 12 shares any view; phase 13 puts a share online, following the board; phase 15 structures the plan and sends several views in one share; phase 16 fixes the four views and gives them one filter bar; phase 17 makes the Kanban faster (quick edit, archive, several cards at once) and moves the Agents panel into the menu; phase 18 lets a client ask for a change in one tap and gives the shared page a cover.
 
 | # | Phase | Done when | Status |
 |---|---|---|---|
@@ -159,6 +171,7 @@ Each phase is one pull request into `main`, with typecheck, tests and a look in 
 | 15 | **A structured plan, several views in one share, tabs you order and rename**: the plan's sections from the board (a description, the board's own or written from it; key figures; a timeline by phase; milestones; the phases with their activities; what the client does; open questions; price and payments only with the Document's Prices on, the proposal's rate, 30 / 40 / 30 split and warranty; next steps), English or Italian, A4 black on white; the proposal out of Share (its links and online shares still open); "What to send" as checkboxes, several views as one `bundle` share (each view checked by its kind's sanitizer) with a tab per view in the preview, the downloaded page (CSS only), the PDF (each view on its own pages), the snapshot link and online (What changed by view, the tab in the address `&v=`); view tabs dragged or moved with Alt + arrows, renamed with a double click | no internal data in any bundle, prices only with Prices on, the old links, the plan's sections, tab order kept, a bundle sealed, diffed and published (`npm run check`); a p15 browser suite at 1366 and 390 plus phases 10 to 13 (13 against a local repo); design review. After the merge: `npm run shares:viewer` | in review |
 | 16 | **Four fixed views, one filter bar**: every board has exactly a Kanban, a Gantt, a Dashboard and a Plan (Kanban, Gantt, Dashboard, Plan on a new board, MCP `create_board` and a duplicate), named by their kind, ordered by dragging a tab or Alt + arrows; + View, Manage views, the tab's × and renaming removed, the old add / rename / delete requests refused with why; a board from before gets the missing ones on read (`fixViews`: kept views keep id, settings and order; a missing one after its default neighbour; a second of a kind dropped); one filter bar (`src/Filters.tsx`: words, Labels by group, People with Unassigned, Due, Columns, Clear) in the Kanban, the Gantt (bars hidden, "N of M") and the Dashboard, the board's, kept in the tab, never in the file or a share; the Plan without one; a view's saved filter no longer read (refused when sent), taken once into the old online Dashboard shares; a second Dashboard's tiles join the first's | his four board shapes, duplicates, reads, new boards (app, duplicate, MCP), old ops refused, the shared filter, a second Dashboard's tiles merged, old shares adopting their filter and Plan, shares unaffected (`src/views.test.ts`, `npm run check`); a p16 browser suite at 1366 and 390 plus phases 10 to 15; design review | in review |
 | 17 | **A faster Kanban, Agents in the menu** (Alessio, 18/12: his top three from the Kanban list): quick edit on the card (labels, due date, who; buttons on hover or focus, L / D / W, the card menu on a phone; the card op, in the activity); Archive instead of Delete (`Board.archived`, the Archived list in the board menu with find, Restore, Delete for good with Undo; off every view and share; waits on an archived card kept and ignored); several cards selected (Shift / Ctrl + click, Space, long press) and moved, labelled, given, dated or archived as one `batch` with one Undo; MCP `archive_card` / `restore_card`; the Agents panel under New workspace, out of Display | archive, restore, delete for good, the waits, views and shares without archived cards, old files, a batch with its Undo, quick-edit ops, the MCP pair (`src/archive.test.ts`, `npm run check`); a p17 browser suite at 1366 and 390 plus phases 10 to 16 (13 against a local repo); design review | in review |
+| 18 | **Request a change, a cover for the shared page** (Alessio, 18/12: «both, with the request-a-change button opening WhatsApp or Email based on the user who owns the workspace»): Contact for clients per workspace (name, WhatsApp in international format, email; validated in the app and on the server; old files none); the contact in every share kind and the bundle (digits only, a valid email, capped; old links none); a cover above the page and its tabs (project, client, Prepared by, the date or Updated, Request a change), black on white on paper; Ask for a change on a plan's activity, phase and milestone, a board's card, a Gantt's bar and phase, opening wa.me or mailto with a short message in the share's language, "WhatsApp · Email" when both, no button with neither, hidden on paper; online shares republish on a contact change. Client comments coming back into Buildplan: phase 19 | contact validation, old files, sanitizers on forged links, the message per item kind in English and Italian with its encoding, no contact no button, an online share republished on a contact change (`src/contact.test.ts`, `src/shares.test.ts`, `npm run check`); a p18 browser suite at 1366 and 390 plus phases 10 to 17 (13 against a local repo); design review. After the merge: `npm run shares:viewer` | in review |
 
 Direction from Alessio on 16/12/2026: simple like kan.bn, only the kanban and task management; agents work on the boards and leave comments as they do today through the script.
 

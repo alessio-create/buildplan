@@ -483,19 +483,12 @@ dialog.share-back { background: rgba(0, 0, 0, 0.62); }
   .share { scroll-padding-bottom: 170px; } /* what gets focus is never under the sticky buttons */
   .share-preview { overflow: visible; }
 }
-/* The page a share link opens (#share=, and the older #proposal= and #plan=): the share on the page's own scroll, a print button above it. */
-.pp-page { --pb-top: 65px; min-height: 100%; background: #0f0f0f; } /* a bundle's tabs stick under the bar */
-.pp-bar {
-  position: sticky; top: 0; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; max-width: 880px; margin: 0 auto; padding: 12px 16px;
-  border-bottom: 1px solid var(--line); background: #0f0f0f;
-}
-.pp-bar button { display: inline-flex; align-items: center; gap: 6px; height: 40px; padding: 0 14px; border-radius: 10px; border: 0; background: var(--text); color: var(--bg); font-size: 14px; font-weight: 600; }
+/* The page a share link opens (#share=, and the older #proposal= and #plan=): the share on the page's own scroll, its cover (proposal.css) with the print button. */
+.pp-page { min-height: 100%; background: #0f0f0f; }
 .pp-broken { max-width: 560px; margin: 0 auto; padding: 64px 24px; font-size: 16px; line-height: 1.5; }
 .pp-broken p { margin: 0 0 20px; }
 .pp-retry { display: inline-flex; align-items: center; gap: 6px; height: 40px; padding: 0 14px; border-radius: 10px; border: 1px solid var(--line-strong); background: transparent; font-size: 14px; font-weight: 600; }
-/* An online share (src/viewer.tsx): when it was last updated, in the bar; what changed, by date, above the page. */
-.pp-updated { margin: 0 auto 0 0; font-size: 13px; color: var(--muted); }
-.pp-updated time { color: var(--text); font-weight: 600; }
+/* An online share (src/viewer.tsx): what changed, by date, above the page. */
 .pp-changes { max-width: 880px; margin: 0 auto; padding: 28px 40px 4px; }
 .pp-changes h2 { margin: 0 0 12px; font: 600 12px/1 'JetBrains Mono Variable', ui-monospace, monospace; letter-spacing: 0.12em; text-transform: uppercase; color: #9a9a9a; }
 .pp-changes ol, .pp-changes ul { margin: 0; padding: 0; list-style: none; }
@@ -506,8 +499,6 @@ dialog.share-back { background: rgba(0, 0, 0, 0.62); }
 .pp-changes time { color: #9a9a9a; font-variant-numeric: tabular-nums; }
 .pp-more { margin-top: 10px; padding: 6px 0; border: 0; background: none; color: var(--text); font-size: 13.5px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
 @media (max-width: 600px) {
-  .pp-bar { position: static; } /* on a phone the bar would take a seventh of the screen all the time */
-  .pp-page { --pb-top: 0px; }
   .pp-changes { padding: 20px 18px 0; }
   .pp-changes > ol > li { grid-template-columns: minmax(0, 1fr); }
 }

@@ -3,10 +3,13 @@
 // sends it by one of the outputs: the PDF (printed from a page of its own, so nothing of the app comes along), the
 // downloaded page (its HTML and CSS, no script, no request), the link (#share=, opened by SharePage; the older #proposal=
 // and #plan= too) or an online share that follows the board (OnlineShares, server/shares.ts; the page that opens it is
-// src/viewer.tsx). Several views go as one page with a tab per view (BundleView). ProposalView draws a proposal, in
+// src/viewer.tsx). Several views go as one page with a tab per view (BundleView). Every client page (Shared) opens with
+// a cover: the project, the client, who prepared it, the date, and Request a change (src/Ask.tsx, phase 18). ProposalView draws a proposal, in
 // Italian, for the links and online shares made before the proposal left Share; the plan's PlanView is in Plan.tsx; the
 // other kinds are drawn here.
 import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode, type Ref } from 'react';
+import { Ask, AskFrom } from './Ask.tsx';
+import { ASK_TEXT } from './contact.ts';
 import { ChartGantt, ChartPie, Check, Columns3, Copy, Download, ExternalLink, FileText, Globe, Link2, RefreshCw, X } from 'lucide-react';
 import { StartDate, asModal } from './Bar.tsx';
 import { api, online } from './boards.ts';
@@ -31,8 +34,11 @@ const dueDay = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString(
 const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 type Column = { name: string; color: string; cards: { title: string; labels: { name: string; color: string }[]; due?: string; done?: number; items?: number }[] };
-/** A board read-only: its columns side by side, each card with its labels (and in a board share its due date and checklist count). */
-function Columns({ cols }: { cols: Column[] }) {
+/**
+ * A board read-only: its columns side by side, each card with its labels (and in a board share its due date and checklist
+ * count, and Ask for a change: `ask`).
+ */
+function Columns({ cols, ask }: { cols: Column[]; ask?: boolean }) {
   return (
     <div className="pp-board">
       {cols.map((c, i) => (
@@ -47,6 +53,7 @@ function Columns({ cols }: { cols: Column[] }) {
               {(k.due || k.items) && (
                 <p className="pp-card-meta">{k.due && <span>Due {dueDay(k.due)}</span>}{k.items ? <span>{k.done} of {k.items} steps done</span> : null}</p>
               )}
+              {ask && <Ask icon end about={{ lang: 'en', view: 'Board', item: k.title, due: k.due }} />}
             </div>
           ))}
         </div>
@@ -163,7 +170,7 @@ function TimelineView({ s, ref }: { s: GanttShare; ref?: Ref<HTMLElement> }) {
       </Head>
       <section className="pp-sec">
         <h2>The work over time</h2>
-        {bars ? <Gantt groups={s.phases} lang="en" /> : <p className="pp-lead">No activity has its length yet.</p>}
+        {bars ? <Gantt groups={s.phases} lang="en" asks="Timeline" /> : <p className="pp-lead">No activity has its length yet.</p>}
         {s.undated > 0 && <p className="pp-note">{count(s.undated, 'activity has', 'activities have')} no dates yet: {s.undated === 1 ? 'it is' : 'they are'} not on the timeline.</p>}
       </section>
       <footer className="pp-foot">Timeline prepared with Buildplan.</footer>
@@ -180,7 +187,7 @@ function BoardShareView({ s, ref }: { s: BoardShare; ref?: Ref<HTMLElement> }) {
       <Head eyebrow="Board" s={s} figures={[['Cards', cards.length], ['Columns', s.columns.length], ['Steps done', items ? `${done} of ${items}` : 'None yet']]}>
         <p className="pp-lead">The work as it is organised today, column by column.</p>
       </Head>
-      <section className="pp-sec pp-sec-cols"><Columns cols={s.columns} /></section>
+      <section className="pp-sec pp-sec-cols"><Columns cols={s.columns} ask /></section>
       <footer className="pp-foot">Board shared from Buildplan.</footer>
     </article>
   );
@@ -271,6 +278,36 @@ function BundleView({ s, ref, open, onPick }: { s: BundleShare; ref?: Ref<HTMLEl
       </div></div>
       <div className="pb-views">{s.views.map((v) => <ShareView key={v.kind} s={v} />)}</div>
     </section>
+  );
+}
+
+/**
+ * The client's page: the cover (the project, the client, "Prepared by" the workspace's contact, `stamp` or the share's
+ * date, `actions` and Request a change), `children` (an online share's What changed), then the share. What the Share
+ * dialog previews, the downloaded page and the PDF hold, and the viewer shows. Inside it every item can Ask for a change.
+ */
+export function Shared({ s, ref, open, onPick, stamp, actions, children }: {
+  s: Share; ref?: Ref<HTMLDivElement>; open?: string; onPick?: (kind: ViewKind) => void; stamp?: ReactNode; actions?: ReactNode; children?: ReactNode;
+}) {
+  const lang = shareLang(s), T = ASK_TEXT[lang];
+  return (
+    <AskFrom value={{ board: s.board, client: s.client, contact: s.contact }}>
+      <div className="pp-shared" ref={ref}>
+        <header className="pp-cover" lang={lang}>
+          <div className="pp-cover-text">
+            <p className="pp-cover-title">{s.board}</p>
+            <p className="pp-cover-meta">
+              <span>{s.client}</span>
+              {s.contact?.name && <span>{T.by(s.contact.name)}</span>}
+              {stamp ? <span className="pp-updated">{stamp}</span> : s.date && <span>{dayText(s.date, lang)}</span>}
+            </p>
+          </div>
+          <div className="pp-cover-acts">{actions}<Ask main about={{ lang, view: shareName(s) }} /></div>
+        </header>
+        {children}
+        <ShareView s={s} open={open} onPick={onPick} />
+      </div>
+    </AskFrom>
   );
 }
 
@@ -497,7 +534,7 @@ export function ShareDialog({ ws, board, view, onOp, onClose }: { ws: string; bo
   // way by the server (server/shares.ts), from the options picked here, every time its board changes.
   const s = useMemo(() => (w && kinds.length ? buildViews(kinds, w, board, { today, start, lang, withBoard: false, dashboard, prices }) : null),
     [w, kinds.join(), board, today, start, lang, dashboard, prices]); // eslint-disable-line react-hooks/exhaustive-deps
-  const preview = useRef<HTMLElement>(null);
+  const preview = useRef<HTMLDivElement>(null);
   const [opened, setOpened] = useState(''); // the last link, to open it here
   const [snapped, setSnapped] = useState(0); // Snapshot links copied: says so where the button is
   useEffect(() => { setOpened(''); setSaid(''); setSnapped(0); }, [s]);
@@ -510,6 +547,7 @@ export function ShareDialog({ ws, board, view, onOp, onClose }: { ws: string; bo
   const page = () => {
     const el = preview.current!.cloneNode(true) as HTMLElement;
     el.querySelectorAll('input.pb-pick').forEach((r, i) => r.toggleAttribute('checked', i === 0));
+    el.querySelectorAll('details').forEach((d) => d.removeAttribute('open'));
     return pageHtml(shareTitle(s!), shareLang(s!), el.outerHTML, fonts!);
   };
   const download = () => {
@@ -528,6 +566,10 @@ export function ShareDialog({ ws, board, view, onOp, onClose }: { ws: string; bo
 
   const views = !s ? [] : s.kind === 'bundle' ? s.views : [s];
   const notes = !w ? [] : views.flatMap((v) => notesOf(v, board, w).filter(Boolean).map((n, i) => (views.length > 1 && i === 0 ? <><b>{NAME[v.kind as ViewKind]}:</b> {n}</> : n)));
+  // Request a change (phase 18): where it goes, or how to add it.
+  const via = [w?.contact?.whatsapp && `WhatsApp ${w.contact.whatsapp}`, w?.contact?.email].filter(Boolean).join(' or ');
+  if (w) notes.push(via ? `Request a change opens ${via}, with the item written in: the workspace's Contact for clients, in the menu.`
+    : 'No Request a change on the page: add a WhatsApp number or an email in the workspace\'s Contact for clients, in the menu.');
 
   return (
     <dialog ref={asModal} className="modal-back share-back" aria-label="Share" onClose={onClose} onClick={onClose}>
@@ -583,7 +625,7 @@ export function ShareDialog({ ws, board, view, onOp, onClose }: { ws: string; bo
           </div>
         </div>
         <div className="share-preview" aria-label="Preview">
-          {s ? <ShareView key={kinds.join()} s={s} ref={preview} /> : <p className="share-hint">Reading the workspace…</p>}
+          {s ? <Shared key={kinds.join()} s={s} ref={preview} /> : <p className="share-hint">Reading the workspace…</p>}
         </div>
       </div>
     </dialog>
@@ -608,11 +650,9 @@ export function SharePage({ hash }: { hash: string }) {
   const lang = shareLang(s);
   return (
     <div className="pp-page">
-      <div className="pp-bar pp-noprint">
-        {s.date && <p className="pp-updated">{PLAN_TEXT[lang].snapshot(dayText(s.date, lang))}</p>}
-        <button onClick={() => window.print()}><FileText size={15} /> {PLAN_TEXT[lang].print}</button>
-      </div>
-      <ShareView s={s} open={viewInHash(hash)} onPick={(k) => history.replaceState(null, '', withView(location.hash, k))} />
+      <Shared s={s} open={viewInHash(hash)} onPick={(k) => history.replaceState(null, '', withView(location.hash, k))}
+        stamp={s.date && PLAN_TEXT[lang].snapshot(dayText(s.date, lang))}
+        actions={<button className="pp-print" onClick={() => window.print()}><FileText size={15} /> {PLAN_TEXT[lang].print}</button>} />
     </div>
   );
 }

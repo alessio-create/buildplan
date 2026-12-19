@@ -8,6 +8,7 @@
 // description's first paragraph; hours and euro only in the price section.
 import { applyOp, cardsIn, daysOf, hoursADay, newId, type Board, type Card, type Label, type Op } from './model.ts';
 import { A, D, N, O, S, boardSchedule, byDay, longDate, noDash, short, split, startOf } from './proposal.ts';
+import type { ShareContact } from './contact.ts';
 
 export type Lang = 'en' | 'it';
 
@@ -38,6 +39,8 @@ export interface Plan {
    * (online.ts leaves it out of what versions are compared by).
    */
   next: { title: string; start?: string; last?: string; now?: true; late?: true }[];
+  /** How the client reaches the workspace's owner: set by src/share.ts buildShare, never by plan(). */
+  contact?: ShareContact;
   /** Only with the Document's Prices on: hours and euro by phase, the total and the payments. */
   price?: { rate: number; hours: number; total: number; phases: { name: string; hours: number; euro: number }[]; payments: { share: number; when: string; euro: number }[] };
 }

@@ -3,13 +3,14 @@
 // A board's menu also makes a new board from it (Duplicate board) and, for the open board, edits its labels (Labels.tsx)
 // and opens its archived cards (ArchivedCards). Under New workspace: the Agents panel (AgentsPanel.tsx).
 import { useEffect, useRef, useState } from 'react';
-import { Archive, Copy, Ellipsis, Euro, Pencil, Plus, Search, Tag, Trash2, TriangleAlert, Undo2 } from 'lucide-react';
+import { Archive, Copy, Ellipsis, Euro, MessageSquare, Pencil, Plus, Search, Tag, Trash2, TriangleAlert, Undo2 } from 'lucide-react';
 import { asModal } from './Bar.tsx';
 import { AgentsEntry } from './AgentsPanel.tsx';
 import type { Open } from './boards.ts';
 import { fold } from './dashboard.ts';
 import Labels from './Labels.tsx';
 import { NAME_MAX, type Board, type Op, type WorkspaceInfo } from './model.ts';
+import { checkContact, type Contact } from './contact.ts';
 import './maps.css';
 
 /**
@@ -127,6 +128,37 @@ function PriceFields({ w, onSave, onDone }: { w: WorkspaceInfo; onSave: (rate: n
 }
 
 /**
+ * How this workspace's clients reach its owner (phase 18): a name, a WhatsApp number in international format and an
+ * email, each optional. Every page shared from its boards then has Request a change (src/Ask.tsx); all empty, none.
+ * Checked here as the server checks it (src/contact.ts checkContact): Save or Enter keeps it, Escape leaves it.
+ */
+function ContactFields({ w, onSave, onDone }: { w: WorkspaceInfo; onSave: (c: Contact | null) => void; onDone: () => void }) {
+  const [name, setName] = useState(w.contact?.name ?? '');
+  const [whatsapp, setWhatsapp] = useState(w.contact?.whatsapp ?? '');
+  const [email, setEmail] = useState(w.contact?.email ?? '');
+  const form = useRef<HTMLFormElement>(null);
+  useEffect(() => { form.current?.scrollIntoView({ block: 'nearest' }); }, []);
+  let why = '', c: Contact | undefined;
+  try { c = checkContact({ name, whatsapp, email }); } catch (e) { why = (e as Error).message; }
+  return (
+    <form ref={form} className="ws-price ws-contact" aria-label={`Contact for the clients of ${w.name}`}
+      onSubmit={(e) => { e.preventDefault(); if (!why) { onSave(c ?? null); onDone(); } }}
+      onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); onDone(); } }}>
+      <label>Name<input value={name} maxLength={80} placeholder="Who the client talks to" autoFocus onChange={(e) => setName(e.target.value)} /></label>
+      <label>WhatsApp<input type="tel" inputMode="tel" value={whatsapp} placeholder="+39 333 123 4567" autoComplete="off" onChange={(e) => setWhatsapp(e.target.value)} /></label>
+      <label>Email<input type="email" value={email} placeholder="name@studio.it" autoComplete="off" onChange={(e) => setEmail(e.target.value)} /></label>
+      <p className={why ? 'error' : ''} role={why ? 'alert' : undefined}>{why || (c?.whatsapp || c?.email
+        ? `Every page shared from this workspace gets Request a change, opening ${c.whatsapp && c.email ? 'WhatsApp or an email' : c.whatsapp ? 'WhatsApp' : 'an email'} with the item written in.`
+        : 'Empty: shared pages have no Request a change button.')}</p>
+      <div className="ws-price-row">
+        <button type="button" className="ghost small" onClick={onDone}>Cancel</button>
+        <button type="submit" className="primary small" disabled={!!why}>Save</button>
+      </div>
+    </form>
+  );
+}
+
+/**
  * A new board from `name`: its own name (`<name> copy` to start) and whether its cards come too. Duplicate or Enter makes
  * it, Escape leaves it. The server copies the board as it is on the disk (server/store.ts duplicateBoard).
  */
@@ -194,7 +226,7 @@ function ArchivedCards({ board, onOp, onAskDelete }: { board: Board; onOp: (op: 
 }
 
 type Act =
-  | { kind: 'ws'; id: string; mode: 'more' | 'rename' | 'price' }
+  | { kind: 'ws'; id: string; mode: 'more' | 'rename' | 'price' | 'contact' }
   | { kind: 'board'; id: string; mode: 'more' | 'rename' | 'copy' | 'labels' | 'archived' }
   | { kind: 'new-board'; ws: string }
   | { kind: 'new-ws' }
@@ -202,7 +234,8 @@ type Act =
 
 export default function BoardMenu(p: {
   close: () => void; list: WorkspaceInfo[] | null; error: string; open: Open | null; onShown: () => void;
-  onOpen: (o: Open) => void; onRenameWorkspace: (ws: string, name: string) => void; onPriceWorkspace: (ws: string, rate: number, payments: number[], hoursADay: number) => void; onRenameBoard: (ws: string, board: string, name: string) => void;
+  onOpen: (o: Open) => void; onRenameWorkspace: (ws: string, name: string) => void; onPriceWorkspace: (ws: string, rate: number, payments: number[], hoursADay: number) => void;
+  onContactWorkspace: (ws: string, contact: Contact | null) => void; onRenameBoard: (ws: string, board: string, name: string) => void;
   onNewWorkspace: (name: string) => void; onNewBoard: (ws: string, name: string) => void; onAskDelete: (what: Doomed) => void;
   /** A new board in `ws` from board `from`, then opened (App). */
   onDuplicateBoard: (ws: string, from: string, name: string, cards: boolean) => void;
@@ -243,11 +276,14 @@ export default function BoardMenu(p: {
                     <div className="map-more">
                       <button className="pop-item compact" onClick={() => setAct({ kind: 'ws', id: w.id, mode: 'rename' })}><Pencil size={14} /> Rename</button>
                       <button className="pop-item compact" onClick={() => setAct({ kind: 'ws', id: w.id, mode: 'price' })}><Euro size={14} /> Rate and payments<small>{w.rate} €/h · {w.payments.join(' / ') || 'one go'} · {w.hoursADay} h a day</small></button>
+                      <button className="pop-item compact" onClick={() => setAct({ kind: 'ws', id: w.id, mode: 'contact' })}><MessageSquare size={14} /> Contact for clients<small>{
+                        [w.contact?.whatsapp && 'WhatsApp', w.contact?.email && 'Email'].filter(Boolean).join(' · ') || 'None'}</small></button>
                       <button className="pop-item compact" onClick={() => setAct({ kind: 'new-board', ws: w.id })}><Plus size={14} /> New board</button>
                       <button className="pop-item compact danger" onClick={() => ask({ kind: 'workspace', ws: w.id, name: w.name, boards: w.boards.length })}><Trash2 size={14} /> Delete workspace</button>
                     </div>
                   )}
                   {wMode === 'price' && <PriceFields w={w} onSave={(rate, payments, hours) => p.onPriceWorkspace(w.id, rate, payments, hours)} onDone={() => setAct(null)} />}
+                  {wMode === 'contact' && <ContactFields w={w} onSave={(c) => p.onContactWorkspace(w.id, c)} onDone={() => setAct(null)} />}
                 </div>
                 {w.boards.map((b) => {
                   const on = p.open?.ws === w.id && p.open.board === b.id;

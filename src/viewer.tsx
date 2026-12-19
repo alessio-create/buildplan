@@ -7,7 +7,7 @@
 import { StrictMode, useCallback, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { FileText, RotateCw } from 'lucide-react';
-import { SharePage, ShareView, withView } from './Proposal.tsx';
+import { SharePage, Shared, withView } from './Proposal.tsx';
 import { isShareLink, shareLang, shareTitle, viewInHash } from './share.ts';
 import { ONLINE_TEXT, SHARE_ID, WrongKey, unseal, type Online } from './online.ts';
 import { PLAN_TEXT, type Lang } from './plan.ts';
@@ -96,12 +96,11 @@ function OnlinePage({ hash }: { hash: string }) {
   const at = got.history[0]?.at;
   return (
     <div className="pp-page">
-      <div className="pp-bar pp-noprint">
-        {at && <p className="pp-updated">{T.updated} <time dateTime={at}>{when(at, lang)}</time></p>}
-        <button onClick={() => window.print()}><FileText size={15} /> {PLAN_TEXT[lang].print}</button>
-      </div>
-      <Changes history={got.history} lang={lang} />
-      <ShareView s={got.share} open={viewInHash(hash)} onPick={(k) => history.replaceState(null, '', withView(location.hash, k))} />
+      <Shared s={got.share} open={viewInHash(hash)} onPick={(k) => history.replaceState(null, '', withView(location.hash, k))}
+        stamp={at && <>{T.updated} <time dateTime={at}>{when(at, lang)}</time></>}
+        actions={<button className="pp-print" onClick={() => window.print()}><FileText size={15} /> {PLAN_TEXT[lang].print}</button>}>
+        <Changes history={got.history} lang={lang} />
+      </Shared>
     </div>
   );
 }

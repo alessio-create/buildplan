@@ -11,6 +11,7 @@ import {
   type Attachment, type Board, type Op, type Workspace, type WorkspaceInfo,
 } from '../src/model.ts';
 import { agentOf, isAgent, type AgentId, type AgentSeen } from '../src/agents.ts';
+import { checkContact } from '../src/contact.ts';
 
 export { NotFound };
 
@@ -215,6 +216,11 @@ export function priceWorkspace(id: string, rate: unknown, payments: unknown, hou
     throw new Error('Hours a day are a number of hours, more than 0 and at most 24.');
   }
   change(id, (w) => { w.rate = rate; w.payments = payments as number[]; if (hoursADay !== undefined) w.hoursADay = hoursADay as number; });
+}
+/** The workspace's contact for its clients (src/contact.ts checkContact): a name, a WhatsApp number, an email; none = no button on shared pages. */
+export function contactWorkspace(id: string, raw: unknown) {
+  const c = checkContact(raw);
+  change(id, (w) => { if (c) w.contact = c; else delete w.contact; });
 }
 export function deleteWorkspace(id: string) {
   withLock(() => {

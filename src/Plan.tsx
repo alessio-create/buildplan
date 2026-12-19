@@ -7,6 +7,8 @@
 // payments (only with Prices on) and the next steps. A section with nothing in it is left out.
 import { useState, type CSSProperties, type KeyboardEvent, type Ref } from 'react';
 import { Plus } from 'lucide-react';
+import { Ask } from './Ask.tsx';
+import { ASK_TEXT } from './contact.ts';
 import { StartDate, ViewTip, deliveryMeta } from './Bar.tsx';
 import { ABOUT_MAX, applyOp, today, type Board, type Op, type View, type WorkspaceInfo } from './model.ts';
 import { PLAN_TEXT, activityOps, dayText, plan, planEuro, planNum, withFirst, type Lang, type Plan, type PlanActivity } from './plan.ts';
@@ -23,7 +25,8 @@ type Bar = { title: string; start: string; last: string; yours: boolean };
  * A timeline: a label and a bar per row on one scale, in groups (a phase's name and dot over its bars; a group with no
  * name: its bars alone, in its colour). The proposal's, the Gantt share's and the plan's (one row per phase).
  */
-export function Gantt({ groups, lang }: { groups: { name?: string; color?: string; bars: Bar[] }[]; lang: Lang }) {
+/** `asks`: the view's name on a shared page, each bar and each phase (a group with its colour) with Ask for a change (src/Ask.tsx). */
+export function Gantt({ groups, lang, asks }: { groups: { name?: string; color?: string; bars: Bar[] }[]; lang: Lang; asks?: string }) {
   const rows = groups.flatMap((g) => g.bars);
   const from = Math.min(...rows.map((t) => dayN(t.start)));
   const span = Math.max(...rows.map((t) => dayN(t.last))) + 1 - from;
@@ -36,19 +39,27 @@ export function Gantt({ groups, lang }: { groups: { name?: string; color?: strin
   const any = (yours: boolean) => rows.some((t) => t.yours === yours);
   const T = lang === 'it' ? { ours: 'Lavoro nostro', yours: 'A cura vostra' } : { ours: 'Our work', yours: 'Your activities' };
   return (
-    <div className="pp-gantt">
+    <div className={`pp-gantt${asks ? ' asks' : ''}`}>
       <div className="pp-g-row pp-g-axisrow"><span /><div className="pp-g-axis">
         {ticks.map((n) => <span key={n} style={{ left: at(n) }}>{short(new Date(n * DAY).toISOString())}</span>)}
       </div></div>
       {groups.map((g, i) => (
         <div key={i} className="pp-g-group" style={g.color ? { '--a': g.color } as CSSProperties : undefined}>
-          {g.name && <p className="pp-g-phase">{g.color && <i aria-hidden="true" />}{g.name}</p>}
+          {g.name && (
+            <div className="pp-g-phase">{g.color && <i aria-hidden="true" />}{g.name}
+              {asks && g.color && g.bars.length > 0 && <Ask icon end about={{
+                lang, view: asks, item: ASK_TEXT[lang].phase(g.name),
+                start: g.bars.reduce((a, t) => (t.start < a ? t.start : a), g.bars[0].start), last: g.bars.reduce((a, t) => (t.last > a ? t.last : a), g.bars[0].last),
+              }} />}
+            </div>
+          )}
           {g.bars.map((t, j) => (
             <div key={j} className="pp-g-row">
               <span title={t.title}>{t.title}</span>
               <div className="pp-g-track" title={`${dayText(t.start, lang)} - ${dayText(t.last, lang)}`}>
                 <i className={`pp-g-bar${t.yours ? ' yours' : ''}`} style={{ left: at(dayN(t.start)), width: `${((dayN(t.last) + 1 - dayN(t.start)) / span) * 100}%` }} />
               </div>
+              {asks && <Ask icon end about={{ lang, view: asks, item: t.title, start: t.start, last: t.last }} />}
             </div>
           ))}
         </div>
@@ -165,6 +176,7 @@ export function PlanView({ p, ref, edit }: { p: Plan; ref?: Ref<HTMLElement>; ed
         {a.steps.length > 0 && (
           <div className="pd-steps"><span>{T.steps}</span><ul>{a.steps.map((s, j) => <li key={j}>{s}</li>)}</ul></div>
         )}
+        {!edit && <Ask about={{ lang: p.lang, view: T.eyebrow, item: a.title, start: a.start, last: a.last }} />}
       </li>
     );
   };
@@ -210,6 +222,7 @@ export function PlanView({ p, ref, edit }: { p: Plan; ref?: Ref<HTMLElement>; ed
                 <span className="pd-miles-day">{m.date ? day(m.date) : T.noDates}</span>
                 <b>{m.end ? T.phaseEnd(m.title) : m.title}</b>
                 {m.end && m.date === p.end && i === p.milestones.length - 1 && <small>{T.end}</small>}
+                {!edit && <Ask end about={{ lang: p.lang, view: T.eyebrow, item: ASK_TEXT[p.lang].milestone(m.end ? T.phaseEnd(m.title) : m.title), ...(m.date && { start: m.date, last: m.date }) }} />}
               </li>
             ))}
           </ol>
@@ -221,8 +234,11 @@ export function PlanView({ p, ref, edit }: { p: Plan; ref?: Ref<HTMLElement>; ed
         {!p.phases.length && !emptyPhases.length && <p className="pp-lead">{T.none}</p>}
         {p.phases.map((f, i) => (
           <section key={i} className="pd-phase" style={{ '--a': f.color ?? 'transparent' } as CSSProperties}>
-            <h3><span className="pp-n">{String(i + 1).padStart(2, '0')}</span>{f.color && <i aria-hidden="true" />}{f.name}
-              {f.start && f.last && <small>{T.when(day(f.start), day(f.last))}</small>}</h3>
+            <div className="pd-phase-head">
+              <h3><span className="pp-n">{String(i + 1).padStart(2, '0')}</span>{f.color && <i aria-hidden="true" />}{f.name}
+                {f.start && f.last && <small>{T.when(day(f.start), day(f.last))}</small>}</h3>
+              {!edit && <Ask end about={{ lang: p.lang, view: T.eyebrow, item: ASK_TEXT[p.lang].phase(f.name), start: f.start, last: f.last }} />}
+            </div>
             <ol className="pd-acts">{f.activities.map(activity)}</ol>
             {edit && <AddActivity lang={p.lang} phase={f.labelId && f.name} billed onAdd={(a) => add(f.labelId, a)} />}
           </section>

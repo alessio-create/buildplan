@@ -472,3 +472,28 @@ test('npm run shares:viewer: a viewer folder given relative to where the command
   try { await shares.publishViewer('dist-viewer'); } finally { process.chdir(was); }
   assert.ok(files().includes('assets/v2.js'), 'the relative folder was not published');
 });
+
+test('phase 18: a change of the workspace\'s contact publishes a new version carrying it; cleared, the next one has none', async () => {
+  const w = store.createWorkspace('Contatto Rossi');
+  const b = store.createBoard(w.id, 'Sito contatto');
+  store.changeBoard(w.id, b.id, { kind: 'addCard', columnId: b.columns[0].id, title: 'Home', id: 'cardctc001' });
+  store.changeBoard(w.id, b.id, { kind: 'card', cardId: 'cardctc001', hours: 8 });
+  const made = await shares.createShare({ ws: w.id, board: b.id, kinds: ['plan', 'board'], lang: 'en', withBoard: true });
+  const key = new URLSearchParams(made.link.split('#')[1]).get('k')!;
+  const read = async () => (await unseal(JSON.parse(git(remote, 'show', `main:s/${made.id}.json`)), key)).share;
+  assert.equal((await read()).contact, undefined, 'no contact yet: none in the share');
+  assert.equal((await shares.updateShare(made.id)).changed, false);
+  store.contactWorkspace(w.id, { name: 'Alessio', whatsapp: '+39 333 123 4567', email: 'alessio@example.com' });
+  assert.equal((await shares.updateShare(made.id)).changed, true, 'the contact changed: a new version');
+  const s = await read();
+  assert.equal(s.kind, 'bundle');
+  assert.deepEqual(s.contact, { name: 'Alessio', whatsapp: '393331234567', email: 'alessio@example.com' });
+  if (s.kind === 'bundle') for (const v of s.views) assert.deepEqual(v.contact, s.contact, `${v.kind} carries it too`);
+  store.contactWorkspace(w.id, { email: 'other@example.com' });
+  assert.equal((await shares.updateShare(made.id)).changed, true, 'another email: a new version');
+  assert.deepEqual((await read()).contact, { email: 'other@example.com' });
+  store.contactWorkspace(w.id, null);
+  assert.equal((await shares.updateShare(made.id)).changed, true);
+  assert.equal((await read()).contact, undefined, 'cleared: no button on the page');
+  await shares.stopShare(made.id);
+});
