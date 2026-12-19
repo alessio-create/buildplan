@@ -228,7 +228,10 @@ export function fixNumbers(b: Board): Board {
   const placed = [...b.cards].sort((x, y) => colAt(x) - colAt(y) || x.order - y.order).concat(b.archived ?? []);
   let top = Math.max(0, (b.nextNum ?? 1) - 1, ...placed.map((c) => c.num ?? 0));
   const by = (x: Card, y: Card) => (madeAt(x) < madeAt(y) ? -1 : madeAt(x) > madeAt(y) ? 1 : 0);
-  for (const c of placed.filter((x) => !x.num).sort(by)) c.num = ++top; // sort is stable: ties keep board order
+  // A number held twice (a hand edit, a merged backup): the card made first keeps it, the others take new ones.
+  const held = new Set<number>();
+  const again = [...placed].sort(by).filter((c) => { if (!c.num) return false; if (held.has(c.num)) return true; held.add(c.num); return false; });
+  for (const c of [...placed.filter((x) => !x.num), ...again].sort(by)) c.num = ++top; // sort is stable: ties keep board order
   b.nextNum = top + 1;
   return b;
 }

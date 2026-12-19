@@ -179,3 +179,22 @@ test('Find cards takes a card number: "ap-2" finds AP-2 on its board', async () 
   assert.equal(matches(two, { text: 'ap-2' }, '2026-12-19'), false, 'no key given: titles and descriptions only, as before');
   assert.deepEqual(filtered(b, { text: 'AP-2' }, '2026-12-19').map((c) => c.title), ['Calendario']);
 });
+
+test('review: a number finds only its card, the board key is no word to search, a shared number is given anew', async () => {
+  const { matches, filtered } = await import('./dashboard.ts');
+  const b = newBoard('App prenotazioni');
+  for (let i = 1; i <= 12; i++) add(b, i === 10 ? 'Funzioni avanzate' : `Card ${i}`);
+  assert.deepEqual(filtered(b, { text: 'ap-1' }, '2026-12-19').map((c) => c.num), [1], 'AP-1 finds AP-1, not AP-10 to AP-12');
+  assert.deepEqual(filtered(b, { text: 'ap' }, '2026-12-19').map((c) => c.title), [], 'the key alone is not a word every card holds');
+  assert.deepEqual(filtered(b, { text: 'funz' }, '2026-12-19').map((c) => c.title), ['Funzioni avanzate']);
+  assert.deepEqual(filtered(b, { text: '2' }, '2026-12-19').map((c) => c.title), ['Card 2', 'Card 12'], 'a digit matches titles, not every number holding it');
+  assert.equal(matches(b.cards[0], { text: 'AP-1' }, '2026-12-19', b.key), true);
+  // two cards with the same number (a hand edit, a backup merged): the one made first keeps it, the other takes a new one
+  const d = newBoard('Doppio');
+  const x = add(d, 'First'), y = add(d, 'Second');
+  y.num = x.num;
+  fixNumbers(d);
+  assert.notEqual(x.num, y.num, 'still the same number');
+  assert.equal(x.num, 1, 'the card made first keeps its number');
+  assert.equal(y.num, 3, 'the other takes the next free one');
+});

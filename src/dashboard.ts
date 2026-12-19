@@ -108,9 +108,14 @@ export const fold = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toL
  * Sunday.
  */
 export function matches(c: Card, s: Search, today: string, key?: string): boolean {
-  const words = fold(s.text ?? '').split(/\s+/).filter(Boolean);
-  // its number too, "ap-2" (phase 21), with the board's key when the caller gives it
-  const text = words.length ? fold(`${key && c.num ? `${key}-${c.num}\n` : ''}${c.title}\n${c.description}`) : '';
+  const all = fold(s.text ?? '').split(/\s+/).filter(Boolean);
+  // A word shaped like a card number ("ap-2", phase 21) matches that one card exactly, with the board's key when the
+  // caller gives it; every other word is looked for in the title and description only, never in the key or the number.
+  const ref = key && c.num ? fold(`${key}-${c.num}`) : '';
+  const isRef = (w: string) => /^[a-z][a-z0-9]{1,3}-\d+$/.test(w);
+  if (all.some((w) => isRef(w) && w !== ref)) return false;
+  const words = all.filter((w) => !isRef(w));
+  const text = words.length ? fold(`${c.title}\n${c.description}`) : '';
   const week = weekOf(c.due, today);
   const due = week === 'overdue' ? 'late' : week === 'this' ? 'week' : week === 'none' ? 'none' : null;
   return words.every((w) => text.includes(w))
