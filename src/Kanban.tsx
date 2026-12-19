@@ -7,7 +7,7 @@
 // the counts are of those, and with Columns picked only those columns show.
 // Every change is an Op (src/model.ts): App applies it at once and sends it to the server, whose answer wins.
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent } from 'react';
-import { Archive, ArrowLeft, ArrowRight, CalendarDays, Check, Ellipsis, ListChecks, MessageSquare, Paperclip, Pencil, Plus, Tag, Trash2, UserRound, X } from 'lucide-react';
+import { Archive, ArrowLeft, ArrowRight, CalendarDays, Check, Ellipsis, ListChecks, MessageSquare, Paperclip, Pencil, Plus, Tag, TextAlignStart, Trash2, UserRound, X } from 'lucide-react';
 import { NameField, type Doomed } from './BoardMenu.tsx';
 import { FileImg } from './CardWindow.tsx';
 import { LabelList, moveFocus } from './Labels.tsx';
@@ -16,7 +16,7 @@ import { AGENTS, agentsOn } from './agents.ts';
 import { FilterBar } from './Filters.tsx';
 import { Pick } from './Pick.tsx';
 import { countText, matches, people, searching, type Search } from './dashboard.ts';
-import { NAME_MAX, cardsIn, isDay, isLate, labelsOf, newId, pickLabel, today, type Board, type Card, type Column, type Label, type Op } from './model.ts';
+import { NAME_MAX, cardRef, cardsIn, isDay, isLate, labelsOf, newId, pickLabel, today, type Board, type Card, type Column, type Label, type Op } from './model.ts';
 import './kanban.css';
 
 /** "Due 20 Dec 2026": day, month, year, in English words. */
@@ -62,6 +62,11 @@ function WhoFields({ names, value, any, onSet }: { names: string[]; value: strin
   );
 }
 type Drop = { columnId: string; index: number };
+/** What a card holds, as one small icon in its counts row: the tooltip and the screen reader's words say it whole. */
+const Holds = ({ Icon, said, n, className }: { Icon: typeof Tag; said: string; n?: string | number; className?: string }) => (
+  <span role="img" aria-label={said} title={said} className={className}><Icon size={13} aria-hidden="true" />{n !== undefined && <> {n}</>}</span>
+);
+const many = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 
 /** Focus a card once the board shows it where it now is. */
 const focusCard = (id: string) => requestAnimationFrame(() => {
@@ -158,7 +163,7 @@ export default function Kanban({ ws, board, title, open, find, onFind, onOp, onM
   // ---------- The filter bar: what is on screen ----------
   const finding = searching(find);
   const added = useRef(new Set<string>()); // cards and columns added here while finding: shown, though they may not match
-  const shows = (c: Card) => !finding || added.current.has(c.id) || matches(c, find, day);
+  const shows = (c: Card) => !finding || added.current.has(c.id) || matches(c, find, day, board.key);
   // Columns picked: only those show, and those added here meanwhile (Alt + left and right move a card among them).
   const shownCols = find.columnIds?.length ? board.columns.filter((c) => find.columnIds!.includes(c.id) || added.current.has(c.id)) : board.columns;
   const columns = shownCols.map((col) => ({ col, cards: cardsIn(board, col.id).filter(shows) }));
@@ -339,6 +344,8 @@ export default function Kanban({ ws, board, title, open, find, onFind, onOp, onM
     const agents = agentsOn(card);
     const agentNames = agents.map((a) => AGENTS[a].name).join(', ');
     const on = picked.includes(card.id);
+    const desc = card.description.trim() !== '';
+    const ref = cardRef(board, card);
     const quickBtn = (kind: 'labels' | 'due' | 'who', Icon: typeof Tag, name: string, key: string) => (
       // Out of the Tab order (the card's keys reach them), shown only on hover or focus (kanban.css).
       <button type="button" tabIndex={-1} data-quick={kind} aria-label={name} title={`${name} (${key})`} aria-haspopup="menu" aria-expanded={menu?.kind === kind && menu.id === card.id}
@@ -372,6 +379,7 @@ export default function Kanban({ ws, board, title, open, find, onFind, onOp, onM
         }}
         onDragEnd={endDrag}>
         {cover && <FileImg ws={ws} board={board.id} card={card.id} a={cover} className="kb-cover" />}
+        {ref && <span className="kb-num">{ref}</span>}
         {editing === card.id
           ? <TitleField value={card.title} onSave={(t) => onOp({ kind: 'card', cardId: card.id, title: t })} onDone={() => { setEditing(null); focusCard(card.id); }} />
           : <h3 className="kb-title">{card.title}</h3>}
@@ -381,11 +389,12 @@ export default function Kanban({ ws, board, title, open, find, onFind, onOp, onM
           <div className="kb-labels">{labels.map((l) => <span key={l.id} className="kb-label chip" style={{ '--a': l.color } as CSSProperties}>{l.name}</span>)}</div>
         )}
         {card.due && <div className="kb-due">{dueText(card.due)}</div>}
-        {(card.comments.length > 0 || items.length > 0 || files > 0 || agents.length > 0) && (
+        {(desc || card.comments.length > 0 || items.length > 0 || files > 0 || agents.length > 0) && (
           <div className="kb-counts">
-            {card.comments.length > 0 && <span title="Comments"><MessageSquare size={13} aria-label="Comments" /> {card.comments.length}</span>}
-            {files > 0 && <span title="Attachments"><Paperclip size={13} aria-label="Attachments" /> {files}</span>}
-            {items.length > 0 && <span title={late ? 'Checklist done: an item is late' : 'Checklist done'} className={late ? 'late' : done === items.length ? 'all' : ''}><ListChecks size={13} aria-label="Checklist" /> {done}/{items.length}</span>}
+            {desc && <Holds Icon={TextAlignStart} said="Has a description" />}
+            {card.comments.length > 0 && <Holds Icon={MessageSquare} said={many(card.comments.length, 'comment')} n={card.comments.length} />}
+            {files > 0 && <Holds Icon={Paperclip} said={many(files, 'attachment')} n={files} />}
+            {items.length > 0 && <Holds Icon={ListChecks} said={`Checklist: ${done} of ${items.length} done${late ? ', an item is late' : ''}`} n={`${done}/${items.length}`} className={late ? 'late' : done === items.length ? 'all' : ''} />}
             {agents.length > 0 && (
               <span className="kb-agents" role="img" aria-label={`Agents: ${agentNames}`} title={`Worked on by ${agentNames}`}>
                 {agents.slice(0, 3).map((a) => <i key={a}><AgentMark agent={a} size={11} mono /></i>)}

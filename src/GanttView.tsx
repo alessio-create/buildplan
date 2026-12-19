@@ -47,7 +47,7 @@ export default function GanttView({ board, perDay, title, filter, onFilter, onOp
   const when = new Map(rows.map((r) => [r.card.id, r]));
   // Every card is scheduled, so a bar keeps its dates; the filter only hides bars, and the phases left with none.
   const finding = searching(filter);
-  const shows = (c: Card) => !finding || matches(c, filter, now);
+  const shows = (c: Card) => !finding || matches(c, filter, now, board.key);
   const groups = phasesOf(board, rows.map((r) => r.card).filter(shows), when);
   const bars = groups.reduce((n, g) => n + g.cards.length, 0);
   const noDays = board.columns.flatMap((col) => cardsIn(board, col.id)).filter((c) => daysOf(c, perDay) === undefined && shows(c));

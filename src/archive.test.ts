@@ -231,12 +231,12 @@ test('MCP: archive_card and restore_card, by id, as the agent; find_card lists a
   ok('create_board', { workspace: 'Agenti', board: 'Tool' });
   ok('create_card', { board: 'Tool', column: 'In coda', title: 'Da archiviare' });
   const id = /\[([a-z0-9]+)\]/.exec(ok('find_card', { title: 'Da archiviare' }))![1];
-  assert.match(ok('archive_card', { card: id }), /^Archived «Da archiviare» \[\w+\] archived from In coda on Tool\. restore_card puts it back\.$/);
+  assert.match(ok('archive_card', { card: id }), /^Archived TOO-\d+ «Da archiviare» \[\w+\] archived from In coda on Tool\. restore_card puts it back\.$/);
   assert.match(ok('find_card', { title: 'archiviare' }), /archived from In coda/);
   assert.match(ok('get_board', { board: 'Tool' }), /Archived: 1 card/);
   assert.match(no('update_card', { card: id, title: 'x' }), /is archived: restore_card puts it back/);
   assert.match(no('archive_card', { card: id }), /is archived/);
-  assert.match(ok('restore_card', { card: id }), /^Restored «Da archiviare» \[\w+\] in In coda on Tool\.$/);
+  assert.match(ok('restore_card', { card: id }), /^Restored TOO-\d+ «Da archiviare» \[\w+\] in In coda on Tool\.$/);
   assert.match(no('restore_card', { card: id }), /on its board, not archived/);
   const w = store.listWorkspaces().find((x) => x.name === 'Agenti')!;
   const card = store.readWorkspace(w.id)!.boards[0].cards.find((c) => c.id === id)!;

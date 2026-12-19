@@ -70,6 +70,8 @@
 .kanban .kb-counts span { display: inline-flex; align-items: center; gap: 5px; }
 .kanban .kb-counts .all { color: var(--ok); }
 .kanban .kb-counts .late { color: var(--danger); } /* an unticked item past its due date (src/model.ts isLate) */
+/* The card's number on its board (phase 21, "APP-12"), above the title in quiet mono, as Kan shows it. */
+.kanban .kb-num { margin-bottom: -4px; padding-right: 24px; font: 500 11px/14px 'JetBrains Mono Variable', ui-monospace, monospace; letter-spacing: 0.02em; color: var(--muted); }
 /* The cover: the card's image across its top, cut to a fixed height. */
 .kanban .kb-card .kb-cover {
   display: block; width: calc(100% + 25px); height: 132px; margin: -12px -12px 0 -13px; object-fit: cover;

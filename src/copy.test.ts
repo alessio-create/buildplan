@@ -139,7 +139,9 @@ test('a file from 0.1.0 loads, keeps a colour outside the palette, takes the fou
   const file = join(home, 'workspaces', 'oldws0001.json');
   writeFileSync(file, JSON.stringify(OLD));
   const w = store.readWorkspace('oldws0001')!;
-  assert.deepEqual({ ...w, boards: [{ ...w.boards[0], views: OLD.boards[0].views }] }, OLD, 'only the views are made the four');
+  const { key, nextNum, ...rest } = w.boards[0];
+  assert.deepEqual({ ...w, boards: [{ ...rest, views: OLD.boards[0].views, cards: rest.cards.map(({ num: _, ...c }) => c) }] }, OLD, 'only the views are made the four, and the cards numbered');
+  assert.deepEqual([key, nextNum, w.boards[0].cards[0].num], ['APP', 2, 1], 'phase 21: a key from its name, its one card number 1');
   assert.deepEqual(w.boards[0].views.map((v) => [v.id, v.type]), [['oldview001', 'kanban'], ['gantoldboard01', 'gantt'], ['oldview002', 'dashboard'], ['docuoldboard01', 'document']]);
   store.changeBoard('oldws0001', 'oldboard01', { kind: 'addLabel', name: 'Analisi', color: '#0ea5e9', group: 'phase', id: 'newphas001' });
   store.changeBoard('oldws0001', 'oldboard01', { kind: 'start', start: '2027-01-11' });
