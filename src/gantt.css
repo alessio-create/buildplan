@@ -53,7 +53,7 @@
 /* A phone: no chart squeezed to 300px, but each card with its dates in words. */
 @media (max-width: 640px) {
   .gantt .gt-chart { padding: 0 16px 96px; }
-  .gantt .gt-axisrow, .gantt .gt-bg, .gantt .gt-track { display: none; }
+  .gantt .gt-axis, .gantt .gt-bg, .gantt .gt-track { display: none; }
   .gantt .gt-row { grid-template-columns: minmax(0, 1fr); padding: 6px 0; }
   .gantt .gt-phase { gap: 2px; padding-top: 10px; }
   .gantt .gt-name { height: auto; padding: 0; font-size: 14px; font-weight: 600; white-space: normal; }
@@ -64,3 +64,41 @@
 /* "without days": said on hover and to a screen reader beside the bar's other tools; written out on a phone, which has no hover */
 .gt-nodays .gt-nodays-words { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 @media (max-width: 720px) { .gt-nodays .gt-nodays-words { position: static; width: auto; height: auto; overflow: visible; clip-path: none; margin-left: -2px; } }
+
+/* Hours (phase 20): the switch in the chart's top left corner; each bar split by month, the fill one blue by how many
+   hours (--h, GanttView HEAT), ≈ hours a tinted outline; month lines under the tracks; the totals a month at the foot. */
+.gantt .gt-hours-on { display: inline-flex; align-items: center; gap: 8px; justify-self: start; height: 26px; padding-left: 16px; font-size: 12.5px; color: var(--muted); cursor: pointer; }
+.gantt .gt-hours-on:has(:checked), .gantt .gt-hours-on:hover { color: var(--text); }
+.gantt .gt-month { position: absolute; top: 0; bottom: 0; width: 0; border-left: 1px solid var(--line-strong); }
+.gantt .gt-bar.split { background: transparent; }
+.gantt .gt-bar.split:hover { filter: brightness(1.1); }
+.gantt .gt-seg {
+  position: absolute; top: 0; bottom: 0; display: flex; align-items: center; min-width: 4px; padding: 0 6px; overflow: hidden; border-radius: 4px;
+  background: var(--h); color: var(--bg); container-type: inline-size;
+}
+/* an approximation: one fixed tone whatever its hours, the legend's, set apart from the scale and from the white focus ring */
+.gantt .gt-seg.approx { background: color-mix(in oklab, #519ced 28%, var(--bg)); box-shadow: inset 0 0 0 1.5px #519ced; color: var(--text); }
+.gantt .gt-seg b { font: 600 11px/1 'JetBrains Mono Variable', ui-monospace, monospace; white-space: nowrap; }
+/* a month too short for its figure keeps only its colour: the figure is in its title and the bar's label */
+@container (max-width: 30px) { .gantt .gt-seg b { visibility: hidden; } }
+/* beside the bar, as the drag readout is: a short bar has no room inside */
+.gantt .gt-nohours { position: absolute; left: calc(100% + 8px); top: 50%; transform: translateY(-50%); white-space: nowrap; font: 500 11px/1 'JetBrains Mono Variable', ui-monospace, monospace; color: var(--muted); }
+.gantt .gt-totals { min-height: 40px; margin-top: 10px; border-top: 1px solid var(--line); }
+.gantt .gt-totals-name { padding-left: 16px; font: 600 11.5px 'JetBrains Mono Variable', ui-monospace, monospace; text-transform: uppercase; letter-spacing: 0.07em; }
+.gantt .gt-totals .gt-track { height: 32px; }
+.gantt .gt-total {
+  position: absolute; top: 4px; bottom: 4px; display: flex; align-items: baseline; gap: 6px; padding: 7px 0 0 7px; overflow: hidden; white-space: nowrap;
+  border-left: 1px solid var(--line-strong); font: 600 12px/1 'JetBrains Mono Variable', ui-monospace, monospace; color: var(--text);
+}
+.gantt .gt-total small { font-weight: 500; font-size: 11px; color: var(--muted); }
+.gantt .gt-heat { flex-wrap: wrap; align-items: center; }
+.gantt .gt-heat .gt-steps { display: inline-flex; align-items: center; gap: 2px; }
+.gantt .gt-heat .gt-steps i { width: 16px; margin: 0; border-radius: 2px; }
+.gantt .gt-heat .gt-steps small { margin: 0 6px; font: 500 11px 'JetBrains Mono Variable', ui-monospace, monospace; }
+.gantt .gt-legend i.approx { background: color-mix(in oklab, #519ced 28%, var(--bg)); box-shadow: inset 0 0 0 1.5px #519ced; }
+@media (max-width: 640px) {
+  .gantt .gt-totals { padding-top: 10px; }
+  .gantt .gt-totals-name { padding: 0; font-size: 12px; }
+  .gantt .gt-axisrow { padding: 8px 0 4px; }
+  .gantt .gt-hours-on { padding-left: 0; }
+}
