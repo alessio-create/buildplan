@@ -393,3 +393,64 @@ test('review 7: many late cards never push the work in progress out of the next 
   assert.ok(p.next.some((s) => s.late), 'late work still listed');
   assert.ok(p.next.length <= 8);
 });
+
+// ---------- The idea behind the work, and the team's own unbilled work ----------
+
+test('the ideas: every card with one, in any column, grouped and ordered like the phases; none, no section', async () => {
+  const b = site();
+  assert.ok(!('ideas' in plan({ name: 'S' }, b, { today: '2026-12-17', lang: 'en' })), 'no card has an idea: no section');
+  const col = (name: string) => b.columns.find((c) => c.name === name)!.id;
+  applyOp(b, { kind: 'addCard', columnId: col('In coda'), title: 'Milestone: go live', id: 'live1111' });
+  applyOp(b, { kind: 'card', cardId: 'live1111', days: 1, dependsOn: ['home1111'], idea: 'A date the client can plan around.' }); // 18 Jan, no phase
+  applyOp(b, { kind: 'card', cardId: 'home1111', idea: 'The first page decides \u2014 whether they call.' });
+  applyOp(b, { kind: 'card', cardId: 'copy1111', idea: 'Real photos build trust.' }); // the client's
+  applyOp(b, { kind: 'card', cardId: 'cont1111', idea: 'x'.repeat(1200) });
+  applyOp(b, { kind: 'card', cardId: 'reqs1111', columnId: col('In produzione'), idea: 'Ask before building.' }); // done
+  // The cards with an idea in board order: Home, Testi e foto, Contatti, Go live (In coda), Requisiti (In produzione).
+  // Their groups by first day: Analisi 11 Jan, no phase 11 Jan (after Analisi, the labels' order), Sviluppo 13 Jan;
+  // inside each, by first day, the undated (Contatti) last.
+  const p = plan({ name: 'S' }, b, { today: '2026-12-17', lang: 'en' });
+  assert.deepEqual(p.ideas, [
+    { name: 'Analisi', color: '#0ea5e9', items: [{ title: 'Requisiti', idea: 'Ask before building.' }] },
+    { name: 'Other activities', items: [{ title: 'Testi e foto', idea: 'Real photos build trust.' }, { title: 'Go live', idea: 'A date the client can plan around.' }] },
+    { name: 'Sviluppo', color: '#22c55e', items: [{ title: 'Home page', idea: 'The first page decides, whether they call.' }, { title: 'Contatti', idea: 'x'.repeat(1000) }] },
+  ]);
+  assert.equal(plan({ name: 'S' }, b, { today: '2026-12-17', lang: 'it' }).ideas?.[1].name, 'Altre attività');
+  const back = await linked(p);
+  assert.deepEqual(back.ideas, p.ideas, 'through the link');
+  const forged = checkPlan({ v: 1, start: '2027-01-11', ideas: [{ name: 1, color: 'red;background:url(x)', items: [{ title: 'T', idea: 'y'.repeat(1500) }, 'junk'] }, 'no'] });
+  assert.deepEqual(forged.ideas, [{ name: '', items: [{ title: 'T', idea: 'y'.repeat(1000) }, { title: '', idea: '' }] }, { name: '', items: [] }]);
+  assert.ok(!('ideas' in checkPlan({ v: 1, start: '2027-01-11' })), 'an older link: none');
+  const { PLAN_TEXT } = await import('./plan.ts');
+  assert.deepEqual([PLAN_TEXT.en.ideas, PLAN_TEXT.en.ideasNote], ['The idea behind the work', 'Why each activity is there: the reasoning that backs it.']);
+  assert.deepEqual([PLAN_TEXT.it.ideas, PLAN_TEXT.it.ideasNote], ['Le idee dietro il lavoro', 'Perché ogni attività c\'è: il ragionamento che la sostiene.']);
+});
+
+test('the team is who has billed hours: their cards without hours are the team\'s own, in the phases and never in the price', () => {
+  const b = site(); // Home page: 12 h, Giuseppe; so the team is {Giuseppe}
+  const queue = b.columns.find((c) => c.name === 'In coda')!.id;
+  const add = (id: string, title: string, f: Omit<Extract<Parameters<typeof applyOp>[1], { kind: 'card' }>, 'kind' | 'cardId'>) => {
+    applyOp(b, { kind: 'addCard', columnId: queue, title, id });
+    applyOp(b, { kind: 'card', cardId: id, ...f });
+  };
+  add('serv1111', 'Setup server', { who: 'Giuseppe', days: 1, labelIds: ['phasesv1'], dependsOn: ['reqs1111'] }); // no hours, the team's: 13 Jan
+  add('note1111', 'Note server', { who: 'Giuseppe', hours: 0 }); // 0 hours, the team's, no phase, no days
+  add('logo1111', 'Logo', { who: 'Maria' }); // no hours, someone outside the team: the client's
+  const ws = { name: 'Studio Rossi', rate: 55, payments: [30, 40, 30] };
+  const p = plan(ws, b, { today: '2026-12-17', lang: 'en', prices: true });
+  // Sviluppo: Home page and Setup server both start 13 Jan (Home first, board order), Contatti undated last.
+  assert.deepEqual(p.phases.map((f) => [f.name, f.start, f.last, f.activities.map((a) => a.title)]), [
+    ['Analisi', '2027-01-11', '2027-01-12', ['Requisiti']],
+    ['Sviluppo', '2027-01-13', '2027-01-15', ['Home page', 'Setup server', 'Contatti']],
+    ['Other activities', undefined, undefined, ['Note server']],
+  ]);
+  assert.equal(p.phases[1].activities[1].who, 'Giuseppe');
+  assert.deepEqual(p.yours.map((a) => [a.title, a.who]), [['Testi e foto', undefined], ['Logo', 'Maria']], 'no who, or a who outside the team: the client\'s');
+  assert.deepEqual(p.price && [p.price.hours, p.price.total, p.price.phases], [19, 1045, [{ name: 'Analisi', hours: 4, euro: 220 }, { name: 'Sviluppo', hours: 15, euro: 825 }]],
+    'the price as before: billed cards only, no row for the team\'s unbilled group');
+  applyOp(b, { kind: 'card', cardId: 'home1111', who: 'Hodaya' }); // Giuseppe no longer bills: his unbilled cards are the client's again
+  const q = plan(ws, b, { today: '2026-12-17', lang: 'en' });
+  // The client's now: Testi e foto, Note server and Logo with no phase (from 11 Jan), then Setup server in Sviluppo (13 Jan).
+  assert.deepEqual(q.yours.map((a) => a.title), ['Testi e foto', 'Note server', 'Logo', 'Setup server']);
+  assert.deepEqual(q.phases.map((f) => f.activities.map((a) => a.title)), [['Requisiti'], ['Home page', 'Contatti']]);
+});

@@ -132,6 +132,49 @@ export function workingDays(from: string, to: string, holidays: string[]): numbe
   return n;
 }
 
+// ---------- The Gantt's hours a month (phase 20): internal, never in a share ----------
+
+/** One calendar month of a bar: its working days in that month (holidays skipped), the first and last of them, its hours. */
+export interface MonthHours { month: string; first: string; last: string; days: number; hours: number }
+/**
+ * A bar's hours, month by month. `set`: the card's Hours. `approx`: a card begun by today (its first day today or before)
+ * with no Hours, at its days × the hours of work a day, shown with ≈. `none`: a card not begun with no Hours (no months).
+ */
+export interface BarHours { kind: 'set' | 'approx' | 'none'; total: number; months: MonthHours[] }
+
+/**
+ * `card`'s hours spread evenly over the working days of its bar (`row`, from boardSchedule), summed per calendar month.
+ * Only works out numbers: it never writes an approximation to the card.
+ */
+export function hoursByMonth(card: Card, row: { start: string; last: string; days: number }, perDay: number, holidays: string[], today: string): BarHours {
+  const set = (card.hours ?? 0) > 0;
+  if (!set && row.start > today) return { kind: 'none', total: 0, months: [] };
+  const total = set ? card.hours! : row.days * perDay;
+  const off = new Set(holidays);
+  const months: MonthHours[] = [];
+  for (let t = Date.parse(`${row.start}T00:00:00Z`); t <= Date.parse(`${row.last}T00:00:00Z`); t += DAY) {
+    const d = new Date(t), iso = isoOf(d);
+    if (d.getUTCDay() % 6 === 0 || off.has(iso)) continue;
+    const m = months.at(-1);
+    if (m?.month === iso.slice(0, 7)) { m.last = iso; m.days++; } else months.push({ month: iso.slice(0, 7), first: iso, last: iso, days: 1, hours: 0 });
+  }
+  const n = months.reduce((a, m) => a + m.days, 0) || 1;
+  for (const m of months) m.hours = (total * m.days) / n;
+  return { kind: set ? 'set' : 'approx', total, months };
+}
+
+/** The hours of every bar given, per calendar month, in month order; `approx` when any ≈ hours are in it. */
+export function monthTotals(bars: BarHours[]): { month: string; hours: number; approx: boolean }[] {
+  const by = new Map<string, { month: string; hours: number; approx: boolean }>();
+  for (const b of bars) for (const m of b.months) {
+    const t = by.get(m.month) ?? { month: m.month, hours: 0, approx: false };
+    t.hours += m.hours;
+    t.approx ||= b.kind === 'approx';
+    by.set(m.month, t);
+  }
+  return [...by.values()].sort((x, y) => x.month.localeCompare(y.month));
+}
+
 // ---------- The proposal ----------
 
 /** The Monday after `today` (YYYY-MM-DD): a proposal's default start. */

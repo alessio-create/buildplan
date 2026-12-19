@@ -14,6 +14,17 @@ The label picker, clearer and the same everywhere (Alessio, 18/12: "make it more
 - **Keys**: Up and Down move through the whole menu (Home and End too), Enter or Space picks, Escape closes.
 - The menus are 256px wide on a computer. The pick for several cards is `pickLabel` in `src/model.ts` (off every card when each has it, else on each that lacks it, a priority or phase replacing the one there), tested in `src/kanban.test.ts`.
 
+Phase 20 of [docs/plan.md](docs/plan.md), hours a month on the Gantt:
+
+- **Hours a month**, a switch at the top left of the Gantt's chart, over the titles (the view's bar is full at 1366): each bar split by calendar month, each month with the card's hours there ("7.7 h", "4.3 h"), its Hours spread evenly over its working days, holidays skipped (`hoursByMonth` in `src/proposal.ts`); each month drawn over its calendar days within the bar, so the bar stays whole across a holiday. Kept in this browser, never in the file.
+- **The colour follows the hours**: one blue in five steps (the dataviz sequential ramp, #257de0 to #cce3fd, the darkest 4.7:1 on the canvas), lighter the more hours, over the busiest month of set Hours on screen (an approximation never sets the scale); a legend under the chart says 0 h to the top. One blue, not the phase colours: shades of six different hues cannot be compared at a glance.
+- **Begun work always has hours**: a card begun by today with no Hours shows ≈ its days × the workspace's hours a day, in one fixed tone (a tinted outline, the legend's) with ≈, worked out on screen and never written to the card. A card not begun with no Hours says "no hours" beside its bar.
+- **Hours a month**, a row at the foot: the hours of every bar on screen per month (`monthTotals`), ≈ when an approximation is in it; the filter bar narrows it to the bars shown. A line where each month starts, under the tracks, while it is on.
+- On a phone each card's line ends with its hours by month ("Dec 7.7 h, Jan 4.3 h"), the totals a line at the foot.
+- While a bar's end is dragged it is the plain bar with its days; its months come back when it is let go.
+- Shares unchanged: hours are internal, the shared Gantt has none. Old files load unchanged (no new field).
+- Tests: `src/hours.test.ts` (two months, holidays, ≈ for a begun card, none for a future one, the totals, an old file); a p20 browser suite at 1366 and 390, plus phases 11 and 16.
+
 Phase 17 of [docs/plan.md](docs/plan.md), a faster Kanban, and the Agents panel in the menu:
 
 - **Quick edit on the card.** A hovered or focused card shows three small buttons at its foot, over what is there (the card keeps its size): **Labels** (the card menu's grouped picker), **Due date** (a day, Set or Enter, Clear) and **Who** (a name typed, one already on the board, or Nobody). **L**, **D** and **W** open them on the focused card; they are out of the Tab order. Each change is the card's own op, said in its activity. On a phone the card's menu has **Due date…** and **Who…**.
