@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+The label picker, clearer and the same everywhere (Alessio, 18/12: "make it more visible"):
+
+- **One picker** (`LabelList` in `src/Labels.tsx`) in the card's "…" menu, quick edit's **Labels** (L), the selection bar's **Labels** and the open card's **"+"**: the same rows, heads and keys in each. The card window's keeps each label's pencil and **New label**.
+- **What the card has, on top**: "On this card" (or "On both cards", "On all 3 cards") with its labels as the chips the card shows, in the card's order (phase, priority, type, other), so nothing needs a scroll to be seen.
+- **A picked label reads at a glance**: its name becomes its chip, a stronger tint of its colour and bold, with a filled checkbox or radio at the left; the row keeps its size, so nothing moves.
+- **Pick one or pick any**: each group's head says which, at the right; Priority and Phase rows are radios, Type and Other checkboxes (`menuitemradio` / `menuitemcheckbox` in a menu, `radio` in a `radiogroup` and `checkbox` in the card window). In the selection a label only some cards have shows a dash and "2/3": mixed for a checkbox, "on 2 of 3 cards" in a radio's name for a screen reader.
+- **Long names stay on one line**, cut with an ellipsis, the whole name on hover (in the summary on top it wraps, whole). A group's head stays at the top while its labels scroll by.
+- **Everything in reach**: in the card menu, when it meets the screen's edge, the labels scroll on their own, so Move to and Archive card stay in view; the card window's **New label** stays at the picker's foot. On a phone the label menus are as wide as the screen allows (360px at most).
+- **Find a label**: with more than eight labels on the board a field heads the list (focused first on a computer, never on a phone, whose keyboard would cover the list); Enter picks the first match.
+- **Keys**: Up and Down move through the whole menu (Home and End too), Enter or Space picks, Escape closes.
+- The menus are 256px wide on a computer. The pick for several cards is `pickLabel` in `src/model.ts` (off every card when each has it, else on each that lacks it, a priority or phase replacing the one there), tested in `src/kanban.test.ts`.
+
 Phase 20 of [docs/plan.md](docs/plan.md), hours a month on the Gantt:
 
 - **Hours a month**, a switch at the top left of the Gantt's chart, over the titles (the view's bar is full at 1366): each bar split by calendar month, each month with the card's hours there ("7.7 h", "4.3 h"), its Hours spread evenly over its working days, holidays skipped (`hoursByMonth` in `src/proposal.ts`); each month drawn over its calendar days within the bar, so the bar stays whole across a holiday. Kept in this browser, never in the file.

@@ -425,7 +425,7 @@ function Attachments({ ws, board, card, pending, onPick, onOp, onAskDelete, onFl
 }
 
 /**
- * The card's labels as coloured tags, priority first, and "+" for the picker: Priority (one of), Type, Other, each label
+ * The card's labels as coloured tags, priority first, and "+" for the picker (Labels.tsx, the same as the card menu's), each label
  * with its pencil (rename, colour, group, delete), and New label (Labels.tsx).
  */
 function Tags({ board, card, onOp, onAskDelete }: { board: Board; card: Card; onOp: (op: Op) => void; onAskDelete: (what: Doomed) => void }) {
@@ -455,7 +455,7 @@ function Tags({ board, card, onOp, onAskDelete }: { board: Board; card: Card; on
         onToggle={(e) => {
           const shown = e.newState === 'open';
           setOpen(shown);
-          if (shown) requestAnimationFrame(() => pop.current?.querySelector<HTMLElement>('button')?.focus());
+          if (shown) requestAnimationFrame(() => pop.current?.querySelector<HTMLElement>(matchMedia('(pointer: coarse)').matches ? 'button' : '.lb-find, button')?.focus()); // the find field first, not on a phone (its keyboard)
           else if (pop.current?.contains(document.activeElement) || document.activeElement === document.body) button.current?.focus();
         }}>
         {open && <Labels board={board} card={card} onOp={onOp} onAskDelete={onAskDelete} />}

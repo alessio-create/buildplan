@@ -475,6 +475,16 @@ export function toggledLabels(b: Board, card: Card, labelId: Id): Id[] {
   return [...card.labelIds.filter((l) => !same.has(l)), labelId];
 }
 
+/**
+ * The labels of `cards` after a click on `labelId` in a picker for all of them (one card, or the selection): off every card
+ * when each one has it, else on each that lacks it, a priority or a phase replacing the one it had. Only the cards that change.
+ */
+export function pickLabel(b: Board, cards: Card[], labelId: Id): { cardId: Id; labelIds: Id[] }[] {
+  const all = cards.every((c) => c.labelIds.includes(labelId));
+  return cards.flatMap((c) => (all ? [{ cardId: c.id, labelIds: c.labelIds.filter((l) => l !== labelId) }]
+    : c.labelIds.includes(labelId) ? [] : [{ cardId: c.id, labelIds: toggledLabels(b, c, labelId) }]));
+}
+
 const find = <T extends { id: Id }>(list: T[], id: unknown, what: string): T => {
   const x = list.find((i) => i.id === id);
   if (!x) throw new NotFound(`No ${what} with that id on this board.`);
