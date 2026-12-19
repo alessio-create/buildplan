@@ -10,12 +10,13 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type 
 import { Archive, ArrowLeft, ArrowRight, CalendarDays, Check, Ellipsis, ListChecks, MessageSquare, Paperclip, Pencil, Plus, Tag, Trash2, UserRound, X } from 'lucide-react';
 import { NameField, type Doomed } from './BoardMenu.tsx';
 import { FileImg } from './CardWindow.tsx';
+import { LabelList, moveFocus } from './Labels.tsx';
 import { AgentMark } from './agentMarks.tsx';
 import { AGENTS, agentsOn } from './agents.ts';
 import { FilterBar } from './Filters.tsx';
 import { Pick } from './Pick.tsx';
 import { countText, matches, people, searching, type Search } from './dashboard.ts';
-import { NAME_MAX, cardsIn, isDay, isLate, labelsOf, newId, today, toggledLabels, type Board, type Card, type Column, type Label, type Op } from './model.ts';
+import { NAME_MAX, cardsIn, isDay, isLate, labelsOf, newId, pickLabel, today, type Board, type Card, type Column, type Label, type Op } from './model.ts';
 import './kanban.css';
 
 /** "Due 20 Dec 2026": day, month, year, in English words. */
@@ -61,7 +62,6 @@ function WhoFields({ names, value, any, onSet }: { names: string[]; value: strin
   );
 }
 type Drop = { columnId: string; index: number };
-const GROUPS: [Label['group'], string][] = [['priority', 'Priority'], ['type', 'Type'], ['phase', 'Phase'], ['other', 'Other']];
 
 /** Focus a card once the board shows it where it now is. */
 const focusCard = (id: string) => requestAnimationFrame(() => {
@@ -227,7 +227,8 @@ export default function Kanban({ ws, board, title, open, find, onFind, onOp, onM
     const w = el.offsetWidth, h = el.offsetHeight;
     el.style.left = `${Math.max(8, Math.min(r.right - w, innerWidth - w - 8))}px`;
     el.style.top = `${r.bottom + 4 + h <= innerHeight - 8 ? r.bottom + 4 : Math.max(8, r.top - 4 - h)}px`;
-    if (!el.contains(document.activeElement)) el.querySelector<HTMLElement>('input, button, select')?.focus();
+    // a phone's keyboard would hide the labels: there the find field waits for a tap
+    if (!el.contains(document.activeElement)) el.querySelector<HTMLElement>(matchMedia('(pointer: coarse)').matches ? 'input:not(.lb-find), button, select' : 'input, button, select')?.focus();
   }, [menu, board]);
   // A click on the button of the menu that is open: the click outside closed it just before, so it is not opened again.
   const closed = useRef({ id: '', at: 0 });
@@ -249,27 +250,14 @@ export default function Kanban({ ws, board, title, open, find, onFind, onOp, onM
     if (!ops.length) return;
     if (bulk) onMany(ops, said); else ops.forEach(onOp);
   };
-  /** A label on (or off) the cards of a quick edit: off when every one has it, else on each that lacks it. */
-  const labelItems = (cards: Card[]) => GROUPS.map(([group, name]) => {
-    const ls = board.labels.filter((l) => l.group === group);
-    if (!ls.length) return null;
-    return (
-      <div key={group} role="group" aria-label={name}>
-        <div className="kb-menu-label">{name}{(group === 'priority' || group === 'phase') && <span> · pick one</span>}</div>
-        {ls.map((l) => {
-          const n = cards.filter((c) => c.labelIds.includes(l.id)).length;
-          const all = n === cards.length;
-          return (
-            <button key={l.id} type="button" role="menuitemcheckbox" aria-checked={all ? true : n ? 'mixed' : false} className="kb-item"
-              onClick={() => setCards(cards, (c) => (all ? { labelIds: c.labelIds.filter((x) => x !== l.id) } : c.labelIds.includes(l.id) ? null : { labelIds: toggledLabels(board, c, l.id) }),
-                `${all ? 'Took' : 'Put'} ${l.name} ${all ? 'off' : 'on'} ${cardsWord(all ? n : cards.length - n)}`)}>
-              <i style={{ background: l.color }} aria-hidden="true" />{l.name}{all ? <Check size={14} className="kb-on" /> : n > 0 && <span className="kb-on kb-some" aria-hidden="true">{n}</span>}
-            </button>
-          );
-        })}
-      </div>
-    );
-  });
+  /** The label picker (Labels.tsx) for the cards of a quick edit: a label off when every one has it, else on each that lacks it. */
+  const labelItems = (cards: Card[]) => (
+    <LabelList board={board} cards={cards} menu onPick={(l: Label) => {
+      const n = cards.filter((c) => c.labelIds.includes(l.id)).length, off = n === cards.length;
+      const next = new Map(pickLabel(board, cards, l.id).map((x) => [x.cardId, x.labelIds]));
+      setCards(cards, (c) => (next.has(c.id) ? { labelIds: next.get(c.id)! } : null), `${off ? 'Took' : 'Put'} ${l.name} ${off ? 'off' : 'on'} ${cardsWord(off ? n : cards.length - n)}`);
+    }} />
+  );
   /** One value the cards share (their due date, who), else ''. */
   const same = (cards: Card[], k: 'due' | 'who') => (cards.length && cards.every((c) => c[k] === cards[0][k]) ? cards[0][k] ?? '' : '');
   const archive = (cards: Card[]) => onMany(cards.map((c) => ({ kind: 'archiveCard', cardId: c.id })), cards.length === 1 ? `Archived ${cards[0].title}` : `Archived ${cardsWord(cards.length)}`);
@@ -467,7 +455,10 @@ export default function Kanban({ ws, board, title, open, find, onFind, onOp, onM
           const a = document.activeElement;
           if (from?.isConnected && (!a || a === document.body || pop.current?.contains(a))) from.focus();
         }}
-        onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeMenu(); } }}>
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeMenu(); return; }
+          moveFocus(e, [...e.currentTarget.querySelectorAll<HTMLElement>('.kb-item:not(:disabled), .lb-find, button.lb-pick')]); // Up and Down through the menu
+        }}>
         {menuCard && (
           <>
             <button type="button" role="menuitem" className="kb-item" onClick={() => { closeMenu(); setEditing(menuCard.id); }}><Pencil size={14} /> Edit title</button>
