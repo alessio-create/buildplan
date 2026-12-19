@@ -1,6 +1,7 @@
 // What Buildplan keeps: workspaces, their boards, and the cards on them (docs/plan.md, "Data shape").
 // The local server keeps each workspace in a file (server/store.ts) and checks its shape here before writing it.
 import { isAgent, type AgentId } from './agents.ts';
+import type { Contact } from './contact.ts';
 
 export type Id = string;
 
@@ -11,6 +12,7 @@ export interface Workspace {
   rate: number;               // € per hour, e.g. 55
   payments: number[];         // shares of the total, e.g. [30, 40, 30]
   hoursADay?: number;         // hours of work in a day, for a card with hours and no days (none: HOURS_A_DAY)
+  contact?: Contact;          // since phase 18: how its clients reach its owner, on every shared page (src/contact.ts); none: no button
   boards: Board[];
 }
 
@@ -302,15 +304,17 @@ const boardOk = (b: unknown) => isObj(b) && named(b)
 /** The workspace, when it has the shape above; throws otherwise. Everything the server writes or reads goes through here. */
 export function checkWorkspace(raw: unknown): Workspace {
   if (!(isObj(raw) && named(raw) && str(raw.color) && num(raw.rate) && (raw.rate as number) >= 0 && arr(raw.payments, num)
-    && opt(raw.hoursADay, (v) => num(v) && (v as number) > 0 && (v as number) <= 24) && arr(raw.boards, boardOk))) {
+    && opt(raw.hoursADay, (v) => num(v) && (v as number) > 0 && (v as number) <= 24) && arr(raw.boards, boardOk)
+    // Its contact: text fields only here (checked whole when saved, src/contact.ts checkContact; again when shared).
+    && opt(raw.contact, (c) => isObj(c) && opt(c.name, str) && opt(c.whatsapp, str) && opt(c.email, str)))) {
     throw new Error('Not a Buildplan workspace: its shape does not match docs/plan.md.');
   }
   return raw as unknown as Workspace;
 }
 
 /** What the menu needs of a workspace: its name and colour, and its boards' names. */
-export type WorkspaceInfo = { id: Id; name: string; color: string; rate: number; payments: number[]; hoursADay: number; boards: { id: Id; name: string }[] };
-export const infoOf = (w: Workspace): WorkspaceInfo => ({ id: w.id, name: w.name, color: w.color, rate: w.rate, payments: w.payments, hoursADay: hoursADay(w), boards: w.boards.map((b) => ({ id: b.id, name: b.name })) });
+export type WorkspaceInfo = { id: Id; name: string; color: string; rate: number; payments: number[]; hoursADay: number; contact?: Contact; boards: { id: Id; name: string }[] };
+export const infoOf = (w: Workspace): WorkspaceInfo => ({ id: w.id, name: w.name, color: w.color, rate: w.rate, payments: w.payments, hoursADay: hoursADay(w), ...(w.contact && { contact: w.contact }), boards: w.boards.map((b) => ({ id: b.id, name: b.name })) });
 
 // ---------- What can be done to a board: the Kanban's changes, and its views ----------
 // One function, applyOp, run by the app first (the board changes at once) and then by the server under the lock (its

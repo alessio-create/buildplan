@@ -10,6 +10,7 @@ import { cardsIn, daysOf, hoursADay, labelsOf, type Board, type View, type Works
 import { A, C, D, N, O, S, boardSchedule, checkProposal, clientsOf, noDash, packLink, proposal, unpackLink, type Proposal } from './proposal.ts';
 import { checkPlan, phasesOf, plan, type Lang, type Plan } from './plan.ts';
 import { autoTitle, tileData } from './dashboard.ts';
+import { shareContact, type ShareContact } from './contact.ts';
 
 export type ShareKind = Share['kind'];
 /** The kind of one view: what a bundle holds. */
@@ -17,8 +18,11 @@ export type ViewKind = ViewShare['kind'];
 /** What the Share dialog sends, in its order. The proposal left Share (phase 15): its old links and online shares still open. */
 export const SEND = ['plan', 'board', 'gantt', 'dashboard'] as const satisfies ViewKind[];
 
-/** What every shared page starts with: whose, what, made when (YYYY-MM-DD). */
-interface Head { v: 1; client: string; board: string; date: string }
+/**
+ * What every shared page starts with: whose, what, made when (YYYY-MM-DD); since phase 18 how the client reaches the
+ * workspace's owner (src/contact.ts), on every kind and the bundle, none when the workspace has no contact.
+ */
+interface Head { v: 1; client: string; board: string; date: string; contact?: ShareContact }
 
 /** The Gantt: the cards with days as bars, by phase in the order the work happens. No hours, no people. */
 export interface GanttShare extends Head {
@@ -72,12 +76,18 @@ export function buildViews(kinds: readonly ViewKind[], ws: Workspace, board: Boa
   const picked = [...new Set(kinds)].sort((x, y) => ORDER.indexOf(x) - ORDER.indexOf(y));
   if (!picked.length) throw new Error('Pick at least one view to share.');
   if (picked.length === 1) return buildShare(picked[0], ws, board, o);
-  return { kind: 'bundle', v: 1, client: noDash(ws.name), board: noDash(board.name), date: o.today, views: picked.map((k) => buildShare(k, ws, board, o)) };
+  const contact = shareContact(ws.contact);
+  return { kind: 'bundle', v: 1, client: noDash(ws.name), board: noDash(board.name), date: o.today, ...(contact && { contact }), views: picked.map((k) => buildShare(k, ws, board, o)) };
 }
 const ORDER: ViewKind[] = [...SEND, 'proposal'];
 
-/** The share of `kind` for `board` of `ws`. */
+/** The share of `kind` for `board` of `ws`, with the workspace's contact when it has one. */
 export function buildShare(kind: ViewKind, ws: Workspace, board: Board, o: ShareOptions): ViewShare {
+  const contact = shareContact(ws.contact);
+  const v = viewOf(kind, ws, board, o);
+  return contact ? { ...v, contact } : v;
+}
+function viewOf(kind: ViewKind, ws: Workspace, board: Board, o: ShareOptions): ViewShare {
   const head = { v: 1 as const, client: noDash(ws.name), board: noDash(board.name), date: o.today };
   const cards = board.columns.flatMap((col) => cardsIn(board, col.id));
   switch (kind) {
@@ -223,8 +233,12 @@ export function checkBundle(raw: unknown): BundleShare {
   return { kind: 'bundle', ...head(r), views };
 }
 
-/** One sanitizer per kind: only its fields, of the right type, come through. */
-const CHECK: Record<ShareKind, (raw: unknown) => Share> = { plan: checkPlan, proposal: checkProposal, gantt: checkGantt, board: checkBoard, dashboard: checkDashboard, bundle: checkBundle };
+/** One sanitizer per kind: only its fields, of the right type, come through; then the contact, checked again (src/contact.ts). */
+const KIND: Record<ShareKind, (raw: unknown) => Share> = { plan: checkPlan, proposal: checkProposal, gantt: checkGantt, board: checkBoard, dashboard: checkDashboard, bundle: checkBundle };
+const CHECK = Object.fromEntries(Object.entries(KIND).map(([k, check]) => [k, (raw: unknown) => {
+  const s = check(raw), contact = shareContact(O(raw).contact);
+  return contact ? { ...s, contact } : s;
+}])) as typeof KIND;
 /** A share from an online file (src/online.ts), checked by the sanitizer of the kind it says. */
 export function checkShare(raw: unknown): Share {
   const kind = O(raw).kind;

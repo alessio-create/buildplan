@@ -4,7 +4,7 @@ import type { Plugin, Connect } from 'vite';
 import type { ServerResponse } from 'node:http';
 import { MCP, claudeVersion, runClaude } from './claude.ts';
 import {
-  DIR, NotFound, attachFile, changeBoard, readAgents, createBoard, createWorkspace, deleteBoard, duplicateBoard, deleteWorkspace, listWorkspaces, priceWorkspace, readAttachment, readWorkspace, renameBoard, renameWorkspace, revision,
+  DIR, NotFound, attachFile, changeBoard, contactWorkspace, readAgents, createBoard, createWorkspace, deleteBoard, duplicateBoard, deleteWorkspace, listWorkspaces, priceWorkspace, readAttachment, readWorkspace, renameBoard, renameWorkspace, revision,
 } from './store.ts';
 import { FILE_MAX, ID, ID_OF, ROUTES, isImage, type Op } from '../src/model.ts';
 import { signsAsAgent } from '../src/agents.ts';
@@ -53,6 +53,7 @@ function trusted(req: Connect.IncomingMessage) {
  *   POST /api/workspaces { name }         a new workspace           GET /api/workspaces/<id>   one, whole
  *   PATCH /api/workspaces/<id> { name }   rename                    DELETE /api/workspaces/<id>
  *   PATCH /api/workspaces/<id> { rate, payments, hoursADay? }   its price: € an hour and the payment shares (adding up to 100); hours a day
+ *   PATCH /api/workspaces/<id> { contact: { name?, whatsapp?, email? } | null }   how its clients reach its owner (src/contact.ts)
  *   POST /api/workspaces/<id>/boards { name }   a new board, with the default columns, labels and its four views
  *   POST /api/workspaces/<id>/boards { name, from: <boardId>, cards?: true, by? }   a new board made from that one: its
  *          columns, labels and views, and with cards its cards (checklists unticked; no comments, files or activity)
@@ -120,7 +121,7 @@ function workspaces(req: Connect.IncomingMessage, res: ServerResponse) {
   if (!ws) return m === 'GET' ? run(() => listWorkspaces()) : m === 'POST' ? run((b) => createWorkspace(b.name), 201) : end(405);
   if (!boards) {
     if (m === 'GET') return run(() => { const w = readWorkspace(ws); if (!w) throw new NotFound('No workspace with that id.'); return w; });
-    if (m === 'PATCH') return run((b) => ('rate' in b ? priceWorkspace(ws, b.rate, b.payments, b.hoursADay) : renameWorkspace(ws, b.name)));
+    if (m === 'PATCH') return run((b) => ('contact' in b ? contactWorkspace(ws, b.contact) : 'rate' in b ? priceWorkspace(ws, b.rate, b.payments, b.hoursADay) : renameWorkspace(ws, b.name)));
     if (m === 'DELETE') return run(() => deleteWorkspace(ws));
     return end(405);
   }

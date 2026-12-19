@@ -4,6 +4,7 @@ import { BY_MAX, ID_OF, ROUTES, applyOp, isImage, type Attachment, type Board, t
 import type { OnlineEntry } from './online.ts';
 import type { ViewKind } from './share.ts';
 import type { Lang } from './plan.ts';
+import type { Contact } from './contact.ts';
 
 /** `keepalive`: the request goes on after the page is gone (a delete sent as the tab closes). */
 async function call<T>(path: string, method = 'GET', body?: unknown, keepalive = false, base = '/api/workspaces'): Promise<T> {
@@ -38,6 +39,7 @@ export const api = {
   createWorkspace: (name: string) => call<Workspace>('', 'POST', { name }),
   renameWorkspace: (ws: string, name: string) => call<object>(`/${ws}`, 'PATCH', { name }),
   priceWorkspace: (ws: string, rate: number, payments: number[], hoursADay: number) => call<object>(`/${ws}`, 'PATCH', { rate, payments, hoursADay }),
+  contactWorkspace: (ws: string, contact: Contact | null) => call<object>(`/${ws}`, 'PATCH', { contact }),
   deleteWorkspace: (ws: string) => call<object>(`/${ws}`, 'DELETE'),
   createBoard: (ws: string, name: string) => call<Board>(`/${ws}/boards`, 'POST', { name }),
   /** A new board from `from`: its columns, labels and views, and with `cards` its cards (server/store.ts duplicateBoard). */

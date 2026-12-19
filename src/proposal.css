@@ -191,6 +191,71 @@
 .pb-pick:nth-of-type(3):focus-visible ~ .pb-tabs label:nth-child(3), .pb-pick:nth-of-type(4):focus-visible ~ .pb-tabs label:nth-child(4) { outline: 2px solid #e6e6e6; outline-offset: 2px; }
 @media (max-width: 600px) { .pb-track { padding: 10px 18px; } } /* in line with the sheet's own padding */
 
+/* The client page's cover (Proposal.tsx Shared): the project, the client, who prepared it and when, and its buttons. Light:
+   one line of title, one of facts, on the page's black; on paper black on white, without the buttons. */
+.pp-cover {
+  /* Full width, its line under it edge to edge like the tabs', its content in the sheet's 880 px column. */
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; padding: 22px max(40px, calc((100% - 880px) / 2));
+  border-bottom: 1px solid #2b2b2b; background: #0f0f0f; color: #ececec;
+  font: 15px/1.45 'Inter Variable', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; -webkit-font-smoothing: antialiased;
+}
+.pp-cover * { box-sizing: border-box; }
+.pp-cover-text { flex: 1 1 320px; min-width: 0; }
+.pp-cover-title { margin: 0; font-size: 17px; font-weight: 650; letter-spacing: -0.01em; overflow-wrap: anywhere; }
+.pp-cover-meta { display: flex; flex-wrap: wrap; margin: 3px 0 0; font-size: 13.5px; color: #9a9a9a; }
+.pp-cover-meta > span + span::before { content: '·'; margin: 0 8px; }
+.pp-cover-meta time { color: #ececec; font-weight: 600; }
+.pp-cover-acts { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 8px; }
+.pp-print {
+  display: inline-flex; align-items: center; gap: 6px; height: 40px; padding: 0 14px; border-radius: 10px; border: 1px solid #3a3a3a; background: transparent;
+  color: #ececec; font: 600 14px/1 'Inter Variable', system-ui, sans-serif; cursor: pointer;
+}
+.pp-print:hover { background: #1f1f1f; }
+
+/* Ask for a change (src/Ask.tsx): on an item small and quiet, in the cover a button; with WhatsApp and an email, a <details>
+   whose choice opens under it (left or, with .end, right aligned). Never on paper. */
+.pp-ask { position: relative; display: inline-flex; flex: none; font: 550 13px/1 'Inter Variable', system-ui, sans-serif; color: var(--pp-muted, #9a9a9a); }
+.pp-ask > summary { list-style: none; }
+.pp-ask > summary::-webkit-details-marker { display: none; }
+.pp-ask > summary, a.pp-ask {
+  -webkit-tap-highlight-color: transparent; display: inline-flex; align-items: center; gap: 6px; min-height: 28px; padding: 0 8px; border-radius: 7px; color: inherit; text-decoration: none; cursor: pointer; white-space: nowrap;
+}
+.pp-ask > summary:hover, a.pp-ask:hover, .pp-ask[open] > summary { color: var(--pp-text, #ececec); background: var(--pp-raise, #1f1f1f); }
+.pp-ask > summary:focus-visible, a.pp-ask:focus-visible, .pp-ask-menu a:focus-visible { outline: 2px solid #e6e6e6; outline-offset: 1px; }
+.pp-ask.icon > summary, a.pp-ask.icon { justify-content: center; width: 28px; padding: 0; }
+.pp-ask.main { font-size: 14px; font-weight: 600; }
+.pp-ask.main > summary, a.pp-ask.main { height: 40px; padding: 0 14px; border-radius: 10px; background: #ececec; color: #0f0f0f; }
+.pp-ask.main > summary:hover, a.pp-ask.main:hover, .pp-ask.main[open] > summary { background: #fff; color: #0f0f0f; }
+.pp-ask-menu {
+  position: absolute; z-index: 3; top: calc(100% + 4px); left: 0; display: flex; gap: 2px; padding: 4px; border: 1px solid #3a3a3a; border-radius: 10px;
+  background: #1f1f1f; box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+}
+.pp-ask.end .pp-ask-menu { left: auto; right: 0; }
+.pp-ask-menu a { display: inline-flex; align-items: center; height: 36px; padding: 0 14px; border-radius: 7px; color: #ececec; font: 600 14px/1 'Inter Variable', system-ui, sans-serif; text-decoration: none; white-space: nowrap; }
+.pp-ask-menu a:hover { background: #2b2b2b; }
+/* Where it sits: under a plan activity, at a phase's or a milestone's end, in a board card's corner, at a timeline row's end. */
+.pd-act > .pp-ask { align-self: flex-start; margin: 2px 0 0 -8px; }
+.pd-phase-head { display: flex; align-items: center; gap: 8px; padding-bottom: 10px; border-bottom: 1px solid var(--pp-line); break-after: avoid; }
+.pd-phase .pd-phase-head h3 { flex: 1; min-width: 0; padding-bottom: 0; border-bottom: 0; }
+.pd-miles li { grid-template-columns: 180px minmax(0, 1fr) auto auto; }
+.pp-card { position: relative; }
+.pp-card > .pp-ask { position: absolute; top: 5px; right: 5px; }
+.pp-card:has(> .pp-ask) > span:first-child { padding-right: 26px; }
+.pp-gantt.asks .pp-g-row { grid-template-columns: minmax(0, 34%) minmax(0, 1fr) 28px; }
+.pp-g-phase .pp-ask { margin: -6px 0 -6px auto; }
+@media (max-width: 600px) {
+  .pp-cover { padding: 18px; }
+  .pp-cover-meta { flex-direction: column; gap: 1px; }
+  .pp-cover-meta > span + span::before { content: none; }
+  .pd-miles li { grid-template-columns: minmax(0, 1fr) auto auto; }
+  .pp-gantt.asks .pp-g-row { grid-template-columns: minmax(0, 1fr) 28px; }
+  .pp-gantt.asks .pp-g-row > :is(.pp-g-track, .pp-g-axis) { grid-column: 1 / -1; }
+  .pp-gantt.asks .pp-g-row > .pp-ask { grid-column: 2; grid-row: 1; }
+  /* A phase's and a milestone's ask as the icon alone, so their names and dates keep the row (the words stay in its label). */
+  :is(.pd-miles li, .pd-phase-head) > .pp-ask > summary, :is(.pd-miles li, .pd-phase-head) > a.pp-ask { justify-content: center; width: 28px; padding: 0; }
+  :is(.pd-miles li, .pd-phase-head) > .pp-ask > summary > span, :is(.pd-miles li, .pd-phase-head) > a.pp-ask > span { display: none; }
+}
+
 /* Printed: black on white, A4, each section from a new page, nothing of the app. */
 @media print {
   @page { size: A4; margin: 16mm 15mm; }
@@ -213,6 +278,10 @@
   .pp-foot { break-before: avoid; }
   .pp :is(.pp-col, .ps-tile) h3 { break-after: auto; } /* inside a box that never breaks: an avoid there pushed a whole board to the next page */
   .pb-tabs { display: none; }
+  .pp-cover { margin: 0 0 28px; padding: 0 0 12px; border-bottom-color: #d9d9d9; background: #fff; color: #111; font-size: 11pt; }
+  .pp-cover-meta, .pp-cover-meta time { color: #555; }
+  .pp-cover-acts, .pp-ask { display: none !important; }
+  .pp-gantt.asks .pp-g-row { grid-template-columns: minmax(0, 34%) minmax(0, 1fr); }
   .pb .pb-views > * { display: block; } /* every view of a bundle, each from a new page, in order */
   .pb .pb-views > * + * { break-before: page; }
   /* The board's columns as rows of inline boxes on paper: a grid went whole to the next page, leaving its head alone. */

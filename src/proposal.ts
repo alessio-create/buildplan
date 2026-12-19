@@ -4,6 +4,7 @@
 // numbers. Client copy, in Italian.
 import { cardsIn, daysOf, hoursADay, isDay, labelsOf, type Board, type Card, type Workspace } from './model.ts';
 import { euro } from './dashboard.ts';
+import type { ShareContact } from './contact.ts';
 
 export { euro };
 
@@ -26,6 +27,8 @@ export interface Proposal {
   end?: string;                // the last working day of the last card with days
   /** The cards with days, by first working day. */
   timeline: { title: string; start: string; last: string; yours: boolean }[];
+  /** How the client reaches the workspace's owner: set by src/share.ts buildShare, never by proposal(). */
+  contact?: ShareContact;
   /** The board: its columns with cards, read-only. None when it is left out. */
   columns?: { name: string; color: string; cards: { title: string; labels: { name: string; color: string }[]; cover?: string }[] }[];
 }
