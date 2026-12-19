@@ -10,7 +10,7 @@
 // Every sentence of it is in PLAN_TEXT, in English and Italian. Never comments, activity, attachments or notes past a
 // description's first paragraph; hours and euro only in the price section.
 import { applyOp, cardsIn, daysOf, hoursADay, newId, type Board, type Card, type Label, type Op } from './model.ts';
-import { A, D, N, O, S, boardSchedule, byDay, longDate, noDash, short, split, startOf } from './proposal.ts';
+import { A, D, N, O, S, boardSchedule, byDay, clientsOf, isBilled, longDate, noDash, short, split, startOf } from './proposal.ts';
 import type { ShareContact } from './contact.ts';
 
 export type Lang = 'en' | 'it';
@@ -173,11 +173,10 @@ export function plan(ws: { name: string; hoursADay?: number; rate?: number; paym
     id: c.id, title: titleOf(c), text: short(c.description, 600), steps: c.checklists.flatMap((l) => l.items.map((i) => noDash(i.text))),
     ...(when.has(c.id) && { days: when.get(c.id)!.days, start: when.get(c.id)!.start, last: when.get(c.id)!.last }), ...(c.who && { who: noDash(c.who) }),
   });
-  const isBilled = (c: Card) => (c.hours ?? 0) > 0;
   const billed = cards.filter(isBilled);
-  // The team: whoever has a billable card. Their cards without hours are their own work, never the client's.
-  const team = new Set(billed.flatMap((c) => (c.who ? [c.who] : [])));
-  const ours = (c: Card) => isBilled(c) || (!!c.who && team.has(c.who));
+  // Whose card is whose: proposal.ts clientsOf, the same rule as the proposal and the Gantt.
+  const isClients = clientsOf(board);
+  const ours = (c: Card) => !isClients(c);
   const groups = phasesOf(board, cards.filter(ours), when);
   const nameOf = (g: { label?: Label }) => (g.label ? noDash(g.label.name) : T.other);
   const phases: Plan['phases'] = groups.map((g) => ({
@@ -299,7 +298,8 @@ export function activityOps(b: Board, labelId: string | undefined, a: { title: s
   const phases = b.labels.filter((l) => l.group === 'phase');
   const label = phases.find((l) => l.id === labelId);
   const before = label ? phases.slice(0, phases.indexOf(label) + 1) : [];
-  const inPhase = (ls: typeof phases) => (c: Card) => (c.hours ?? 0) > 0 && (label ? c.labelIds.some((x) => ls.some((l) => l.id === x)) : !c.labelIds.some((x) => phases.some((l) => l.id === x)));
+  const isClients = clientsOf(b);
+  const inPhase = (ls: typeof phases) => (c: Card) => !isClients(c) && (label ? c.labelIds.some((x) => ls.some((l) => l.id === x)) : !c.labelIds.some((x) => phases.some((l) => l.id === x)));
   const rows = boardSchedule(b, startOf(b, today), perDay);
   const own = rows.filter((r) => inPhase(label ? [label] : [])(r.card));
   const last = (own.length ? own : label ? rows.filter((r) => inPhase(before)(r.card)) : []).reduce<typeof rows[number] | undefined>((x, r) => (!x || r.last > x.last ? r : x), undefined);

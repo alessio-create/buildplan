@@ -7,7 +7,7 @@
 // link), notes after a description's first paragraph. Hours and prices only in the proposal, and in the plan when its
 // Prices is on. Tested in share.test.ts.
 import { cardsIn, daysOf, hoursADay, labelsOf, type Board, type View, type Workspace } from './model.ts';
-import { A, C, D, N, O, S, boardSchedule, checkProposal, noDash, packLink, proposal, unpackLink, type Proposal } from './proposal.ts';
+import { A, C, D, N, O, S, boardSchedule, checkProposal, clientsOf, noDash, packLink, proposal, unpackLink, type Proposal } from './proposal.ts';
 import { checkPlan, phasesOf, plan, type Lang, type Plan } from './plan.ts';
 import { autoTitle, tileData } from './dashboard.ts';
 import { shareContact, type ShareContact } from './contact.ts';
@@ -97,11 +97,12 @@ function viewOf(kind: ViewKind, ws: Workspace, board: Board, o: ShareOptions): V
       const rows = boardSchedule(board, o.start, hoursADay(ws));
       const when = new Map(rows.map((r) => [r.card.id, r]));
       const groups = phasesOf(board, rows.map((r) => r.card), when);
+      const isClients = clientsOf(board);
       return {
         kind, ...head, start: o.start, ...(rows.length > 0 && { end: rows.reduce((a, r) => (r.last > a ? r.last : a), rows[0].last) }),
         phases: groups.map((g) => ({
           name: g.label ? noDash(g.label.name) : groups.length > 1 ? 'No phase' : 'Activities', ...(g.label && { color: g.label.color }),
-          bars: g.cards.map((c) => ({ title: noDash(c.title), start: when.get(c.id)!.start, last: when.get(c.id)!.last, days: when.get(c.id)!.days, yours: !((c.hours ?? 0) > 0) })),
+          bars: g.cards.map((c) => ({ title: noDash(c.title), start: when.get(c.id)!.start, last: when.get(c.id)!.last, days: when.get(c.id)!.days, yours: isClients(c) })),
         })),
         undated: cards.filter((c) => daysOf(c, hoursADay(ws)) === undefined).length,
       };

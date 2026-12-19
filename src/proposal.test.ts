@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { applyOp, newBoard, newWorkspace, type Board } from './model.ts';
 import {
-  MOMENTS, article, italianHolidays, checkProposal, longDate, euro, nextMonday, noDash, proposal, schedule, short, split,
+  MOMENTS, article, clientsOf, italianHolidays, checkProposal, longDate, euro, nextMonday, noDash, proposal, schedule, short, split,
 } from './proposal.ts';
 import { decodeShare, encodeShare, shareSlug } from './share.ts';
 
@@ -68,6 +68,23 @@ function testBoard(): { ws: ReturnType<typeof newWorkspace>; b: Board } {
   return { ws, b };
 }
 const opts = { start: '2027-01-07', withBoard: true, today: '2026-12-17' };
+
+test('whose card: a team member\'s card without hours is not the client\'s, in the proposal as in the plan; never priced', () => {
+  const { ws, b } = testBoard();
+  const id = (t: string) => b.cards.find((c) => c.title === t)!.id;
+  applyOp(b, { kind: 'card', cardId: id('PRD'), who: 'Alessio' });              // Alessio has billed hours: he is the team
+  applyOp(b, { kind: 'addCard', columnId: b.columns[0].id, title: 'Report' });
+  applyOp(b, { kind: 'card', cardId: b.cards.at(-1)!.id, who: 'Alessio', days: 1, dependsOn: [id('Prova del cliente')] });
+  applyOp(b, { kind: 'card', cardId: id('Prova del cliente'), who: 'Cliente' });
+  const isClients = clientsOf(b);
+  assert.deepEqual(b.cards.map((c) => [c.title, isClients(c)]),
+    [['Interviste', false], ['PRD', false], ['Login', false], ['Prova del cliente', true], ['Report', false]]);
+  const p = proposal(ws, b, opts);
+  assert.deepEqual(p.yours.map((x) => x.title), ['Prova del cliente']);
+  assert.deepEqual(p.timeline.map((t) => [t.title, t.yours]), [['Interviste', false], ['PRD', false], ['Login', false], ['Prova del cliente', true], ['Report', false]]);
+  assert.equal(p.total, 852.5); // the team's unbilled card adds nothing to the price
+  assert.ok(!p.phases.some((x) => x.title === 'Report'));
+});
 
 test('proposal: phases in the order the work happens, hours × rate, the unbilled card apart and out of the price', () => {
   const { ws, b } = testBoard();
