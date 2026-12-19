@@ -223,6 +223,8 @@ export default function Kanban({ ws, board, title, open, find, onFind, onOp, onM
     if (shown.current !== menu) { shown.current = menu; if (!el.matches(':popover-open')) el.showPopover(); }
     // "Move to" closes the menu and changes the board in one go; the close's toggle event comes after this effect
     if (!el.matches(':popover-open')) return;
+    if (placed.current === menu) return; // placed once per opening: a pick inside it never moves the rows under the pointer
+    placed.current = menu;
     const r = menu.from.getBoundingClientRect();
     const w = el.offsetWidth, h = el.offsetHeight;
     el.style.left = `${Math.max(8, Math.min(r.right - w, innerWidth - w - 8))}px`;
@@ -230,6 +232,7 @@ export default function Kanban({ ws, board, title, open, find, onFind, onOp, onM
     // a phone's keyboard would hide the labels: there the find field waits for a tap
     if (!el.contains(document.activeElement)) el.querySelector<HTMLElement>(matchMedia('(pointer: coarse)').matches ? 'input:not(.lb-find), button, select' : 'input, button, select')?.focus();
   }, [menu, board]);
+  const placed = useRef<Menu | null>(null);
   // A click on the button of the menu that is open: the click outside closed it just before, so it is not opened again.
   const closed = useRef({ id: '', at: 0 });
   const openMenu = (kind: Menu['kind'], id: string, from: HTMLElement, ids?: string[], bulk = false) => {
@@ -457,7 +460,7 @@ export default function Kanban({ ws, board, title, open, find, onFind, onOp, onM
         }}
         onKeyDown={(e) => {
           if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeMenu(); return; }
-          moveFocus(e, [...e.currentTarget.querySelectorAll<HTMLElement>('.kb-item:not(:disabled), .lb-find, button.lb-pick')]); // Up and Down through the menu
+          moveFocus(e, [...e.currentTarget.querySelectorAll<HTMLElement>('.kb-item:not(:disabled), .kb-move button, .lb-find, button.lb-pick')]); // Up and Down through the menu
         }}>
         {menuCard && (
           <>
