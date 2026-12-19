@@ -1,8 +1,11 @@
 // The board as a plan a client reads (the Document view, docs/plan.md phases 11 and 15): worked out from the board in one
 // pure function (plan), so what goes in and what stays out is tested (plan.test.ts) and the page (Plan.tsx) only draws it.
 // Its sections, in the order the page shows them: the description (the board's own, or one written from it), the key
-// figures, the timeline by phase, the milestones, the phases with their activities, what the client does, the open
-// questions, the price and payments (only when the Document's Prices is on) and the next steps. Its dates come from the
+// figures, the timeline by phase, the milestones, the phases with their activities, the idea behind the work, what the
+// client does, the open questions, the price and payments (only when the Document's Prices is on) and the next steps.
+// Whose work is whose: the team is everyone named in `who` on a card with hours. A card with hours is the team's and
+// billed; one without hours is the team's own, unbilled, when its `who` is in the team (in the phases, never in the
+// price), and the client's otherwise (no `who`, or someone outside the team). Its dates come from the
 // same schedule as the Gantt (proposal.ts boardSchedule); its price from the proposal's rules (split, 30 / 40 / 30).
 // Every sentence of it is in PLAN_TEXT, in English and Italian. Never comments, activity, attachments or notes past a
 // description's first paragraph; hours and euro only in the price section.
@@ -22,9 +25,12 @@ export interface Plan {
   date: string;                // YYYY-MM-DD, the day it was made
   start: string;               // when the work starts (the board's start, or next Monday)
   end?: string;                // the last working day of the last card with days
-  /** The billable cards (hours > 0) by phase, the phases in the order the work happens. `labelId`: its phase label, only in the app. */
+  /**
+   * The team's cards by phase, the phases in the order the work happens: the billable ones (hours > 0) and the team's own
+   * without hours (their `who` is someone on a billable card). `labelId`: its phase label, only in the app.
+   */
   phases: { name: string; labelId?: string; color?: string; start?: string; last?: string; activities: PlanActivity[] }[];
-  /** The cards without hours: the client's own tasks, as in the proposal's «A cura vostra». */
+  /** The cards without hours whose `who` is empty or outside the team: the client's own tasks, as in the proposal's «A cura vostra». */
   yours: PlanActivity[];
   /** A card labelled Ricerca (or Research), or with no days: what has to be settled before it can be planned. */
   questions: { title: string; why: 'research' | 'days' }[];
@@ -38,6 +44,8 @@ export interface Plan {
    * (online.ts leaves it out of what versions are compared by).
    */
   next: { title: string; start?: string; last?: string; now?: true; late?: true }[];
+  /** Every card with an idea, in any column, by phase as `phases` orders them: why each activity is there. None: no section. */
+  ideas?: { name: string; color?: string; items: { title: string; idea: string }[] }[];
   /** Only with the Document's Prices on: hours and euro by phase, the total and the payments. */
   price?: { rate: number; hours: number; total: number; phases: { name: string; hours: number; euro: number }[]; payments: { share: number; when: string; euro: number }[] };
 }
@@ -66,6 +74,7 @@ export const PLAN_TEXT = {
     moments: ['On signing the engagement', 'The first flow working in staging, demo approved', 'Acceptance report signed'], instalment: (n: number) => `Instalment ${n}`,
     vat: 'Amounts exclude VAT, where due.', warranty: 'Warranty: 30 days from delivery on defects against the acceptance criteria.',
     noHours: 'No activity has its hours yet: the price is set once they do.',
+    ideas: 'The idea behind the work', ideasNote: 'Why each activity is there: the reasoning that backs it.',
   },
   it: {
     eyebrow: 'Piano di lavoro', for: 'Per', start: 'Inizio', end: 'Consegna', toSet: 'Da definire', activities: 'Attività',
@@ -89,6 +98,7 @@ export const PLAN_TEXT = {
     moments: ['Alla firma dell\'incarico', 'Percorso P1 funzionante in staging, demo approvata', 'Verbale di collaudo firmato'], instalment: (n: number) => `Rata ${n}`,
     vat: 'Importi al netto di IVA, se dovuta.', warranty: 'Garanzia: 30 giorni dalla consegna sui difetti rispetto ai criteri di accettazione.',
     noHours: 'Nessuna attività ha ancora le sue ore: il prezzo si fissa quando le avranno.',
+    ideas: 'Le idee dietro il lavoro', ideasNote: 'Perché ogni attività c\'è: il ragionamento che la sostiene.',
   },
 } as const;
 
@@ -160,10 +170,18 @@ export function plan(ws: { name: string; hoursADay?: number; rate?: number; paym
     id: c.id, title: titleOf(c), text: short(c.description, 600), steps: c.checklists.flatMap((l) => l.items.map((i) => noDash(i.text))),
     ...(when.has(c.id) && { days: when.get(c.id)!.days, start: when.get(c.id)!.start, last: when.get(c.id)!.last }), ...(c.who && { who: noDash(c.who) }),
   });
-  const billed = cards.filter((c) => (c.hours ?? 0) > 0);
-  const groups = phasesOf(board, billed, when);
+  const isBilled = (c: Card) => (c.hours ?? 0) > 0;
+  const billed = cards.filter(isBilled);
+  // The team: whoever has a billable card. Their cards without hours are their own work, never the client's.
+  const team = new Set(billed.flatMap((c) => (c.who ? [c.who] : [])));
+  const ours = (c: Card) => isBilled(c) || (!!c.who && team.has(c.who));
+  const groups = phasesOf(board, cards.filter(ours), when);
+  const nameOf = (g: { label?: Label }) => (g.label ? noDash(g.label.name) : T.other);
   const phases: Plan['phases'] = groups.map((g) => ({
-    name: g.label ? noDash(g.label.name) : T.other, ...(g.label && { labelId: g.label.id, color: g.label.color }), ...(g.start && { start: g.start, last: g.last }), activities: g.cards.map(activity),
+    name: nameOf(g), ...(g.label && { labelId: g.label.id, color: g.label.color }), ...(g.start && { start: g.start, last: g.last }), activities: g.cards.map(activity),
+  }));
+  const ideas: NonNullable<Plan['ideas']> = phasesOf(board, cards.filter((c) => c.idea?.trim()), when).map((g) => ({
+    name: nameOf(g), ...(g.label && { color: g.label.color }), items: g.cards.map((c) => ({ title: titleOf(c), idea: noDash(c.idea!.trim()).slice(0, 1000) })),
   }));
   const named = groups.filter((g) => g.label).map((g) => noDash(g.label!.name));
   // Milestones: each phase's last day, then the cards named or labelled so, all by date (undated last).
@@ -186,7 +204,8 @@ export function plan(ws: { name: string; hoursADay?: number; rate?: number; paym
     kind: 'plan', v: 1, lang: options.lang, client: noDash(ws.name), board: noDash(board.name), date: options.today, start,
     end: rows.reduce<string | undefined>((a, t) => (!a || t.last > a ? t.last : a), undefined),
     phases,
-    yours: phasesOf(board, cards.filter((c) => !((c.hours ?? 0) > 0)), when).flatMap((g) => g.cards.map(activity)),
+    yours: phasesOf(board, cards.filter((c) => !ours(c)), when).flatMap((g) => g.cards.map(activity)),
+    ...(ideas.length > 0 && { ideas }),
     questions: cards.filter((c) => !DONE.test(column(c))).flatMap((c): Plan['questions'] => (c.labelIds.some((id) => isResearch(labelOf(id))) ? [{ title: titleOf(c), why: 'research' as const }]
       : daysOf(c, hoursADay(ws)) !== undefined ? [] : [{ title: titleOf(c), why: 'days' as const }])),
     about: noDash(board.description?.trim() || T.about(noDash(board.name), noDash(ws.name), named)),
@@ -194,7 +213,7 @@ export function plan(ws: { name: string; hoursADay?: number; rate?: number; paym
     ...(options.prices && {
       price: {
         rate, hours, total,
-        phases: groups.map((g, i) => { const h = cents(g.cards.reduce((n, c) => n + c.hours!, 0)); return { name: phases[i].name, hours: h, euro: cents(h * rate) }; }),
+        phases: phasesOf(board, billed, when).map((g) => { const h = cents(g.cards.reduce((n, c) => n + c.hours!, 0)); return { name: nameOf(g), hours: h, euro: cents(h * rate) }; }),
         payments: shares.length && Math.abs(shares.reduce((a, b) => a + b, 0) - 100) < 1e-9
           ? split(total, shares).map((e, i) => ({ share: shares[i], when: shares.length === 3 ? T.moments[i] : T.instalment(i + 1), euro: e }))
           : [],
@@ -228,6 +247,12 @@ export function checkPlan(raw: unknown): Plan {
       return { name: S(o.name, 200), ...(color && { color }), ...(start && last && start <= last && { start, last }), activities: A(o.activities).map(act) };
     }),
     yours: A(r.yours).map(act),
+    ...(A(r.ideas).length > 0 && {
+      ideas: A(r.ideas).map((x) => {
+        const o = O(x), color = C(o.color);
+        return { name: S(o.name, 200), ...(color && { color }), items: A(o.items).map((y) => { const i = O(y); return { title: S(i.title, 500), idea: S(i.idea, 1000) }; }) };
+      }),
+    }),
     questions: A(r.questions).map((x) => { const o = O(x); return { title: S(o.title, 500), why: o.why === 'research' ? 'research' as const : 'days' as const }; }),
     about: S(r.about, 1200),
     milestones: A(r.milestones).map((x) => { const o = O(x); return { title: S(o.title, 500), ...day(o), ...(o.end === true && { end: true as const }) }; }),

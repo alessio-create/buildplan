@@ -1,6 +1,7 @@
 // The open card, as a window over the dimmed board, like Kan's and Trello's card page (App.tsx opens it).
-// Left: the title, the labels as tags (a "+" opens the grouped picker), the description, the checklists, and the
-// activity: a comment box, then comments and the card's change log in one timeline, newest first.
+// Left: the title, the labels as tags (a "+" opens the grouped picker), the description, the idea behind the work (plain
+// text: the plan's «The idea behind the work»), the checklists, and the activity: a comment box, then comments and the
+// card's change log in one timeline, newest first.
 // Right: the card's properties (column, due date, who, hours, days, the cards it waits for, created, delete).
 // It is a dialog of the browser's own: Tab stays inside, Escape, a click beside it or the close button closes it.
 // Every change is an Op (src/model.ts): App applies it at once and sends it to the server, whose answer wins and carries
@@ -592,6 +593,7 @@ export default function CardWindow({ ws, board, card, perDay, commentAt, onOp, o
   toasts?: ReactNode;
 }) {
   const [editDesc, setEditDesc] = useState(false);
+  const [editIdea, setEditIdea] = useState(false);
   // Files on their way to the server, by name; and a file dragged over the window.
   const [pending, setPending] = useState<string[]>([]);
   const [dropping, setDropping] = useState(false);
@@ -647,6 +649,15 @@ export default function CardWindow({ ws, board, card, perDay, commentAt, onOp, o
                 ? <div className="cd-desc-view" onClick={() => setEditDesc(true)}><Rich text={card.description} /></div>
                 : <Field className="cd-desc" value={card.description} label="Description" rows={4} newlines autoFocus={editDesc} maxLength={20_000}
                   placeholder="What it is, what done means. Markdown is kept as text." onSave={(d) => set({ description: d })} onBlur={() => setEditDesc(false)} />}
+            </section>
+
+            <section aria-label="Idea">
+              <h3>Idea{card.idea && !editIdea && <button type="button" className="ghost small" onClick={() => setEditIdea(true)}>Edit</button>}</h3>
+              <span className="cd-hint">Why this work: the idea behind it</span>
+              {card.idea && !editIdea
+                ? <div className="cd-desc-view cd-idea-view" onClick={() => setEditIdea(true)}>{card.idea}</div>
+                : <Field className="cd-desc" value={card.idea ?? ''} label="Idea" rows={4} newlines autoFocus={editIdea} maxLength={20_000}
+                  placeholder="Why it is done and what it should prove. The plan shows it to the client." onSave={(d) => set({ idea: d })} onBlur={() => setEditIdea(false)} />}
             </section>
 
             <Attachments ws={ws} board={board} card={card} pending={pending} onPick={attach} onOp={onOp} onAskDelete={onAskDelete} onFlash={onFlash} />
