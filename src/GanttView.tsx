@@ -12,7 +12,7 @@ import { FilterBar } from './Filters.tsx';
 import { countText, matches, searching, type Search } from './dashboard.ts';
 import { cardsIn, daysOf, today, type Board, type Card, type Op } from './model.ts';
 import { phasesOf } from './plan.ts';
-import { boardSchedule, holidaysOf, hoursByMonth, monthTotals, startOf, workingDays, type BarHours } from './proposal.ts';
+import { boardSchedule, clientsOf, holidaysOf, hoursByMonth, monthTotals, startOf, workingDays, type BarHours } from './proposal.ts';
 import './gantt.css';
 
 const DAY = 86400000;
@@ -44,6 +44,7 @@ export default function GanttView({ board, perDay, title, filter, onFilter, onOp
   const now = today();
   const start = startOf(board, now);
   const rows = boardSchedule(board, start, perDay);
+  const isClients = clientsOf(board);
   const when = new Map(rows.map((r) => [r.card.id, r]));
   // Every card is scheduled, so a bar keeps its dates; the filter only hides bars, and the phases left with none.
   const finding = searching(filter);
@@ -158,7 +159,7 @@ export default function GanttView({ board, perDay, title, filter, onFilter, onOp
                 {g.cards.map((c) => {
                   const r = when.get(c.id)!;
                   const last = drag?.id === c.id ? drag.last : r.last;
-                  const yours = !((c.hours ?? 0) > 0);
+                  const yours = isClients(c);
                   const h = hoursOf.get(c.id)!;
                   const split = hoursOn && h.kind !== 'none' && drag?.id !== c.id; // while its end is dragged, the plain bar
                   const barDays = dayN(r.last) + 1 - dayN(r.start);
@@ -170,7 +171,7 @@ export default function GanttView({ board, perDay, title, filter, onFilter, onOp
                       <button type="button" className="gt-name" title={c.title} onClick={() => onOpenCard(c.id)}>{c.title}</button>
                       <span className="gt-dates">{r.start === r.last ? words(r.start) : `${words(r.start)} to ${words(r.last)}`} · {lengthText(c, r.days)}{yours ? ' · client' : ''}{hoursOn ? ` · ${h.kind === 'none' ? NO_HOURS : h.months.map((m) => `${monthName(m.month, 'short')} ${hText(m.hours, h.kind === 'approx')}`).join(', ')}` : ''}</span>
                       <div className="gt-track">
-                        <button type="button" className={`gt-bar${yours && !split ? ' yours' : ''}${split ? ' split' : ''}${drag?.id === c.id ? ' dragging' : ''}`}
+                        <button type="button" className={`gt-bar${(hoursOn ? h.kind === 'none' : yours) ? ' yours' : ''}${split ? ' split' : ''}${drag?.id === c.id ? ' dragging' : ''}`}
                           style={{ left: pct(dayN(r.start)), width: `${((dayN(last) + 1 - dayN(r.start)) / span) * 100}%`, '--a': g.label?.color ?? '#ececec' } as CSSProperties}
                           aria-label={`${c.title}: ${words(r.start)} to ${words(r.last)}, ${lengthText(c, r.days)}${hoursOn ? `, ${hoursWords(h)}` : ''}. Open the card`}
                           onClick={() => { if (dragged.current) { dragged.current = false; return; } onOpenCard(c.id); }}>
@@ -216,7 +217,7 @@ export default function GanttView({ board, perDay, title, filter, onFilter, onOp
               <span><i className="approx" />≈ no Hours: days × {perDay} h</span>
               <span><i className="yours" />Not begun, no Hours</span>
             </p>
-          ) : rows.some((r) => !((r.card.hours ?? 0) > 0)) && <p className="gt-legend"><span><i />Your work, in its phase's colour</span><span><i className="yours" />The client's (no hours)</span></p>}
+          ) : rows.some((r) => isClients(r.card)) && <p className="gt-legend"><span><i />Your work, in its phase's colour</span><span><i className="yours" />The client's</span></p>}
         </div>
       ) : (
         rows.length

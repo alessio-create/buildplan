@@ -453,7 +453,7 @@ function notesOf(v: ViewShare, board: Board, w: Workspace): ReactNode[] {
       `The description, the timeline, the milestones, the phases with each activity and its steps, the client's own activities, the open questions and the next steps.${v.price ? '' : ' No hours or prices: switch Prices on to add them.'}`,
       v.price && `With the price: the hours by phase at ${euro(w.rate)} an hour, paid ${w.payments.join(' / ') || 'in one go'} (the workspace's Rate and payments, in the board menu).`,
       v.price && w.payments.length > 0 && Math.abs(w.payments.reduce((a, b) => a + b, 0) - 100) > 1e-9 && `This workspace's payments do not add up to 100: no payment rows.`,
-      v.yours.length > 0 && `${count(v.yours.length, 'card has', 'cards have')} no hours: listed as the client's own activities.`,
+      v.yours.length > 0 && `${count(v.yours.length, 'card has', 'cards have')} no hours and no one of the team in Who: listed as the client's own activities.`,
       noDays > 0 && `${count(noDays, 'card has', 'cards have')} no days: no dates, and listed under the open questions.`,
       'Only the first paragraph of a description goes in: keep internal notes after it. Never comments, activity or files.',
     ];
