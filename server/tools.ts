@@ -143,16 +143,17 @@ const itemOf = (card: Card, raw: string) => {
 
 const fieldShape = {
   description: z.string().optional().describe('Markdown'),
+  idea: z.string().optional().describe('The idea behind the work: why it is done and what it should prove, in plain text. The plan shows it to the client under «The idea behind the work». "" clears it'),
   labels: z.array(z.string()).optional().describe('Label names, e.g. ["Alta", "Feature"]: the card gets exactly these. One priority at most.'),
   due: z.string().nullable().optional().describe('Due date YYYY-MM-DD; null clears it'),
   hours: z.number().nullable().optional().describe('Billable hours; null clears them'),
   days: z.number().nullable().optional().describe('Working days; null clears them'),
   who: z.string().nullable().optional().describe('Who does it; null or "" clears it'),
 };
-type Fields = { title?: string; description?: string; labels?: string[]; due?: string | null; hours?: number | null; days?: number | null; who?: string | null };
+type Fields = { title?: string; description?: string; idea?: string; labels?: string[]; due?: string | null; hours?: number | null; days?: number | null; who?: string | null };
 /** The card op's fields, names turned into ids: throws on a name the board lacks, before anything changes. */
 const fieldsOf = (b: Board, f: Fields) => ({
-  title: f.title, description: f.description, labelIds: f.labels && labelsOf(b, f.labels), due: f.due, hours: f.hours, days: f.days, who: f.who,
+  title: f.title, description: f.description, idea: f.idea, labelIds: f.labels && labelsOf(b, f.labels), due: f.due, hours: f.hours, days: f.days, who: f.who,
 });
 const by = z.string().optional().describe('Who makes the change, as the card activity shows it. Default: the name of the agent you are (Claude, Codex, Gemini…), told by your MCP client.');
 const where = {
@@ -192,6 +193,7 @@ function cardText(wsId: string, boardId: string, cardId: string) {
     [c.due && `Due ${c.due}`, c.hours !== undefined && `${c.hours} h`, c.days !== undefined && `${c.days} days`, c.who && `Who: ${c.who}`].filter(Boolean).join(', ') || 'No due date, hours or person',
     c.dependsOn.length ? `Waits for: ${c.dependsOn.map((id) => `«${title(id)}» [${id}]`).join(', ')}` : '',
     c.description ? `Description:\n${c.description}` : 'No description',
+    c.idea ? `Idea: ${c.idea}` : '',
     ...c.checklists.map((l) => `Checklist ${l.title} [${l.id}]:${l.items.map((i) => `\n  [${i.done ? 'x' : ' '}] ${i.text} [${i.id}]${i.due ? `, due ${i.due}` : ''}${i.who ? `, ${i.who}` : ''}`).join('') || ' (empty)'}`),
     c.comments.length ? `Comments:${c.comments.map((m) => `\n  ${m.author}, ${m.at.slice(0, 16).replace('T', ' ')}: ${m.text}`).join('')}` : 'No comments',
     c.attachments?.length ? `Attachments:${c.attachments.map((a) => `\n  ${a.name} [${a.id}], ${a.type}, ${sizeText(a.size)}, by ${a.by}, ${a.at.slice(0, 16).replace('T', ' ')}${c.cover === a.id ? ', the cover' : ''}`).join('')}` : 'No attachments',
@@ -257,7 +259,7 @@ export const TOOLS: Record<string, Tool> = {
     },
   },
   update_card: {
-    description: `Change a card by its id: move it to a column (by name, at the end), rename it, set its description, labels (it gets exactly these), due, hours, days, who. Only what is given changes. ${NAMING} ${NO_DELETE}`,
+    description: `Change a card by its id: move it to a column (by name, at the end), rename it, set its description, idea, labels (it gets exactly these), due, hours, days, who. Only what is given changes. ${NAMING} ${NO_DELETE}`,
     input: { card: z.string().describe('The card id (find_card gives it)'), column: z.string().optional().describe('Move to this column, name or id'), title: z.string().optional(), ...fieldShape, by },
     write: true,
     run: (a, s) => {
@@ -453,7 +455,7 @@ export const TOOLS: Record<string, Tool> = {
     },
   },
   create_cards: {
-    description: `Add many cards to a board in one go, e.g. a plan made into a board. Each task: title, and optionally description, column (default the first), labels, due, hours, days, who, and dependsOn as indexes (from 0) of other tasks in the same list. All or nothing: one bad task and none is added. ${NAMING} ${NO_DELETE}`,
+    description: `Add many cards to a board in one go, e.g. a plan made into a board. Each task: title, and optionally description, idea, column (default the first), labels, due, hours, days, who, and dependsOn as indexes (from 0) of other tasks in the same list. All or nothing: one bad task and none is added. ${NAMING} ${NO_DELETE}`,
     input: {
       ...where,
       tasks: z.array(z.object({

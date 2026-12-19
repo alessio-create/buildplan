@@ -2,7 +2,7 @@
 // one priority per card, a column deleted only when empty, an unknown id refused with nothing changed.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { NotFound, applyOp, cardsIn, checkWorkspace, newBoard, newWorkspace, toggledLabels, type Board } from './model.ts';
+import { NotFound, applyOp, cardsIn, checkWorkspace, newBoard, newWorkspace, pickLabel, toggledLabels, type Board } from './model.ts';
 
 const board = () => {
   const b = newBoard('Test');
@@ -79,6 +79,31 @@ test('a card has one priority at most: toggling Alta takes Media away; type labe
   assert.throws(() => applyOp(b, { kind: 'card', cardId: k.id, labelIds: [id('Alta'), id('Bassa')] }), /one priority/);
   assert.throws(() => applyOp(b, { kind: 'card', cardId: k.id, labelIds: ['nolabel1'] }), NotFound);
   assert.deepEqual(k.labelIds, [id('Feature'), id('Ricerca')], 'a refused change changes nothing');
+});
+
+test('one picker for one card or several: a pick-one label replaces the one each had, a second click takes it off all', () => {
+  const b = newBoard('Test');
+  for (const t of ['A', 'B', 'C']) applyOp(b, { kind: 'addCard', columnId: b.columns[0].id, title: t });
+  applyOp(b, { kind: 'addLabel', name: 'Sito', color: '#14b8a6', group: 'phase', id: 'phase001' });
+  applyOp(b, { kind: 'addLabel', name: 'Video', color: '#22c55e', group: 'phase', id: 'phase002' });
+  const id = (n: string) => b.labels.find((l) => l.name === n)!.id;
+  const [A, B, C] = ['A', 'B', 'C'].map((t) => card(b, t));
+  const pick = (cards: typeof A[], n: string) => { for (const x of pickLabel(b, cards, id(n))) applyOp(b, { kind: 'card', ...x }); };
+  applyOp(b, { kind: 'card', cardId: A.id, labelIds: [id('Media'), id('Feature'), id('Sito')] });
+  applyOp(b, { kind: 'card', cardId: B.id, labelIds: [id('Alta')] });
+  // Alta on all three: A's Media goes, B keeps its Alta untouched, C gets it
+  assert.deepEqual(pickLabel(b, [A, B, C], id('Alta')).map((x) => x.cardId), [A.id, C.id], 'only the cards that change');
+  pick([A, B, C], 'Alta');
+  assert.deepEqual([A, B, C].map((k) => k.labelIds), [[id('Feature'), id('Sito'), id('Alta')], [id('Alta')], [id('Alta')]]);
+  // a phase replaces the phase, a type adds up
+  pick([A], 'Video');
+  assert.deepEqual(A.labelIds, [id('Feature'), id('Alta'), id('Video')]);
+  pick([A, C], 'Modifica');
+  assert.deepEqual(A.labelIds, [id('Feature'), id('Alta'), id('Video'), id('Modifica')]);
+  // every one has Alta: the click takes it off all
+  pick([A, B, C], 'Alta');
+  assert.ok([A, B, C].every((k) => !k.labelIds.includes(id('Alta'))));
+  assert.deepEqual(pickLabel(b, [], id('Alta')), [], 'no cards: no change');
 });
 
 test('columns: added at the end, renamed, moved; deleted only when empty', () => {

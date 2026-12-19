@@ -197,3 +197,29 @@ test('the server: every op reaches applyOp through its address; a refusal leaves
     server.close();
   }
 });
+
+// ---------- The idea behind the work ----------
+
+test('a card\'s idea: set, kept in the file, cleared by an empty one; checked; said in the activity; kept by a board copy', async () => {
+  const { boardCopy, describe } = await import('./model.ts');
+  const b = board();
+  const says = (op: Op) => { const before = structuredClone(b); applyOp(b, op); return describe(op, before); };
+  assert.equal(says({ kind: 'card', cardId: 'carda', idea: 'Bookings online cut the calls: it proves the studio sells without the phone.' }), 'added an idea');
+  assert.equal(card(b).idea, 'Bookings online cut the calls: it proves the studio sells without the phone.');
+  assert.equal(says({ kind: 'card', cardId: 'carda', idea: 'Fewer calls.' }), 'changed the idea');
+  assert.equal(says({ kind: 'card', cardId: 'carda', idea: 'Fewer calls.' }), null, 'the same idea: nothing to say');
+  assert.equal(says({ kind: 'card', cardId: 'carda', description: 'Other' }), 'added a description');
+  assert.equal(card(b).idea, 'Fewer calls.', 'left alone when not sent');
+  shapeOk(b);
+  assert.equal(boardCopy(b, 'Copia', true, 'Alessio').cards.find((c) => c.title === 'A')!.idea, 'Fewer calls.', 'a copy with its cards keeps it');
+  assert.equal(says({ kind: 'card', cardId: 'carda', idea: '  ' }), 'cleared the idea');
+  assert.ok(!('idea' in card(b)), 'blank: none');
+  assert.equal(says({ kind: 'card', cardId: 'carda', idea: '' }), null, 'none to clear');
+  refused(b, { kind: 'card', cardId: 'carda', idea: 'x'.repeat(20_001) }, /An idea is up to 20000 characters/);
+  refused(b, { kind: 'card', cardId: 'carda', idea: 7 as unknown as string }, /An idea is up to 20000 characters/);
+  const w = newWorkspace('W');
+  w.boards.push(b);
+  const raw = JSON.parse(JSON.stringify(w));
+  raw.boards[0].cards[0].idea = 7;
+  assert.throws(() => checkWorkspace(raw), /Not a Buildplan workspace/, 'an idea that is not text: the file is refused');
+});

@@ -284,3 +284,16 @@ test('the chat: with a board on screen Claude gets its ids and the Buildplan too
   assert.ok(!allowed.some((t) => /attach_file|remove_attachment/.test(t)), 'the chat reads no file and deletes nothing');
   assert.equal(f[f.indexOf('--permission-mode') + 1], 'dontAsk');
 });
+
+test('the idea behind a card: create_card, create_cards and update_card take it; get_card shows it after the description', () => {
+  const [id] = ids(ok('create_card', { board: BOARD, column: 'In coda', title: 'Reminder emails', description: 'The day before each booking', idea: 'No-shows cost the studio: a reminder proves they drop.' }));
+  assert.equal(cardOn(id).idea, 'No-shows cost the studio: a reminder proves they drop.');
+  assert.match(ok('get_card', { card: id }), /\nDescription:\nThe day before each booking\nIdea: No-shows cost the studio: a reminder proves they drop\.\n/);
+  assert.match(ok('update_card', { card: id, idea: 'Fewer no-shows.' }), /: changed the idea\.$/);
+  assert.equal(cardOn(id).idea, 'Fewer no-shows.');
+  ok('update_card', { card: id, idea: '' });
+  assert.ok(!('idea' in cardOn(id)), 'an empty idea clears it');
+  assert.doesNotMatch(ok('get_card', { card: id }), /Idea:/, 'none: no line');
+  const [, two] = ids(ok('create_cards', { board: BOARD, tasks: [{ title: 'Plain' }, { title: 'With an idea', idea: 'Why it is there.' }] }));
+  assert.equal(cardOn(two).idea, 'Why it is there.');
+});
