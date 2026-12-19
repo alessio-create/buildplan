@@ -150,3 +150,16 @@ test('the message per kind of item, English and Italian, and its addresses URL-e
   assert.equal(new URL(h.email!).searchParams.get('body'), askText(about).replace(/\n/g, '\r\n'), 'the body decodes back whole');
   assert.equal(new URL(h.whatsapp!).searchParams.get('text'), askText(about));
 });
+
+test('review: an email that would add mail headers is refused, invisible or direction-changing characters leave the name', () => {
+  for (const email of ['x?bcc=spy%40evil.com&body=hi&a=b@studio.it', 'a%0D%0ACc:x@studio.it', 'a#b@studio.it', 'a=b@studio.it', 'a&b@studio.it']) {
+    assert.equal(shareContact({ email }), undefined, `a link with ${email} keeps it`);
+    assert.throws(() => checkContact({ email }), /email/, `the server saves ${email}`);
+  }
+  assert.deepEqual(checkContact({ email: "o'neil+bp@studio.it" }), { email: "o'neil+bp@studio.it" }, 'a plain address with + and an apostrophe still saves');
+  const odd = 'Ale\u202Essio\u200B\u2028\u0085X';
+  assert.equal(shareContact({ name: odd })?.name, 'Alessio X');
+  assert.equal(checkContact({ name: odd })?.name, 'Alessio X');
+  const href = askHrefs({ contact: { email: 'ok@studio.it' }, lang: 'en', board: 'B', client: 'C', view: 'Plan' } as AskAbout).email!;
+  assert.ok(href.startsWith('mailto:ok@studio.it?subject='), href);
+});

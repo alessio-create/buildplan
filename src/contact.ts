@@ -12,8 +12,13 @@ export interface ShareContact { name?: string; whatsapp?: string; email?: string
 
 export const NAME_MAX = 80;
 const EMAIL_MAX = 254;
-/** An address a mail program takes: no spaces, quotes, brackets, colons or slashes anywhere, so never a `javascript:` or a second header. */
-const EMAIL = /^[A-Za-z0-9.!#$%&'*+=?^_`{|}~-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}$/;
+/**
+ * An address a mail program takes: no spaces, quotes, brackets, colons or slashes anywhere, so never a `javascript:`;
+ * and no ? & = % #, which in a mailto: would start its query, add a header (a hidden Bcc) or cut the message off.
+ */
+const EMAIL = /^[A-Za-z0-9.!$'*+^_`{|}~-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}$/;
+/** A name as text only: invisible and direction-changing characters dropped, control characters and line breaks as spaces. */
+const plainName = (s: string) => s.replace(/\p{Cf}/gu, '').replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, ' ').replace(/\s+/g, ' ').trim();
 /** E.164: a country code that does not start with 0, then the number; 8 to 15 digits in all. */
 const PHONE = /^[1-9]\d{7,14}$/;
 
@@ -29,7 +34,7 @@ export function checkContact(raw: unknown): Contact | undefined {
   if (typeof raw !== 'object' || Array.isArray(raw)) throw new Error('The contact is a name, a WhatsApp number and an email.');
   const r = raw as Record<string, unknown>;
   for (const k of ['name', 'whatsapp', 'email']) if (r[k] !== undefined && typeof r[k] !== 'string') throw new Error(`The contact's ${k} is text.`);
-  const name = ((r.name as string | undefined) ?? '').replace(/\s+/g, ' ').trim();
+  const name = plainName((r.name as string | undefined) ?? '');
   const phone = digitsOf((r.whatsapp as string | undefined) ?? '');
   const email = ((r.email as string | undefined) ?? '').trim();
   if (name.length > NAME_MAX) throw new Error(`The name is at most ${NAME_MAX} characters.`);
@@ -47,7 +52,7 @@ export function checkContact(raw: unknown): Contact | undefined {
 export function shareContact(raw: unknown): ShareContact | undefined {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
   const r = raw as Record<string, unknown>;
-  const name = typeof r.name === 'string' ? r.name.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, NAME_MAX).replace(/\s*\u2014\s*/g, ', ') : '';
+  const name = typeof r.name === 'string' ? plainName(r.name).slice(0, NAME_MAX).replace(/\s*\u2014\s*/g, ', ') : '';
   const phone = typeof r.whatsapp === 'string' ? r.whatsapp.replace(/^\+/, '') : '';
   const email = typeof r.email === 'string' ? r.email.trim() : '';
   const c: ShareContact = {
