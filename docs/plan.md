@@ -9,7 +9,7 @@ Decided by Alessio on 16/12/2026: black like Funnelplan, the name Buildplan, a p
 - **Workspaces**: one per client, plus your own. Each keeps its hourly rate and its payment split.
 - **Boards** inside a workspace, one per deliverable or product, each with four **views** of the same cards: Kanban, Gantt, Dashboard and Plan (since phase 16, fixed, in the order dragged).
 - **Kanban** that reads like a ticket board: columns with a count, cards with coloured priority and type labels, due date, comments count; drag to move.
-- **Cards** with a title, a description, labels, due date, hours, days, dependencies, who, comments, and **checklists** (several per card, items with done / not done, due date, person: the sub-tasks).
+- **Cards** with a title, a description, the idea behind them, labels, due date, hours, days, dependencies, who, comments, and **checklists** (several per card, items with done / not done, due date, person: the sub-tasks).
 - **Dashboard view**, like an Airtable interface: tiles you choose and save per view (cards per column as a pie, hours per person as bars, hours and € totals, checklist progress).
 - **Claude** in the right panel (local Claude Code, like Funnelplan) and through the MCP server: create and move cards, tick checklists, build a board from a plan.
 - **Share as a proposal**: a read-only link with the project, phases, timeline, the price and the payments, and the board; plus a PDF to attach to an email.
@@ -53,9 +53,10 @@ interface Card {
   order: number;              // position inside the column
   title: string;
   description: string;        // markdown
+  idea?: string;              // the reasoning behind the work: why it is done, what it should prove; plain text, up to 20,000 characters, "" clears it; the plan's «The idea behind the work»
   labelIds: Id[];
   due?: string;               // YYYY-MM-DD
-  hours?: number;             // billable; undefined = not billed (client's own task)
+  hours?: number;             // billable; undefined = not billed (the client's task, or the team's own when its who has billed hours elsewhere)
   days?: number;              // calendar working days; none: from its hours (daysOf)
   dependsOn: Id[];
   who?: string;

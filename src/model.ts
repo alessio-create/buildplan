@@ -43,6 +43,7 @@ export interface Card {
   order: number;              // position inside the column
   title: string;
   description: string;        // markdown
+  idea?: string;              // the reasoning behind the work: why it is done and what it should prove (plain text, the plan's «The idea behind the work»)
   labelIds: Id[];
   due?: string;               // YYYY-MM-DD
   hours?: number;             // billable; undefined = not billed (client's own task)
@@ -226,7 +227,7 @@ const agentWord = (v: unknown) => str(v) && /^[a-z][a-z0-9-]{0,23}$/.test(v as s
 
 const checklistOk = (c: unknown) => isObj(c) && isId(c.id) && str(c.title) && opt(c.hideDone, (v) => typeof v === 'boolean')
   && arr(c.items, (i) => isObj(i) && isId(i.id) && str(i.text) && typeof i.done === 'boolean' && opt(i.due, day) && opt(i.who, str));
-const cardOk = (c: unknown) => isObj(c) && isId(c.id) && isId(c.columnId) && num(c.order) && str(c.title) && str(c.description)
+const cardOk = (c: unknown) => isObj(c) && isId(c.id) && isId(c.columnId) && num(c.order) && str(c.title) && str(c.description) && opt(c.idea, str)
   && arr(c.labelIds, isId) && opt(c.due, day) && opt(c.hours, num) && opt(c.days, num) && arr(c.dependsOn, isId) && opt(c.who, str)
   && arr(c.checklists, checklistOk) && arr(c.comments, (m) => isObj(m) && isId(m.id) && str(m.author) && str(m.text) && str(m.at) && opt(m.edited, str) && opt(m.agent, agentWord))
   && str(c.createdAt) && opt(c.activity, (a) => arr(a, (x) => isObj(x) && isId(x.id) && str(x.at) && str(x.by) && str(x.text) && opt(x.agent, agentWord)))
@@ -267,11 +268,11 @@ export type Op =
   | { kind: 'addCard'; columnId: Id; title: string; id?: Id }
   /**
    * Title, labels, a move (to `columnId`, default where it is, at `index` among that column's other cards, default the end),
-   * and the card's fields. null clears due, hours, days and who; an empty who clears it too.
+   * and the card's fields. null clears due, hours, days and who; an empty who or idea clears it too.
    */
   | {
     kind: 'card'; cardId: Id; title?: string; labelIds?: Id[]; columnId?: Id; index?: number;
-    description?: string; due?: string | null; hours?: number | null; days?: number | null; who?: string | null; dependsOn?: Id[];
+    description?: string; idea?: string; due?: string | null; hours?: number | null; days?: number | null; who?: string | null; dependsOn?: Id[];
     /** An image attachment of the card to show on top of it on the board; null removes the cover. */
     cover?: Id | null;
   }
@@ -638,6 +639,7 @@ export function applyOp(b: Board, op: Op): void {
       if (op.description !== undefined && (typeof op.description !== 'string' || op.description.length > DESC_MAX)) {
         throw new Error(`A description is up to ${DESC_MAX} characters.`);
       }
+      if (op.idea !== undefined && (typeof op.idea !== 'string' || op.idea.length > DESC_MAX)) throw new Error(`An idea is up to ${DESC_MAX} characters.`);
       const due = dayOk(op.due), hours = amount(op.hours, 'Hours'), days = amount(op.days, 'Days'), who = whoOk(op.who);
       const deps = op.dependsOn === undefined ? undefined : depsOk(b, card, op.dependsOn);
       const cover = coverOk(card, op.cover);
@@ -648,6 +650,7 @@ export function applyOp(b: Board, op: Op): void {
       if (t !== undefined) card.title = t;
       if (labels) card.labelIds = labels;
       if (op.description !== undefined) card.description = op.description;
+      setOpt(card, 'idea', op.idea === undefined ? undefined : op.idea.trim() ? op.idea : null);
       setOpt(card, 'due', due);
       setOpt(card, 'hours', hours);
       setOpt(card, 'days', days);
@@ -933,6 +936,7 @@ export function describe(op: Op, before: Board): string | null {
       if (op.description !== undefined && op.description !== card.description) {
         said.push(!op.description.trim() ? 'cleared the description' : card.description.trim() ? 'changed the description' : 'added a description');
       }
+      if (op.idea !== undefined && (op.idea.trim() ? op.idea : undefined) !== card.idea) said.push(!op.idea.trim() ? 'cleared the idea' : card.idea ? 'changed the idea' : 'added an idea');
       if (op.due !== undefined && op.due !== (card.due ?? null)) said.push(op.due === null ? 'removed the due date' : `${card.due ? 'changed' : 'set'} the due date to ${dayWords(op.due)}`);
       if (op.hours !== undefined && op.hours !== (card.hours ?? null)) said.push(op.hours === null ? 'cleared the hours' : `set the hours to ${plural(op.hours, 'hour')}`);
       if (op.days !== undefined && op.days !== (card.days ?? null)) said.push(op.days === null ? 'cleared the days' : `set the days to ${plural(op.days, 'day')}`);
@@ -1079,7 +1083,7 @@ export function boardCopy(from: Board, name: string, cards: boolean, by: string)
         })),
         comments: [], createdAt: at, activity: [{ id: newId(), at, by, text: `copied from «${short(from.name)}»` }],
       };
-      for (const k of ['due', 'hours', 'days', 'who'] as const) if (c[k] !== undefined) (card as unknown as Record<string, unknown>)[k] = c[k];
+      for (const k of ['idea', 'due', 'hours', 'days', 'who'] as const) if (c[k] !== undefined) (card as unknown as Record<string, unknown>)[k] = c[k];
       return card;
     });
     renumber(b);
