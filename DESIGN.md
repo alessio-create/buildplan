@@ -193,11 +193,11 @@ Borders are 1px hairlines. Dashed means "not yet" or "add here": the new column 
 ### Buttons
 - **Primary:** Chalk fill, Canvas Black text, 8px radius, 32px high (28px small), weight 550; hover drops to 88% opacity. In a delete dialog it is Danger Rose.
 - **Ghost:** transparent, Chalk text, 32px; hover fills Hover Graphite. Small ghost is 26px with Ink Muted text that brightens on hover; icon ghost is a 32px square (24px small). Danger ghost is Danger Rose.
-- **Send:** 36px Chalk square, 11px radius; round at 34px in the Chat pill.
+- **Send:** 36px Chalk square, 11px radius; round at 34px in the Chat pill and at 30px in the card's comment box.
 - Disabled: 45% opacity. Focus: 2px #e6e6e6 outline, 2px offset, on every control.
 
 ### Segmented controls
-A Raised Graphite track with a hairline and a 3px inset; the active segment fills Hover Graphite with an inset Hairline Strong ring and Chalk text, the rest Ink Muted. Used for the view tabs (the four views, Kanban, Gantt, Dashboard and Plan, 30px), the chat panel's tab and the activity filter (24px).
+A Raised Graphite track with a hairline and a 3px inset; the active segment fills Hover Graphite with an inset Hairline Strong ring and Chalk text, the rest Ink Muted. Used for the view tabs (the four views, Kanban, Gantt, Dashboard and Plan, 30px), and the chat panel's tab.
 
 ### Switch
 34 x 20px, Hairline Strong track, a 14px Chalk knob; on, the track is Switch Green and the knob Canvas Black.
@@ -214,20 +214,21 @@ A 360px popover. Workspaces as groups: a 9px colour square and the name in mono 
 ### Kanban card (signature component)
 Card Charcoal, 1px Hairline (Hairline Strong on hover), 12px radius, padding 12px 12px 12px 13px, rows 8px apart, fills its fixed column width. Top to bottom, a row with nothing to say is not drawn:
 1. **Cover:** the card's chosen image across the top, 132px high, cropped to fit, rounded 11px at the top.
-2. **Title:** Card Title, three lines at most, 24px clear on the right for the "more" button, which shows on hover or focus (always on touch).
-3. **Labels:** 22px chips (24px in the card window), 6px radius, 12px 550 in Chalk (AA on every tint), a 6px dot of the colour, the colour at 14% for the fill and 32% for a hairline; phase, priority, type, other; 5px apart. The shared pages draw the same chip on their sheet.
-4. **Due:** 12px Ink Muted.
-5. **Counts:** mono 11.5px Ink Muted, icon and figure, 12px apart: checklist done / total (OK Green when all done, Danger Rose when an item is late), comments, attachments; at the right end, the agents that worked on the card: up to three 11px marks in 18px Hover Graphite rounds, overlapping 4px, all Ink Muted (Claude too), then a mono "+N"; named once for a screen reader ("Agents: Codex, Claude").
+2. **Number:** the card's number on its board ("AP-2"), mono 500 11px Ink Muted, 4px over the title (phase 21).
+3. **Title:** Card Title, three lines at most, 24px clear on the right for the "more" button, which shows on hover or focus (always on touch).
+4. **Labels:** 22px chips (24px in the card window), 6px radius, 12px 550 in Chalk (AA on every tint), a 6px dot of the colour, the colour at 14% for the fill and 32% for a hairline; phase, priority, type, other; 5px apart. The shared pages draw the same chip on their sheet.
+5. **Due:** 12px Ink Muted.
+6. **Counts**, what the card holds: mono 11.5px Ink Muted, icon and figure, 12px apart, each with a tooltip and a label for a screen reader: a lines icon alone when it has a description, comments, attachments, checklist done / total (OK Green when all done, Danger Rose when an item is late); at the right end, the agents that worked on the card: up to three 11px marks in 18px Hover Graphite rounds, overlapping 4px, all Ink Muted (Claude too), then a mono "+N"; named once for a screen reader ("Agents: Codex, Claude").
 
 Dragging: the card fades to 35%; a 3px Chalk line drawn outside the cards marks where it lands; an empty column shows a dashed Ink Muted outline. The card and column menu is a 232px popover with 32px rows, colour dots for columns, a Move select, and Delete in Danger Rose.
 
 ### Card window
-A browser dialog over the dimmed board. Head: the column crumb (dot and name in mono caps) and close. Main column:
+A browser dialog over the dimmed board. Head: the card's number (mono 11.5px Ink Muted, a hairline after it), the column crumb (dot and name in mono caps) and close. Main column:
 - **Title:** Headline, borderless, grows with its text. **Tags** right under it: 24px pills, with a dashed round "+" that opens a 224px picker grouped by priority and type.
 - **Description:** read as formatted text; a click edits it in a Raised Graphite field (10px radius, min 96px).
 - **Attachments:** a row per file: a 64 x 48 thumbnail (the image, or its extension in mono caps), the name (13px 600), size, when and who in 12px Ink Muted, and its actions; the cover is marked with a mono "COVER" pill. A file dragged over the window shows a dashed "Drop to attach" frame.
 - **Checklists:** each a Card Charcoal box with a hairline, 12px radius: a grip, the title (13.5px 600, edited in place), done / total in mono, hide checked, then a 4px progress bar (OK Green on Hover Graphite). Items are rows with a grip (Ink Faint, shown on hover), a 15px tick, the text (13px; done is Ink Muted and struck through), an optional date and person. Late items turn their date Danger Rose with a mono "LATE" tag. Rows and lists drag, a 2px Chalk line marking where they land. "Add an item" is a dashed 32px field.
-- **Activity:** the comment box first (a 28px round initial, a Raised Graphite field, the author name underlined, the key hint, Comment), then comments (author, time, the text in a Raised Graphite box) and changes (a 7px dot and one Ink Muted line) in one timeline, filtered by a segmented control. An agent's comment shows its 15px mark in the round in place of the initial, an agent's change its 14px mark in place of the dot, in Chalk (Claude in #D97757), the agent and its maker on hover.
+- **Activity** (phase 21, on Kan's model): the heading, then at its right two small ghost toggles, **Comments only** (pressed: Hover Graphite and a Hairline Strong ring) and the order (**Oldest first** / **Newest first**, kept in the browser). One timeline: each change a 24px Raised Graphite round with a Hairline Strong border and a 12px Ink Muted icon of its kind (plus made, pencil title or description, arrows a move, tag labels, clock hours, calendar due date, person who, list checklist, paperclip files, archive, link waits), «who what · when» in 12.5px Ink Muted with the name in Chalk and the full date on hover; each comment a Raised Graphite box (12px radius, hairline) beside its author's 28px round initial, «name · when», edited, and Edit and Delete for your own at the head's right (the head wraps before it shortens the name). A 1px Hairline Strong line joins the rounds, 4px short of each. An agent's change or comment shows its 13 to 15px mark in the round, in Chalk (Claude in #D97757), the agent and its maker on hover. The comment box: a 14px-radius Raised Graphite box, the field borderless inside it («Add comment…»), its foot «As» and the name underlined, the key hint, and the round 30px Chalk send at the right; the focus ring goes on the box. Oldest first puts it under the timeline, newest first above.
 
 Properties column (272px, Panel Black): labelled 34px fields stacked 14px apart (Column, Due date, Who, Hours and Days side by side, Waits for as chips that open the card), then at the foot the created line and Delete in Danger Rose.
 

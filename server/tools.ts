@@ -10,7 +10,7 @@ import * as z from 'zod/v4';
 import { AGENTS, agentIn, type AgentId } from '../src/agents.ts';
 import { NAMING, nameNotes } from '../src/names.ts';
 import { DIR, attachFile, createBoard, createWorkspace, editBoard, listWorkspaces, readWorkspace } from './store.ts';
-import { FILE_MAX, ID, LABEL_COLORS, LABEL_MAX, allCards, applyLogged, byOk, cardsIn, isImage, newId, type Attachment, type Board, type Card, type Op, type WorkspaceInfo } from '../src/model.ts';
+import { FILE_MAX, ID, LABEL_COLORS, LABEL_MAX, allCards, applyLogged, byOk, cardRef, cardsIn, isImage, newId, type Attachment, type Board, type Card, type Op, type WorkspaceInfo } from '../src/model.ts';
 
 const NO_DELETE = 'Nothing is deleted through these tools (but a file an agent attached, remove_attachment): a person deletes cards, boards and workspaces in the app.';
 /**
@@ -66,21 +66,28 @@ function boardOf(workspace: string | undefined, board: string) {
   throw new Error(`No board «${board}»${workspace ? ` in ${spaces[0].name}` : ''}. Boards: ${all.join(', ') || 'none'}.`);
 }
 
-/** Every card whose title holds `text` (case-insensitive), on one board or on all. */
+/**
+ * Every card whose title holds `text` (case-insensitive), on one board or on all; when `text` is a card's number
+ * ("APP-12", any case), that card first (one per board with that key).
+ */
 function cardsWith(text: string, where?: { ws: string; board?: string }) {
   const out: { ws: string; board: Board; card: Card }[] = [];
+  const ref = /^[a-z][a-z0-9]{1,3}-\d+$/i.test(text.trim()) ? text.trim().toUpperCase() : '';
   for (const info of listWorkspaces()) {
     if (where && info.id !== where.ws) continue;
     for (const b of readWorkspace(info.id)?.boards ?? []) {
       if (where?.board && b.id !== where.board) continue;
-      for (const c of allCards(b)) if (ci(c.title).includes(ci(text))) out.push({ ws: info.id, board: b, card: c });
+      const cards = allCards(b);
+      const hit = ref ? cards.find((c) => cardRef(b, c) === ref) : undefined;
+      if (hit) out.unshift({ ws: info.id, board: b, card: hit });
+      for (const c of cards) if (c !== hit && ci(c.title).includes(ci(text))) out.push({ ws: info.id, board: b, card: c });
     }
   }
   return out;
 }
 /** The naming notes for a card's title, as a line after the answer: nothing when it follows NAMING. */
 const nameLine = (b: Board, title: string, who = 'Its name') => { const n = nameNotes(title, b); return n.length ? `\n${who}: ${n.join('; ')}. Rename it with update_card.` : ''; };
-const cardLine = (b: Board, c: Card) => `«${c.title}» [${c.id}] ${c.archived ? 'archived from' : 'in'} ${b.columns.find((x) => x.id === c.columnId)?.name ?? '?'} on ${b.name}`;
+const cardLine = (b: Board, c: Card) => `${c.num ? `${cardRef(b, c)} ` : ''}«${c.title}» [${c.id}] ${c.archived ? 'archived from' : 'in'} ${b.columns.find((x) => x.id === c.columnId)?.name ?? '?'} on ${b.name}`;
 
 /**
  * The card a change is for: by its id only. A title is refused, ambiguous or not (a write must hit the card it means),
@@ -163,11 +170,11 @@ function boardText(wsId: string, boardId: string) {
     const cards = cardsIn(b, c.id);
     return `${c.name} [${c.id}] (${cards.length})${cards.map((k) => {
       const items = k.checklists.flatMap((l) => l.items);
-      return `\n  - ${k.title} [${k.id}]${k.labelIds.length ? ` (${k.labelIds.map((l) => label.get(l) ?? l).join(', ')})` : ''}${k.hours !== undefined ? `, ${k.hours} h` : ''}${k.due ? `, due ${k.due}` : ''}${k.who ? `, ${k.who}` : ''}${items.length ? `, checklist ${items.filter((i) => i.done).length}/${items.length}` : ''}${k.comments.length ? `, ${k.comments.length} comments` : ''}`;
+      return `\n  - ${k.num ? `${cardRef(b, k)} ` : ''}${k.title} [${k.id}]${k.labelIds.length ? ` (${k.labelIds.map((l) => label.get(l) ?? l).join(', ')})` : ''}${k.hours !== undefined ? `, ${k.hours} h` : ''}${k.due ? `, due ${k.due}` : ''}${k.who ? `, ${k.who}` : ''}${items.length ? `, checklist ${items.filter((i) => i.done).length}/${items.length}` : ''}${k.comments.length ? `, ${k.comments.length} comments` : ''}`;
     }).join('')}`;
   });
   return [
-    `Board: ${b.name} [${b.id}] in ${w.name} [${w.id}], ${w.rate} € an hour, paid ${w.payments.join(' / ')}`,
+    `Board: ${b.name} [${b.id}] in ${w.name} [${w.id}], ${w.rate} € an hour, paid ${w.payments.join(' / ')}; its cards are numbered ${b.key}-1, ${b.key}-2…`,
     `Columns:\n${cols.join('\n')}`,
     `Labels: ${b.labels.map((l) => `${l.name} (${l.group})`).join(', ') || 'none'}`,
     `Views: ${b.views.map((v) => `${v.name} (${v.type})`).join(', ')}`,
@@ -211,18 +218,18 @@ export const TOOLS: Record<string, Tool> = {
     run: (a, s) => { const h = boardOf(a.workspace, a.board); return `${h.ws.name} [${h.ws.id}] / ${h.board.name} [${h.board.id}]`; },
   },
   get_board: {
-    description: 'Read one board: its columns in order with their cards (ids in [brackets], labels, hours, due, who, checklist progress), its labels and views. Read only.',
+    description: 'Read one board: its columns in order with their cards (each with its number, like APP-12, and its id in [brackets]; labels, hours, due, who, checklist progress), its labels and views. Read only.',
     input: where,
     run: (a, s) => { const h = boardOf(a.workspace, a.board); return boardText(h.ws.id, h.board.id); },
   },
   find_card: {
-    description: 'Find cards whose title holds the text (case-insensitive), on one board or on every board. Answers each with its id: every change needs the card id. Read only.',
-    input: { title: z.string().describe('Part of the card title'), workspace: where.workspace, board: z.string().optional().describe('Board name or id; left out = every board') },
+    description: 'Find cards by their number (APP-12, as the app shows it on each card) or by words of their title (case-insensitive), on one board or on every board. Answers each with its number and its id: every change needs the card id. Read only.',
+    input: { title: z.string().describe('A card number like APP-12, or part of the card title'), workspace: where.workspace, board: z.string().optional().describe('Board name or id; left out = every board') },
     run: (a, s) => {
       const h = a.board ? boardOf(a.workspace, a.board) : undefined;
       // a workspace alone narrows the search to that client's boards, never every client's
       const hits = cardsWith(a.title, h ? { ws: h.ws.id, board: h.board.id } : a.workspace ? { ws: workspaceOf(a.workspace).id } : undefined);
-      return hits.length ? hits.slice(0, 50).map((x) => cardLine(x.board, x.card)).join('\n') : `No card has «${a.title}» in its title.`;
+      return hits.length ? hits.slice(0, 50).map((x) => cardLine(x.board, x.card)).join('\n') : /^[a-z][a-z0-9]{1,3}-\d+$/i.test(a.title.trim()) ? `No card is numbered «${a.title.trim().toUpperCase()}» or has it in its title.` : `No card has «${a.title}» in its title.`;
     },
   },
   get_card: {

@@ -1,12 +1,15 @@
 // The open card, as a window over the dimmed board, like Kan's and Trello's card page (App.tsx opens it).
 // Left: the title, the labels as tags (a "+" opens the grouped picker), the description, the checklists, and the
-// activity: a comment box, then comments and the card's change log in one timeline, newest first.
+// activity: comments and the card's change log in one timeline on Kan's model, then the comment box.
 // Right: the card's properties (column, due date, who, hours, days, the cards it waits for, created, delete).
 // It is a dialog of the browser's own: Tab stays inside, Escape, a click beside it or the close button closes it.
 // Every change is an Op (src/model.ts): App applies it at once and sends it to the server, whose answer wins and carries
 // the activity line the server wrote for it.
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
-import { Archive, ArrowDown, ArrowUp, CalendarDays, Copy, Ellipsis, GripVertical, ListChecks, Paperclip, Plus, SquareArrowOutUpRight, Trash2, X } from 'lucide-react';
+import {
+  Archive, ArchiveRestore, ArrowDown, ArrowDownWideNarrow, ArrowLeft, ArrowRight, ArrowUp, ArrowUpDown, ArrowUpNarrowWide, CalendarDays, Clock, Copy, Ellipsis, GripVertical, Link2,
+  ListChecks, MessageSquare, Paperclip, Pencil, Plus, SquareArrowOutUpRight, Tag, Trash2, UserRound, X,
+} from 'lucide-react';
 import { asModal } from './Bar.tsx';
 import { NameField, type Doomed } from './BoardMenu.tsx';
 import { Rich } from './Chat.tsx';
@@ -16,7 +19,7 @@ import Labels from './Labels.tsx';
 import { Pick } from './Pick.tsx';
 import { fileUrl, readMe, saveMe, showFile } from './boards.ts';
 import {
-  cardsIn, daysOf, isImage, isLate, labelsOf, newId, today, waitsFor,
+  cardRef, cardsIn, daysOf, isImage, isLate, labelsOf, newId, today, waitsFor,
   type Activity as ActivityLine, type Attachment, type Board, type Card, type Checklist, type Comment, type Op,
 } from './model.ts';
 import './card.css';
@@ -463,12 +466,49 @@ function Tags({ board, card, onOp, onAskDelete }: { board: Board; card: Card; on
   );
 }
 
-/** The comment box, the comments and the card's change log, newest first; "Comments only" hides the changes. */
-function Activity({ card, focusAt, onOp, onAskDelete }: { card: Card; focusAt: number; onOp: (op: Op) => void; onAskDelete: (what: Doomed) => void }) {
+/** What a change says it did (its first part, as src/model.ts describe writes it): the icon on its round in the timeline. */
+// Each pattern reads only describe()'s own first words: a title, a label or an item's text later in the line never decides.
+const KINDS: [RegExp, typeof Plus][] = [
+  [/^(added this card|made from|copied from)/, Plus],
+  [/^archived the card/, Archive],
+  [/^restored the card/, ArchiveRestore],
+  [/^moved within /, ArrowUpDown],
+  [/^moved from /, ArrowRight],
+  [/^(renamed the card|changed the description|added a description|cleared the description)$/, Pencil],
+  [/^((added|removed|renamed|made|moved) label |(set|removed) (priority|phase) )/, Tag],
+  [/^(set|cleared) the (hours|days)/, Clock],
+  [/^((set|changed) the due date to |removed the due date$)/, CalendarDays],
+  [/^(gave|took) it /, UserRound],
+  [/^(attached|renamed attachment|removed attachment|removed the cover$|made .+ the cover$)/, Paperclip],
+  [/^(now|no longer) waits for /, Link2],
+  [/^deleted a comment$/, MessageSquare],
+  [/^((added|copied|renamed|deleted|moved|hid|showed) checklist |(ticked|unticked|added|removed|renamed|turned|moved|gave|took|set) )/, ListChecks],
+];
+/** The icon of a change: a move to a column further left points left. Anything else (a title, the description) is a pencil. */
+function kindIcon(text: string, board: Board) {
+  const first = text.split(', ')[0];
+  const moved = /^moved from (.+) to (.+)$/.exec(first);
+  if (moved) {
+    const at = (n: string) => board.columns.findIndex((c) => c.name === n);
+    return at(moved[2]) >= 0 && at(moved[2]) < at(moved[1]) ? ArrowLeft : ArrowRight;
+  }
+  return KINDS.find(([re]) => re.test(first))?.[1] ?? Pencil;
+}
+const ORDER_KEY = 'buildplan:activity-order';
+type Entry = { at: string; id: string; comment?: Comment; change?: ActivityLine };
+
+/**
+ * The card's activity on Kan's model: one timeline, a round per change (its kind's icon, or the agent's mark) joined by a
+ * thin line, «who what · when» (the full date on hover); comments in it as boxes with their author, time and, for one's own,
+ * Edit and Delete (an agent's stays as it wrote it). Oldest first with the comment box at the foot, as Kan; newest first
+ * puts the box on top. The order is kept in this browser; "Comments only" hides the changes.
+ */
+function Activity({ board, card, focusAt, onOp, onAskDelete }: { board: Board; card: Card; focusAt: number; onOp: (op: Op) => void; onAskDelete: (what: Doomed) => void }) {
   const [me, setMe] = useState(readMe);
   const [renamingMe, setRenamingMe] = useState(false);
   const [text, setText] = useState('');
   const [only, setOnly] = useState(false);
+  const [newest, setNewest] = useState(() => localStorage.getItem(ORDER_KEY) === 'newest');
   const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
   const box = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
@@ -488,68 +528,88 @@ function Activity({ card, focusAt, onOp, onAskDelete }: { card: Card; focusAt: n
     setEditing(null);
     focusLater(`[data-comment="${editing.id}"] .cw-c-edit`);
   };
-  const entries: ({ at: string; comment: Comment; change?: undefined } | { at: string; change: ActivityLine; comment?: undefined })[] = [
-    ...card.comments.map((m) => ({ at: m.at, comment: m })),
-    ...(only ? [] : (card.activity ?? []).map((a) => ({ at: a.at, change: a }))),
-  ];
-  entries.reverse().sort((x, y) => y.at.localeCompare(x.at)); // reversed first: changes made in the same millisecond (a tool call) stay newest first
+  const flip = () => { localStorage.setItem(ORDER_KEY, newest ? 'oldest' : 'newest'); setNewest(!newest); };
+  const changes = only ? [] : card.activity ?? [];
+  // A card with no line for its making (from before the activity, or past its last ACTIVITY_MAX lines) still starts with it.
+  const madeLine = !only && !changes.some((a) => KINDS[0][0].test(a.text));
+  const entries: Entry[] = [
+    ...(madeLine ? [{ at: card.createdAt, id: 'made' }] : []),
+    ...card.comments.map((m) => ({ at: m.at, id: m.id, comment: m })),
+    ...changes.map((a) => ({ at: a.at, id: a.id, change: a })),
+  ].sort((x, y) => (x.at < y.at ? -1 : x.at > y.at ? 1 : 0)); // stable: changes of one call keep their order
+  if (newest) entries.reverse();
+
+  const composer = (
+    <div className="cw-compose" onClick={(e) => { if (e.target === e.currentTarget) box.current?.focus(); }}>
+      <textarea ref={box} className="cw-comment" rows={2} maxLength={5000} value={text} placeholder="Add comment…" aria-label="New comment"
+        aria-keyshortcuts="Control+Enter" onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); send(); }
+          // Escape with words in the box leaves the box and keeps them; an empty box lets it close the card.
+          if (e.key === 'Escape' && text.trim()) { e.preventDefault(); e.currentTarget.blur(); }
+        }} />
+      <div className="cw-compose-foot">
+        <span>As</span>
+        {renamingMe
+          ? <NameField value={me} label="Your name on comments and changes" className="cw-me-field" autoFocus onDone={() => setRenamingMe(false)}
+            onSave={(n) => { saveMe(n); setMe(readMe()); }} />
+          : <button type="button" className="cw-me" title="Change your name on comments and changes" onClick={() => setRenamingMe(true)}>{me}</button>}
+        <span className="spacer" />
+        <kbd className="cw-kbd">Ctrl Enter</kbd>
+        <button type="button" className="send cw-send" aria-label="Comment" title="Comment (Ctrl+Enter)" disabled={!text.trim()} onClick={send}><ArrowUp size={16} /></button>
+      </div>
+    </div>
+  );
 
   return (
     <section className="cw-activity" aria-label="Activity">
       <div className="cw-act-head">
         <h3>Activity{card.comments.length > 0 && <span className="cd-num">{card.comments.length === 1 ? '1 comment' : `${card.comments.length} comments`}</span>}</h3>
-        <div className="seg priority" role="group" aria-label="Show">
-          <button type="button" className={only ? '' : 'on'} aria-pressed={!only} onClick={() => setOnly(false)}>All activity</button>
-          <button type="button" className={only ? 'on' : ''} aria-pressed={only} onClick={() => setOnly(true)}>Comments only</button>
-        </div>
+        <span className="cw-act-tools">
+          <button type="button" className="ghost small" aria-pressed={only} onClick={() => setOnly(!only)}><MessageSquare size={13} /> Comments only</button>
+          <button type="button" className="ghost small" title={newest ? 'Show the oldest first' : 'Show the newest first'} onClick={flip}
+            aria-label={newest ? 'Newest first: show the oldest first' : 'Oldest first: show the newest first'}>
+            {newest ? <ArrowDownWideNarrow size={13} /> : <ArrowUpNarrowWide size={13} />} {newest ? 'Newest first' : 'Oldest first'}
+          </button>
+        </span>
       </div>
-      <div className="cw-compose">
-        <Face name={me} />
-        <div className="cw-compose-body">
-          <textarea ref={box} className="cw-comment" rows={2} maxLength={5000} value={text} placeholder="Write a comment…" aria-label="New comment"
-            aria-keyshortcuts="Control+Enter" onChange={(e) => setText(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); send(); }
-              // Escape with words in the box leaves the box and keeps them; an empty box lets it close the card.
-              if (e.key === 'Escape' && text.trim()) { e.preventDefault(); e.currentTarget.blur(); }
-            }} />
-          <div className="cw-compose-foot">
-            <span>As</span>
-            {renamingMe
-              ? <NameField value={me} label="Your name on comments and changes" className="cw-me-field" autoFocus onDone={() => setRenamingMe(false)}
-                onSave={(n) => { saveMe(n); setMe(readMe()); }} />
-              : <button type="button" className="cw-me" title="Change your name on comments and changes" onClick={() => setRenamingMe(true)}>{me}</button>}
-            <span className="spacer" />
-            <kbd className="cw-kbd">Ctrl Enter</kbd>
-            <button type="button" className="primary small" disabled={!text.trim()} onClick={send}>Comment</button>
-          </div>
-        </div>
-      </div>
+      {newest && composer}
       {entries.length > 0 ? (
         <ol className="cw-feed">
           {entries.map((e) => {
-            if (e.change) {
-              const ag = agentIn(e.change.by, e.change.agent);
+            if (!e.comment) {
+              const ag = e.change && agentIn(e.change.by, e.change.agent);
+              const Icon = e.change ? kindIcon(e.change.text, board) : Plus;
               return (
-                <li key={e.change.id} className={`cw-log${ag ? ' by-agent' : ''}`}>
-                  {ag ? <span className="cw-log-mark" title={madeBy(ag)}><AgentMark agent={ag} size={14} /></span> : <span className="cw-log-dot" aria-hidden="true" />}
-                  <span className="cw-log-text"><b>{e.change.by}</b> {e.change.text}</span>
-                  <When at={e.change.at} />
+                <li key={e.id} className={`cw-log${ag ? ' by-agent' : ''}`}>
+                  <span className="cw-node" title={ag ? madeBy(ag) : undefined}>{ag ? <AgentMark agent={ag} size={13} /> : <Icon size={12} aria-hidden="true" />}</span>
+                  <p className="cw-log-text">
+                    {e.change ? <><b>{e.change.by}</b> {e.change.text}</> : 'Card created'}
+                    <span aria-hidden="true"> · </span><When at={e.at} />
+                  </p>
                 </li>
               );
             }
             const m = e.comment;
             const ag = agentIn(m.author, m.agent);
             const mine = !ag && m.author === me;
+            const open = editing?.id === m.id;
             return (
               <li key={m.id} className="cw-c" data-comment={m.id}>
                 <Face name={m.author} agent={ag} />
-                <div className="cw-c-body">
+                <div className="cw-c-box">
                   <div className="cw-c-head">
-                    <b>{m.author}</b><When at={m.at} />
+                    <b>{m.author}</b><span aria-hidden="true">·</span><When at={m.at} />
                     {m.edited && <span className="cw-edited" title={`Edited ${new Date(m.edited).toLocaleString('en-GB')}`}>edited</span>}
+                    {mine && !open && (
+                      <span className="cw-c-actions">
+                        <button type="button" className="ghost small cw-c-edit" onClick={() => setEditing({ id: m.id, text: m.text })}>Edit</button>
+                        <button type="button" className="ghost small"
+                          onClick={() => onAskDelete({ kind: 'comment', card: card.id, comment: m.id, name: `“${m.text.length > 60 ? `${m.text.slice(0, 60)}…` : m.text}”` })}>Delete</button>
+                      </span>
+                    )}
                   </div>
-                  {editing && editing.id === m.id ? (
+                  {open ? (
                     <>
                       <textarea className="cw-comment" autoFocus rows={2} maxLength={5000} value={editing.text} aria-label="Edit your comment"
                         onChange={(ev) => setEditing({ id: m.id, text: ev.target.value })}
@@ -557,29 +617,19 @@ function Activity({ card, focusAt, onOp, onAskDelete }: { card: Card; focusAt: n
                           if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)) { ev.preventDefault(); saveEdit(); }
                           if (ev.key === 'Escape') { ev.preventDefault(); setEditing(null); focusLater(`[data-comment="${m.id}"] .cw-c-edit`); }
                         }} />
-                      <div className="cw-c-actions">
-                        <button type="button" className="primary small" disabled={!editing.text.trim()} onClick={saveEdit}>Save</button>
+                      <div className="cw-c-edit-row">
                         <button type="button" className="ghost small" onClick={() => { setEditing(null); focusLater(`[data-comment="${m.id}"] .cw-c-edit`); }}>Cancel</button>
+                        <button type="button" className="primary small" disabled={!editing.text.trim()} onClick={saveEdit}>Save</button>
                       </div>
                     </>
-                  ) : (
-                    <>
-                      <p className="cw-c-text">{m.text}</p>
-                      {mine && (
-                        <div className="cw-c-actions">
-                          <button type="button" className="ghost small cw-c-edit" onClick={() => setEditing({ id: m.id, text: m.text })}>Edit</button>
-                          <button type="button" className="ghost small"
-                            onClick={() => onAskDelete({ kind: 'comment', card: card.id, comment: m.id, name: `“${m.text.length > 60 ? `${m.text.slice(0, 60)}…` : m.text}”` })}>Delete</button>
-                        </div>
-                      )}
-                    </>
-                  )}
+                  ) : <p className="cw-c-text">{m.text}</p>}
                 </div>
               </li>
             );
           })}
         </ol>
-      ) : <p className="cw-none">{only ? 'No comments yet.' : 'Nothing yet: comments and every change to this card show here.'}</p>}
+      ) : <p className="cw-none">No comments yet.</p>}
+      {!newest && composer}
     </section>
   );
 }
@@ -632,6 +682,7 @@ export default function CardWindow({ ws, board, card, perDay, commentAt, onOp, o
         onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setDropping(false); }}
         onDrop={(e) => { if (!hasFiles(e)) return; e.preventDefault(); setDropping(false); attach([...e.dataTransfer.files]); }}>
         <header className="cw-head">
+          {card.num && <span className="cw-num" title="This card's number on the board">{cardRef(board, card)}</span>}
           <span className="cw-where"><i style={{ background: column?.color }} aria-hidden="true" />{column?.name}</span>
           <span className="spacer" />
           <button type="button" className="ghost icon" aria-label="Close the card" aria-keyshortcuts="Escape" onClick={onClose}><X size={17} /></button>
@@ -653,7 +704,7 @@ export default function CardWindow({ ws, board, card, perDay, commentAt, onOp, o
 
             <Checklists board={board} card={card} onOp={onOp} onAskDelete={onAskDelete} />
 
-            <Activity card={card} focusAt={commentAt} onOp={onOp} onAskDelete={onAskDelete} />
+            <Activity board={board} card={card} focusAt={commentAt} onOp={onOp} onAskDelete={onAskDelete} />
           </div>
 
           <aside className="cw-side" aria-label="Properties">

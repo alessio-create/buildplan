@@ -169,7 +169,7 @@ test('the server: every op reaches applyOp through its address; a refusal leaves
     const { activity, ...one } = saved.cards.find((k) => k.id === 'cardone1')!;
     assert.equal(activity?.length, 9, 'a line per change but the 2 comments added: addCard, card, 2 checklist, 3 item, deleteItem, deleteComment');
     assert.deepEqual({ ...one, createdAt: '', comments: one.comments.map((m) => [m.id, m.author, m.text]) }, {
-      id: 'cardone1', columnId: col, order: 0, title: 'One', description: 'Text', labelIds: [], due: '2027-01-10', hours: 8, days: 2,
+      id: 'cardone1', columnId: col, order: 0, title: 'One', description: 'Text', labelIds: [], due: '2027-01-10', hours: 8, days: 2, num: 1,
       dependsOn: ['cardtwo1'], who: 'Alessio', createdAt: '', comments: [['comm2222', 'Alessio', 'Bye']],
       checklists: [{ id: 'list1111', title: 'Renamed', items: [{ id: 'itemb111', text: 'b', done: true, due: '2027-01-05', who: 'Hodaya' }] }],
     });
