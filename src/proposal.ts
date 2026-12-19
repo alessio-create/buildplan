@@ -217,13 +217,27 @@ export function italianHolidays(from: number, to: number): string[] {
   return out;
 }
 
+/** A card with hours: billed, in the price. */
+export const isBilled = (c: { hours?: number }) => (c.hours ?? 0) > 0;
+/**
+ * Whose card is whose, the same in the plan, the proposal and the Gantt: the team is everyone named in `who` on a card of
+ * `board` with hours; a card without hours is the client's when its `who` is empty or outside the team, and the team's
+ * own unbilled work otherwise (never in the price).
+ */
+export function clientsOf(board: Board): (c: Card) => boolean {
+  const cards = board.columns.flatMap((col) => cardsIn(board, col.id));
+  const team = new Set(cards.filter(isBilled).flatMap((c) => (c.who ? [c.who] : [])));
+  return (c) => !isBilled(c) && !(c.who && team.has(c.who));
+}
+
 /**
  * What the client reads, from `board` of `ws`: never its comments, activity, checklists, people or attachments
  * (only a cover, as a data URL from `options.covers`).
  */
 export function proposal(ws: Workspace, board: Board, options: ProposalOptions): Proposal {
   const cards: Card[] = board.columns.flatMap((col) => cardsIn(board, col.id));
-  const billed = cards.filter((c) => (c.hours ?? 0) > 0);
+  const billed = cards.filter(isBilled);
+  const isClients = clientsOf(board);
   const hours = cents(billed.reduce((n, c) => n + c.hours!, 0));
   const total = cents(hours * ws.rate);
   const shares = ws.payments;
@@ -233,12 +247,12 @@ export function proposal(ws: Workspace, board: Board, options: ProposalOptions):
   // The Gantt: the cards with days, in time order, so the bars step down.
   const rows = boardSchedule(board, options.start, hoursADay(ws));
   const startOf = new Map(rows.map((t) => [t.card.id, t.start]));
-  const timeline: Proposal['timeline'] = rows.map((t) => ({ title: noDash(t.card.title), start: t.start, last: t.last, yours: !((t.card.hours ?? 0) > 0) }));
+  const timeline: Proposal['timeline'] = rows.map((t) => ({ title: noDash(t.card.title), start: t.start, last: t.last, yours: isClients(t.card) }));
   const end = timeline.reduce<string | undefined>((a, t) => (!a || t.last > a ? t.last : a), undefined);
   return {
     kind: 'proposal', v: 1, client: noDash(ws.name), board: noDash(board.name), date: options.today, rate: ws.rate,
     phases: [...billed].sort((x, y) => byDay(startOf.get(x.id), startOf.get(y.id))).map((c) => ({ title: noDash(c.title), text: short(c.description), hours: c.hours!, euro: cents(c.hours! * ws.rate) })),
-    yours: cards.filter((c) => !((c.hours ?? 0) > 0)).map((c) => ({ title: noDash(c.title), text: short(c.description) })),
+    yours: cards.filter(isClients).map((c) => ({ title: noDash(c.title), text: short(c.description) })),
     hours, total, payments, start: options.start, end, timeline,
     columns: options.withBoard
       ? board.columns.map((col) => ({
