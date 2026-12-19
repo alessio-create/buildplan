@@ -1,29 +1,60 @@
 /*
- * The labels list and form (Labels.tsx), in the open card's picker and in the board menu. Loaded before styles.css, so every
- * rule here carries two classes or more.
+ * The labels list and form (Labels.tsx): the one picker (LabelList) in the card menu, quick edit, the selection bar and the
+ * open card's "+", and the list in the board menu. Loaded before styles.css, so every rule here carries two classes or more.
  */
-.lb .lb-label {
-  padding: 8px 9px 4px; font: 500 10.5px 'JetBrains Mono Variable', ui-monospace, monospace; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted);
+/* What the cards have, on top: the picked labels as the card shows them, so nothing needs a scroll to be seen. */
+.lb-list .lb-now { display: flex; flex-direction: column; gap: 7px; padding: 8px 9px 10px; border-bottom: 1px solid var(--line); }
+.lb-list .lb-now-head, .lb-list .lb-head {
+  font: 600 10.5px 'JetBrains Mono Variable', ui-monospace, monospace; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted);
 }
-.lb .lb-label span { text-transform: none; letter-spacing: 0; }
-.lb .lb-groupbox + .lb-groupbox { margin-top: 4px; border-top: 1px solid var(--line); }
+.lb-list .lb-now-chips { display: flex; flex-wrap: wrap; gap: 5px; min-width: 0; }
+.lb-list .lb-now-none { font-size: 12.5px; color: var(--muted); }
+/* More than eight labels: a field to find one. Enter picks the first match. */
+.lb-list .lb-find {
+  display: block; width: calc(100% - 8px); height: 32px; margin: 8px 4px 2px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--line-strong);
+  background: var(--raise); color: var(--text); font: 400 13px 'Inter Variable', system-ui, sans-serif;
+}
+.lb-list .lb-find::-webkit-search-cancel-button { display: none; }
+/* A group: its name in chalk, "pick one" or "pick any" at the right; the name stays in view while its labels scroll by. */
+.lb-list .lb-set + .lb-set, .lb-list .lb-find + .lb-set { margin-top: 4px; border-top: 1px solid var(--line); }
+.lb-list .lb-head {
+  position: sticky; top: -6px; z-index: 1; display: flex; align-items: baseline; justify-content: space-between; gap: 8px;
+  padding: 10px 9px 5px; background: var(--surface); color: var(--text);
+}
+.lb-list .lb-head small { font: 400 11.5px 'Inter Variable', system-ui, sans-serif; text-transform: none; letter-spacing: 0; color: var(--muted); }
+/* A label: a radio (pick one) or a checkbox (pick any), then its name, one line, the whole of it on hover. */
 .lb .lb-item { display: flex; align-items: center; gap: 2px; border-radius: 8px; }
 .lb .lb-item:hover { background: var(--hover); }
-.lb .lb-pick {
-  flex: 1; min-width: 0; display: flex; align-items: center; gap: 9px; height: 32px; padding: 0 9px; border: 0; border-radius: 8px; background: none;
+.lb-list .lb-pick {
+  flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; width: 100%; height: 34px; padding: 0 9px; border: 0; border-radius: 8px; background: none;
   text-align: left; font-size: 13px; color: var(--text);
 }
-.lb .lb-pick span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.lb .lb-pick i { flex: none; width: 8px; height: 8px; border-radius: 50%; margin: 0 3px; }
-.lb .lb-pick small { margin-left: auto; flex: none; font-size: 11.5px; color: var(--muted); }
-.lb .lb-pick .lb-on { margin-left: auto; flex: none; }
+.lb-list button.lb-pick:hover { background: var(--hover); }
+.lb-list .lb-mark {
+  flex: none; display: grid; place-items: center; width: 16px; height: 16px; border-radius: 4px; border: 1.5px solid var(--muted); color: var(--text);
+}
+.lb-list .lb-mark.one { border-radius: 50%; }
+.lb-list .lb-pick[data-on] .lb-mark { border-color: var(--text); background: var(--text); color: var(--bg); }
+.lb-list .lb-pick[data-on] .lb-mark.one { background: radial-gradient(circle, var(--text) 0 3.5px, transparent 4px); }
+/* The name: plain with its dot; picked, the chip the card shows, a stronger tint, bold. Same box either way: nothing jumps. */
+.lb-list .lb-tag {
+  flex: 0 1 auto; min-width: 0; max-width: 100%; height: 24px; padding: 0 8px 0 7px; border-radius: 6px; line-height: 24px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 13px; font-weight: 450; color: var(--text);
+}
+.lb-list .lb-tag::before { content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 7px; border-radius: 50%; background: var(--a); vertical-align: 1px; }
+.lb-list .lb-tag.on {
+  font-weight: 600; background: color-mix(in oklab, var(--a) 24%, var(--surface)); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--a) 55%, transparent);
+}
+.lb-list .lb-now .lb-tag { height: auto; min-height: 22px; padding-block: 3px; line-height: 16px; white-space: normal; overflow-wrap: anywhere; font-size: 12px; } /* on top: the whole name, wrapped */
+.lb-list .lb-pick small { margin-left: auto; flex: none; font: 500 11px 'JetBrains Mono Variable', ui-monospace, monospace; color: var(--muted); }
 .lb .lb-item .lb-edit { flex: none; margin-right: 4px; opacity: 0; }
 .lb .lb-item:hover .lb-edit, .lb .lb-item:focus-within .lb-edit { opacity: 1; }
 @media (hover: none) { .lb .lb-item .lb-edit { opacity: 1; } }
-.lb .lb-none { margin: 6px 9px; font-size: 12.5px; color: var(--muted); }
+.lb-list .lb-none, .lb .lb-none { margin: 6px 9px; font-size: 12.5px; color: var(--muted); }
+/* "New label" stays at the picker's foot while the labels scroll. */
 .lb .lb-new {
-  display: flex; align-items: center; gap: 8px; width: 100%; height: 32px; margin-top: 4px; padding: 0 9px; border: 0; border-top: 1px solid var(--line);
-  border-radius: 0 0 8px 8px; background: none; font-size: 13px; color: var(--muted);
+  position: sticky; bottom: -6px; z-index: 1; display: flex; align-items: center; gap: 8px; width: 100%; height: 32px; margin-top: 4px; padding: 0 9px; border: 0; border-top: 1px solid var(--line);
+  border-radius: 0 0 8px 8px; background: var(--surface); font-size: 13px; color: var(--muted);
 }
 .lb .lb-new:hover { color: var(--text); background: var(--hover); }
 

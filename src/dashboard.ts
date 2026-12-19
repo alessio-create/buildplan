@@ -20,7 +20,7 @@ const WEEKS: [string, string, string][] = [
 ];
 
 /** The cards filter `f` lets through on `today` (matches). */
-export const filtered = (b: Board, f: Search, today: string): Card[] => b.cards.filter((c) => matches(c, f, today));
+export const filtered = (b: Board, f: Search, today: string): Card[] => b.cards.filter((c) => matches(c, f, today, b.key));
 
 /** Everyone on the board with a card, by name: a person's colour follows their place here, so a filter never repaints them. */
 export const people = (b: Board) => [...new Set(b.cards.map((c) => c.who).filter((w): w is string => !!w))].sort((x, y) => x.localeCompare(y));
@@ -107,8 +107,14 @@ export const fold = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toL
  * set (labels, people, due, columns) holds the card's, any of the list. Late: due before today; this week: due today to
  * Sunday.
  */
-export function matches(c: Card, s: Search, today: string): boolean {
-  const words = fold(s.text ?? '').split(/\s+/).filter(Boolean);
+export function matches(c: Card, s: Search, today: string, key?: string): boolean {
+  const all = fold(s.text ?? '').split(/\s+/).filter(Boolean);
+  // A word shaped like a card number ("ap-2", phase 21) matches that one card exactly, with the board's key when the
+  // caller gives it; every other word is looked for in the title and description only, never in the key or the number.
+  const ref = key && c.num ? fold(`${key}-${c.num}`) : '';
+  const isRef = (w: string) => /^[a-z][a-z0-9]{1,3}-\d+$/.test(w);
+  if (all.some((w) => isRef(w) && w !== ref)) return false;
+  const words = all.filter((w) => !isRef(w));
   const text = words.length ? fold(`${c.title}\n${c.description}`) : '';
   const week = weekOf(c.due, today);
   const due = week === 'overdue' ? 'late' : week === 'this' ? 'week' : week === 'none' ? 'none' : null;

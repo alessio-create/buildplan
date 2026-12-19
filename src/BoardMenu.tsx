@@ -1,15 +1,15 @@
 // The board menu, under the board's name in the top bar: every workspace with its
 // boards; open one, rename either where it stands, add a board or a workspace, delete (asked in a dialog, ConfirmDelete).
 // A board's menu also makes a new board from it (Duplicate board) and, for the open board, edits its labels (Labels.tsx)
-// and opens its archived cards (ArchivedCards). Under New workspace: the Agents panel (AgentsPanel.tsx).
+// and opens its archived cards (ArchivedCards) and its card key (KeyFields). Under New workspace: the Agents panel (AgentsPanel.tsx).
 import { useEffect, useRef, useState } from 'react';
-import { Archive, Copy, Ellipsis, Euro, MessageSquare, Pencil, Plus, Search, Tag, Trash2, TriangleAlert, Undo2 } from 'lucide-react';
+import { Archive, Copy, Ellipsis, Euro, Hash, MessageSquare, Pencil, Plus, Search, Tag, Trash2, TriangleAlert, Undo2 } from 'lucide-react';
 import { asModal } from './Bar.tsx';
 import { AgentsEntry } from './AgentsPanel.tsx';
 import type { Open } from './boards.ts';
 import { fold } from './dashboard.ts';
 import Labels from './Labels.tsx';
-import { NAME_MAX, type Board, type Op, type WorkspaceInfo } from './model.ts';
+import { KEY, NAME_MAX, keyFrom, type Board, type Op, type WorkspaceInfo } from './model.ts';
 import { checkContact, type Contact } from './contact.ts';
 import './maps.css';
 
@@ -183,6 +183,28 @@ function CopyFields({ name, onSave, onDone }: { name: string; onSave: (name: str
 }
 
 /**
+ * The open board's card key, the letters before each card's number (APP in APP-12): 2 to 4 letters or digits, a letter
+ * first, typed in any case. Save or Enter keeps it (the server checks it again, src/model.ts KEY), Escape leaves it.
+ */
+function KeyFields({ board, onSave, onDone }: { board: Board; onSave: (key: string) => void; onDone: () => void }) {
+  const [k, setK] = useState(board.key ?? keyFrom(board.name));
+  const key = k.trim().toUpperCase();
+  const ok = KEY.test(key);
+  return (
+    <form className="ws-price bd-copy" aria-label={`Card numbers of ${board.name}`}
+      onSubmit={(e) => { e.preventDefault(); if (ok) { if (key !== board.key) onSave(key); onDone(); } }}
+      onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); onDone(); } }}>
+      <label>Card key<input value={k} maxLength={4} autoFocus spellCheck={false} autoCapitalize="characters" onFocus={(e) => e.currentTarget.select()} onChange={(e) => setK(e.target.value)} /></label>
+      <p className={ok ? '' : 'error'}>{ok ? `Cards read ${key}-1, ${key}-2… Their numbers stay.` : '2 to 4 letters or digits, a letter first, like APP.'}</p>
+      <div className="ws-price-row">
+        <button type="button" className="ghost small" onClick={onDone}>Cancel</button>
+        <button type="submit" className="primary small" disabled={!ok}>Save</button>
+      </div>
+    </form>
+  );
+}
+
+/**
  * The open board's archived cards, the last archived first: words find them by title (case and accents ignored); Restore
  * puts one back at the end of its column (of the first column when its own is gone); Delete deletes it for good, with Undo
  * in the toast for 8 seconds (App, as a card was deleted before phase 17).
@@ -227,7 +249,7 @@ function ArchivedCards({ board, onOp, onAskDelete }: { board: Board; onOp: (op: 
 
 type Act =
   | { kind: 'ws'; id: string; mode: 'more' | 'rename' | 'price' | 'contact' }
-  | { kind: 'board'; id: string; mode: 'more' | 'rename' | 'copy' | 'labels' | 'archived' }
+  | { kind: 'board'; id: string; mode: 'more' | 'rename' | 'copy' | 'labels' | 'archived' | 'key' }
   | { kind: 'new-board'; ws: string }
   | { kind: 'new-ws' }
   | null;
@@ -306,6 +328,7 @@ export default function BoardMenu(p: {
                           <button className="pop-item compact" onClick={() => setAct({ kind: 'board', id: b.id, mode: 'rename' })}><Pencil size={14} /> Rename</button>
                           {on && p.board?.id === b.id && <button className="pop-item compact" onClick={() => setAct({ kind: 'board', id: b.id, mode: 'labels' })}><Tag size={14} /> Labels<small>{p.board.labels.length}</small></button>}
                           {on && p.board?.id === b.id && <button className="pop-item compact" onClick={() => setAct({ kind: 'board', id: b.id, mode: 'archived' })}><Archive size={14} /> Archived cards<small>{p.board.archived?.length ?? 0}</small></button>}
+                          {on && p.board?.id === b.id && <button className="pop-item compact" onClick={() => setAct({ kind: 'board', id: b.id, mode: 'key' })}><Hash size={14} /> Card numbers<small>{p.board.key ?? keyFrom(p.board.name)}-1</small></button>}
                           <button className="pop-item compact" onClick={() => setAct({ kind: 'board', id: b.id, mode: 'copy' })}><Copy size={14} /> Duplicate board</button>
                           <button className="pop-item compact danger" onClick={() => ask({ kind: 'board', ws: w.id, board: b.id, name: b.name })}><Trash2 size={14} /> Delete board</button>
                         </div>
@@ -314,6 +337,7 @@ export default function BoardMenu(p: {
                       {bMode === 'labels' && p.board?.id === b.id && (
                         <div className="map-labels" role="group" aria-label={`Labels of ${b.name}`}><Labels board={p.board} onOp={p.onOp} onAskDelete={p.onAskDelete} /></div>
                       )}
+                      {bMode === 'key' && p.board?.id === b.id && <KeyFields board={p.board} onSave={(key) => p.onOp({ kind: 'key', key })} onDone={() => setAct(null)} />}
                       {bMode === 'archived' && p.board?.id === b.id && <ArchivedCards board={p.board} onOp={p.onOp} onAskDelete={p.onAskDelete} />}
                     </div>
                   );

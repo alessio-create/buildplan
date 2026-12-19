@@ -88,7 +88,7 @@ test('an item becomes a card right under its own, with text, who and due; both c
     { ...made, createdAt: '', activity: made.activity!.map((x) => [x.by, x.text]) },
     {
       id: 'cardnew1', columnId: card(b).columnId, order: 1, title: 'two', description: '',
-      labelIds: [], dependsOn: [], checklists: [], comments: [], createdAt: '', due: '2027-03-01', who: 'Giuseppe',
+      labelIds: [], dependsOn: [], checklists: [], comments: [], createdAt: '', due: '2027-03-01', who: 'Giuseppe', num: 4,
       activity: [['Alessio', 'made from a checklist item of «Card A»']],
     },
   );
@@ -207,7 +207,7 @@ test('Claude\'s tools: move_checklist_item and item_to_card, by Claude; a refusa
   assert.equal(ok('move_checklist_item', { card: cardId, item: 'sessions', checklist: 'frontend', index: 0 }), 'Moved «Sessions» to position 0 of Frontend.');
   assert.equal(ok('move_checklist_item', { card: cardId, item: 'Form', index: 0 }), 'Moved «Form» to position 0 of Frontend.');
   const out = ok('item_to_card', { card: cardId, item: 'Auth' });
-  assert.match(out, /^Made «Auth» \[[a-z0-9]+\] in In coda on Checklists from «Auth»\.$/);
+  assert.match(out, /^Made CHE-\d+ «Auth» \[[a-z0-9]+\] in In coda on Checklists from «Auth»\.$/);
   const b = store.readWorkspace(ws)!.boards[0];
   const login = b.cards.find((c) => c.id === cardId)!;
   assert.deepEqual(login.checklists.map((l) => l.items.map((i) => i.text)), [[], ['Form', 'Sessions']]);

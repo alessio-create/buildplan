@@ -70,6 +70,8 @@
 .kanban .kb-counts span { display: inline-flex; align-items: center; gap: 5px; }
 .kanban .kb-counts .all { color: var(--ok); }
 .kanban .kb-counts .late { color: var(--danger); } /* an unticked item past its due date (src/model.ts isLate) */
+/* The card's number on its board (phase 21, "APP-12"), above the title in quiet mono, as Kan shows it. */
+.kanban .kb-num { margin-bottom: -4px; padding-right: 24px; font: 500 11px/14px 'JetBrains Mono Variable', ui-monospace, monospace; letter-spacing: 0.02em; color: var(--muted); }
 /* The cover: the card's image across its top, cut to a fixed height. */
 .kanban .kb-card .kb-cover {
   display: block; width: calc(100% + 25px); height: 132px; margin: -12px -12px 0 -13px; object-fit: cover;
@@ -119,7 +121,7 @@
 
 /* The card and column menu: a popover of the browser's own, placed by Kanban.tsx next to its button. */
 .kanban .kb-menu {
-  position: fixed; inset: auto; margin: 0; width: 232px; max-height: calc(100dvh - 16px); overflow-y: auto; padding: 6px;
+  position: fixed; inset: auto; margin: 0; width: 256px; max-height: calc(100dvh - 16px); overflow-y: auto; padding: 6px;
   border-radius: 12px; border: 1px solid var(--line-strong); background: var(--surface); color: var(--text); box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
 }
 .kanban .kb-item {
@@ -180,8 +182,19 @@
 }
 /* The quick edit's menu: the labels as in the card menu; a due date or a person in a small form. */
 .kanban .kb-quick-menu { width: 264px; }
-/* The labels menu's first heading has nothing above it to part from. */
-.kanban .kb-menu > [role=group]:first-child .kb-menu-label { margin-top: 0; border-top: 0; }
+/* The card menu's labels (Labels.tsx LabelList), parted from the items above them; when the menu meets the screen's edge they scroll
+ * on their own, so Move to and Archive stay in view. */
+.kanban .kb-menu > .lb-list:not(:first-child) {
+  overflow-y: auto; margin-top: 4px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line);
+  scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent;
+}
+.kanban .kb-menu > .lb-list:not(:first-child) .lb-head { top: 0; }
+/* Short of room, the labels give it up first: the menu is a column where only they shrink (to 140px at least). */
+.kanban .kb-menu:popover-open:has(> .lb-list:not(:first-child)) { display: flex; flex-direction: column; }
+.kanban .kb-menu:popover-open:has(> .lb-list:not(:first-child)) > * { flex: none; }
+.kanban .kb-menu:popover-open > .lb-list:not(:first-child) { flex: 0 1 auto; min-height: 140px; }
+/* On a phone the label menus take the screen's width, so long names show whole more often (no hover there to read them). */
+@media (max-width: 480px) { .kanban .kb-menu:not(.kb-quick-menu) { width: min(360px, calc(100vw - 16px)); } }
 .kanban .kb-quick-form { display: flex; flex-direction: column; gap: 2px; }
 .kanban .kb-quick-form .kb-menu-label { display: flex; flex-direction: column; gap: 7px; margin: 0 0 4px; padding: 6px 6px 2px; border-top: 0; }
 .kanban .kb-quick-form input {
@@ -190,7 +203,6 @@
 }
 .kanban .kb-quick-row { display: flex; justify-content: flex-end; gap: 6px; padding: 2px 6px 4px; }
 .kanban .kb-item:disabled { opacity: 0.45; cursor: default; }
-.kanban .kb-item .kb-some { font: 500 11px 'JetBrains Mono Variable', ui-monospace, monospace; color: var(--muted); }
 .kanban .kb-item.kb-archive { margin-top: 4px; border-top: 1px solid var(--line); border-radius: 0 0 8px 8px; height: 38px; }
 
 /* Several cards selected: a chalk ring on each, and the selection bar at the foot of the board. */

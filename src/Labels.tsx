@@ -1,11 +1,12 @@
-// The board's labels, by group: picked for a card (the "+" by the open card's title) and made, renamed, recoloured, moved
-// to another group and deleted, there and in the board menu ("Labels"). A delete goes at once with Undo, off every card
-// that has it (App, src/boards.ts Pending). The colours are LABEL_COLORS only; the server checks every change again.
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
-import { Check, Pencil, Plus, Trash2 } from 'lucide-react';
+// The board's labels, by group: picked for cards (LabelList, one picker in the card menu, quick edit, the selection bar and
+// the "+" by the open card's title) and made, renamed, recoloured, moved to another group and deleted, there and in the
+// board menu ("Labels"). A delete goes at once with Undo, off every card that has it (App, src/boards.ts Pending). The
+// colours are LABEL_COLORS only; the server checks every change again.
+import { Fragment, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
+import { Check, Minus, Pencil, Plus, Trash2 } from 'lucide-react';
 import type { Doomed } from './BoardMenu.tsx';
 import { Pick } from './Pick.tsx';
-import { LABEL_COLORS, LABEL_MAX, ONE_OF, newId, toggledLabels, type Board, type Card, type Label, type Op } from './model.ts';
+import { LABEL_COLORS, LABEL_MAX, ONE_OF, labelsOf, newId, pickLabel, type Board, type Card, type Label, type Op } from './model.ts';
 import './labels.css';
 
 export const GROUPS: [Label['group'], string][] = [['priority', 'Priority'], ['type', 'Type'], ['phase', 'Phase'], ['other', 'Other']];
@@ -69,9 +70,89 @@ function LabelForm({ board, draft, onDone, onOp, onAskDelete }: {
   );
 }
 
+/** Up and Down (Home and End, off a field) move the focus among `items`; at either end the key goes on to a menu around. */
+export function moveFocus(e: KeyboardEvent, items: HTMLElement[]) {
+  const t = e.target as HTMLElement;
+  const i = items.indexOf(t);
+  if (i < 0 || ((e.key === 'Home' || e.key === 'End') && t.matches('input'))) return;
+  const to = e.key === 'ArrowDown' ? i + 1 : e.key === 'ArrowUp' ? i - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? items.length - 1 : -1;
+  if (to < 0 || to >= items.length || to === i) return;
+  e.preventDefault();
+  e.stopPropagation();
+  items[to].focus();
+}
+/** More labels than this on the board: a field to find one by name heads the list. */
+const FIND_FROM = 9;
+
 /**
- * The labels by group, each with its pencil to edit it, and "New label" at the foot. With `card`, a click puts a label on
- * the card or takes it off (a priority replaces the other one); without, each says how many cards have it.
+ * The board's labels by group: one picker wherever a card's labels are chosen (the card menu, quick edit and the selection
+ * bar's Labels, the open card's "+"), the same look in each. With `cards`: the labels they all have head the list as chips;
+ * each label is a row to click (`onPick`), a radio in a pick-one group (priority, phase), a checkbox in the others, mixed
+ * with a count when only some of the cards have it; a picked label's name is its chip. Without: each says how many cards
+ * have it. `menu`: inside a menu, so menu item roles. `row`: wraps each label's row (the pencil, the label's form).
+ */
+export function LabelList({ board, cards, menu, onPick, row = (_l, el) => el }: {
+  board: Board; cards?: Card[]; menu?: boolean; onPick?: (l: Label) => void; row?: (l: Label, el: ReactNode) => ReactNode;
+}) {
+  const [q, setQ] = useState('');
+  const find = q.trim().toLowerCase();
+  const groups = GROUPS.map(([group, gname]) => ({ group, gname, ls: board.labels.filter((l) => l.group === group && (!find || l.name.toLowerCase().includes(find))) }));
+  const shown = groups.flatMap((g) => g.ls);
+  const has = (l: Label) => cards?.filter((c) => c.labelIds.includes(l.id)).length ?? 0;
+  const now = cards && labelsOf(board, board.labels.filter((l) => cards.length && has(l) === cards.length).map((l) => l.id));
+  return (
+    <div className="lb-list" onKeyDown={(e) => moveFocus(e, [...e.currentTarget.querySelectorAll<HTMLElement>('.lb-find, button.lb-pick')])}>
+      {now && (
+        <div className="lb-now">
+          <span className="lb-now-head">{cards!.length === 1 ? 'On this card' : cards!.length === 2 ? 'On both cards' : `On all ${cards!.length} cards`}</span>
+          {now.length
+            ? <span className="lb-now-chips">{now.map((l) => <span key={l.id} className="lb-tag on" title={l.name} style={{ '--a': l.color } as CSSProperties}>{l.name}</span>)}</span>
+            : <span className="lb-now-none">No labels yet</span>}
+        </div>
+      )}
+      {board.labels.length >= FIND_FROM && (
+        <input className="lb-find" type="search" value={q} placeholder="Find a label" aria-label="Find a label" autoComplete="off"
+          onChange={(e) => setQ(e.target.value)}
+          onKeyDown={(e) => { if (e.key === 'Enter' && shown[0] && onPick) { e.preventDefault(); onPick(shown[0]); } }} />
+      )}
+      {groups.map(({ group, gname, ls }) => {
+        if (!ls.length) return null;
+        const one = ONE_OF.includes(group);
+        return (
+          <div key={group} className="lb-set" role={!menu && cards && one ? 'radiogroup' : 'group'} aria-label={gname}>
+            <div className="lb-head" aria-hidden="true">{gname}<small>{one ? 'pick one' : 'pick any'}</small></div>
+            {ls.map((l) => {
+              const style = { '--a': l.color } as CSSProperties;
+              if (!cards) {
+                const uses = board.cards.filter((c) => c.labelIds.includes(l.id)).length;
+                return <Fragment key={l.id}>{row(l, <span className="lb-pick" title={l.name}><span className="lb-tag" style={style}>{l.name}</span><small>{cardsText(uses)}</small></span>)}</Fragment>;
+              }
+              const n = has(l), on = n === cards.length, some = n > 0 && !on;
+              return (
+                <Fragment key={l.id}>
+                  {row(l, (
+                    <button type="button" className="lb-pick" title={l.name} data-on={on || undefined}
+                      role={`${menu ? 'menuitem' : ''}${one ? 'radio' : 'checkbox'}`} aria-checked={on ? true : some && !one ? 'mixed' : false}
+                      onClick={() => onPick?.(l)}>
+                      <span className={`lb-mark${one ? ' one' : ''}`} aria-hidden="true">{on && !one && <Check size={12} strokeWidth={3} />}{some && <Minus size={12} strokeWidth={3} />}</span>
+                      <span className={`lb-tag${on ? ' on' : ''}`} style={style}>{l.name}</span>
+                      {some && <small><span aria-hidden="true">{n}/{cards.length}</span><span className="sr-only"> on {n} of {cards.length} cards</span></small>}
+                    </button>
+                  ))}
+                </Fragment>
+              );
+            })}
+          </div>
+        );
+      })}
+      {find && !shown.length && <p className="lb-none">No label has «{q.trim()}» in its name.</p>}
+    </div>
+  );
+}
+
+/**
+ * The labels as LabelList shows them, each with its pencil to edit it, and "New label" at the foot. With `card`, a click puts
+ * a label on the card or takes it off (a priority or a phase replaces the one there); without, each says how many cards have it.
  */
 export default function Labels({ board, card, onOp, onAskDelete }: { board: Board; card?: Card; onOp: (op: Op) => void; onAskDelete: (what: Doomed) => void }) {
   const [edit, setEdit] = useState<Draft | null>(null);
@@ -80,34 +161,15 @@ export default function Labels({ board, card, onOp, onAskDelete }: { board: Boar
   const unused = LABEL_COLORS.find(([hex]) => !board.labels.some((l) => l.color === hex))?.[0] ?? LABEL_COLORS[0][0];
   return (
     <div className="lb">
-      {GROUPS.map(([group, gname]) => {
-        const ls = board.labels.filter((l) => l.group === group);
-        if (!ls.length) return null;
-        return (
-          <div key={group} className="lb-groupbox" role="group" aria-label={gname}>
-            <div className="lb-label">{gname}{ONE_OF.includes(group) && <span> · one of</span>}</div>
-            {ls.map((l) => {
-              if (edit?.id === l.id) return form(edit, `[data-label="${l.id}"] .lb-edit`);
-              const on = !!card?.labelIds.includes(l.id);
-              const dot = <i style={{ background: l.color }} aria-hidden="true" />;
-              return (
-                <div key={l.id} className="lb-item" data-label={l.id}>
-                  {card ? (
-                    <button type="button" role={ONE_OF.includes(group) ? 'radio' : 'checkbox'} aria-checked={on} className="lb-pick"
-                      onClick={() => onOp({ kind: 'card', cardId: card.id, labelIds: toggledLabels(board, card, l.id) })}>
-                      {dot}<span>{l.name}</span>{on && <Check size={14} className="lb-on" aria-hidden="true" />}
-                    </button>
-                  ) : (
-                    <span className="lb-pick">{dot}<span>{l.name}</span><small>{cardsText(board.cards.filter((c) => c.labelIds.includes(l.id)).length)}</small></span>
-                  )}
-                  <button type="button" className="ghost icon small lb-edit" aria-label={`Edit label ${l.name}`} title="Rename, colour, group, delete"
-                    onClick={() => setEdit({ id: l.id, name: l.name, color: l.color, group: l.group })}><Pencil size={13} /></button>
-                </div>
-              );
-            })}
+      <LabelList board={board} cards={card && [card]}
+        onPick={(l) => { if (card) for (const x of pickLabel(board, [card], l.id)) onOp({ kind: 'card', ...x }); }}
+        row={(l, el) => (edit?.id === l.id ? form(edit, `[data-label="${l.id}"] .lb-edit`) : (
+          <div className="lb-item" data-label={l.id}>
+            {el}
+            <button type="button" className="ghost icon small lb-edit" aria-label={`Edit label ${l.name}`} title="Rename, colour, group, delete"
+              onClick={() => setEdit({ id: l.id, name: l.name, color: l.color, group: l.group })}><Pencil size={13} /></button>
           </div>
-        );
-      })}
+        ))} />
       {!board.labels.length && <p className="lb-none">No labels yet.</p>}
       {edit && edit.id === null
         ? form(edit, '.lb-new')

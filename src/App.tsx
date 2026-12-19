@@ -541,7 +541,8 @@ export default function App() {
           {!side && <AskPill busy={busy ? `${busy.phase}…` : null} keyHint={!hosted} onOpen={openChat} onStop={stop} />}
         </main>
 
-        {!started && !side && !cardId && (
+        {/* Only once the workspaces are read: a board to open replaces it in the same render, so it never flashes before the board. */}
+        {!started && list !== null && !side && !cardId && (
           <div className="start-screen">
             <h1>Plan a build, board by board</h1>
             <p>A workspace for each client, a board for each thing you deliver, cards with checklists, hours and dates. Claude works beside it.</p>

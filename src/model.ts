@@ -31,6 +31,12 @@ export interface Board {
    * them back. Only the Archived list and the MCP tools read it. None or empty: nothing archived (files from before have none).
    */
   archived?: Card[];
+  /**
+   * Since phase 21: the key of its cards' numbers (KEY, "APP" in APP-12), from its name on the first read (keyFrom), then
+   * kept through renames; the person may set it. And the number its next card takes: numbers are never given twice.
+   */
+  key?: string;
+  nextNum?: number;
 }
 
 export interface Column { id: Id; name: string; color: string }
@@ -45,6 +51,7 @@ export interface Card {
   order: number;              // position inside the column
   title: string;
   description: string;        // markdown
+  idea?: string;              // the reasoning behind the work: why it is done and what it should prove (plain text, the plan's «The idea behind the work»)
   labelIds: Id[];
   due?: string;               // YYYY-MM-DD
   hours?: number;             // billable; undefined = not billed (client's own task)
@@ -58,6 +65,7 @@ export interface Card {
   attachments?: Attachment[]; // files on it, oldest first; their bytes live beside the workspace file, never in it (server/store.ts)
   cover?: Id;                 // an image attachment of the card, shown on top of it on the board
   archived?: string;          // when it was archived (ISO), only while it is in Board.archived
+  num?: number;               // since phase 21: its number on its board (APP-12 is num 12), given once and kept, archived too (fixNumbers)
 }
 
 /** `hideDone`: its ticked items are folded away on the card (files from before 0.0.3 have none: shown). */
@@ -141,7 +149,7 @@ export const labelsOf = (b: Board, ids: Id[]) => LABEL_ORDER.flatMap((g) => b.la
 const WORKSPACE_COLORS = ['#3b82f6', '#22c55e', '#f59e0b', '#0ea5e9', '#ef4444', '#14b8a6', '#d97706'];
 
 export function newBoard(name: string): Board {
-  return fixViews({
+  return fixBoard({
     id: newId(), name,
     columns: DEFAULT_COLUMNS.map(([n, color]) => ({ id: newId(), name: n, color })),
     labels: DEFAULT_LABELS.map(([n, color, group]) => ({ id: newId(), name: n, color, group })),
@@ -194,6 +202,51 @@ export function fixViews(b: Board): Board {
   return b;
 }
 
+// ---------- A number per card (phase 21): APP-12 ----------
+
+/** A board's card key: 2 to 4 capital letters and digits, a letter first. */
+export const KEY = /^[A-Z][A-Z0-9]{1,3}$/;
+/**
+ * The key a board gets from its name: the first letters of its first four words ("App prenotazioni": AP), or the
+ * first three of its one word ("Buildplan": BUI), accents dropped; "BP" when the name gives no two letters.
+ */
+export function keyFrom(name: string): string {
+  const words = name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().match(/[A-Z][A-Z0-9]*/g) ?? [];
+  const k = words.length > 1 ? words.slice(0, 4).map((w) => w[0]).join('') : (words[0] ?? '').slice(0, 3);
+  return KEY.test(k) ? k : 'BP';
+}
+/** "APP-12": a card's number with its board's key; '' for a card with none (a board fixNumbers has not read). */
+export const cardRef = (b: Pick<Board, 'key' | 'name'>, c: Pick<Card, 'num'>) => (c.num ? `${b.key ?? keyFrom(b.name)}-${c.num}` : '');
+/** When a card was made: its createdAt, or its first activity line when that is older. */
+const madeAt = (c: Card) => { const a = c.activity?.[0]?.at; return a && a < c.createdAt ? a : c.createdAt; };
+/**
+ * Board `b` with a key and every card numbered, changed in place (every read goes through here, with fixViews, and is
+ * saved so by the next change). The cards with no number (a file from before phase 21) take the next ones in the order they
+ * were made (madeAt), cards made at the same time in board order (columns left to right, top to bottom, archived last):
+ * the same numbers on every read of the same file. A number given is never changed, and nextNum never goes back.
+ */
+export function fixNumbers(b: Board): Board {
+  b.key ??= keyFrom(b.name);
+  const colAt = (c: Card) => { const i = b.columns.findIndex((x) => x.id === c.columnId); return i < 0 ? b.columns.length : i; };
+  const placed = [...b.cards].sort((x, y) => colAt(x) - colAt(y) || x.order - y.order).concat(b.archived ?? []);
+  let top = Math.max(0, (b.nextNum ?? 1) - 1, ...placed.map((c) => c.num ?? 0));
+  const by = (x: Card, y: Card) => (madeAt(x) < madeAt(y) ? -1 : madeAt(x) > madeAt(y) ? 1 : 0);
+  // A number held twice (a hand edit, a merged backup): the card made first keeps it, the others take new ones.
+  const held = new Set<number>();
+  const again = [...placed].sort(by).filter((c) => { if (!c.num) return false; if (held.has(c.num)) return true; held.add(c.num); return false; });
+  for (const c of [...placed.filter((x) => !x.num), ...again].sort(by)) c.num = ++top; // sort is stable: ties keep board order
+  b.nextNum = top + 1;
+  return b;
+}
+/** The number a new card of `b` takes, counted on: past every number given, even of a card since deleted. */
+const takeNum = (b: Board) => {
+  const n = Math.max(b.nextNum ?? 1, ...allCards(b).map((c) => (c.num ?? 0) + 1));
+  b.nextNum = n + 1;
+  return n;
+};
+/** What every read of a board runs (server/store.ts): its four views and its numbers. */
+export const fixBoard = (b: Board) => fixNumbers(fixViews(b));
+
 /** The hours of work in a day when a workspace sets none (files from before 0.1.1 have none). */
 export const HOURS_A_DAY = 8;
 /** A workspace's hours of work in a day. */
@@ -224,16 +277,18 @@ const named = (o: Record<string, unknown>) => isId(o.id) && cleanName(o.name) ==
 const day = (v: unknown) => str(v) && /^\d{4}-\d{2}-\d{2}$/.test(v as string);
 const oneOf = (v: unknown, list: string[]) => list.includes(v as string);
 /** An agent id: any short lowercase word, so a file a newer Buildplan wrote (another agent) still loads; agentIn reads it. */
+/** A whole number from 1: a card's number, a board's next one. */
+const count = (v: unknown) => Number.isInteger(v) && (v as number) >= 1;
 const agentWord = (v: unknown) => str(v) && /^[a-z][a-z0-9-]{0,23}$/.test(v as string);
 
 const checklistOk = (c: unknown) => isObj(c) && isId(c.id) && str(c.title) && opt(c.hideDone, (v) => typeof v === 'boolean')
   && arr(c.items, (i) => isObj(i) && isId(i.id) && str(i.text) && typeof i.done === 'boolean' && opt(i.due, day) && opt(i.who, str));
-const cardOk = (c: unknown) => isObj(c) && isId(c.id) && isId(c.columnId) && num(c.order) && str(c.title) && str(c.description)
+const cardOk = (c: unknown) => isObj(c) && isId(c.id) && isId(c.columnId) && num(c.order) && str(c.title) && str(c.description) && opt(c.idea, str)
   && arr(c.labelIds, isId) && opt(c.due, day) && opt(c.hours, num) && opt(c.days, num) && arr(c.dependsOn, isId) && opt(c.who, str)
   && arr(c.checklists, checklistOk) && arr(c.comments, (m) => isObj(m) && isId(m.id) && str(m.author) && str(m.text) && str(m.at) && opt(m.edited, str) && opt(m.agent, agentWord))
   && str(c.createdAt) && opt(c.activity, (a) => arr(a, (x) => isObj(x) && isId(x.id) && str(x.at) && str(x.by) && str(x.text) && opt(x.agent, agentWord)))
   && opt(c.attachments, (a) => arr(a, (x) => isObj(x) && isId(x.id) && str(x.name) && str(x.type) && num(x.size) && str(x.at) && str(x.by) && opt(x.agent, agentWord)))
-  && opt(c.cover, isId) && opt(c.archived, str);
+  && opt(c.cover, isId) && opt(c.archived, str) && opt(c.num, count);
 const widgetOk = (w: unknown) => isObj(w) && isId(w.id) && oneOf(w.kind, ['pie', 'bar', 'total', 'progress'])
   && oneOf(w.by, [...TILE_BYS]) && oneOf(w.measure, ['cards', 'hours', 'euro']) && opt(w.title, str);
 // Any kind of view in lowercase letters: one a newer Buildplan made still loads (and is kept on save); the app shows it as a Kanban.
@@ -243,7 +298,8 @@ const boardOk = (b: unknown) => isObj(b) && named(b)
   && arr(b.columns, (c) => isObj(c) && named(c) && str(c.color))
   && arr(b.labels, (l) => isObj(l) && named(l) && str(l.color) && str(l.group) && /^[a-z]{1,24}$/.test(l.group as string)) // a group a newer Buildplan made loads too
   && arr(b.cards, cardOk) && arr(b.views, viewOk) // none, or two of a type: fixViews makes them the four
-  && opt(b.start, day) && opt(b.holidays, (h) => arr(h, day)) && opt(b.description, str) && opt(b.archived, (a) => arr(a, cardOk));
+  && opt(b.start, day) && opt(b.holidays, (h) => arr(h, day)) && opt(b.description, str) && opt(b.archived, (a) => arr(a, cardOk))
+  && opt(b.key, (k) => str(k) && KEY.test(k as string)) && opt(b.nextNum, count);
 
 /** The workspace, when it has the shape above; throws otherwise. Everything the server writes or reads goes through here. */
 export function checkWorkspace(raw: unknown): Workspace {
@@ -271,11 +327,11 @@ export type Op =
   | { kind: 'addCard'; columnId: Id; title: string; id?: Id }
   /**
    * Title, labels, a move (to `columnId`, default where it is, at `index` among that column's other cards, default the end),
-   * and the card's fields. null clears due, hours, days and who; an empty who clears it too.
+   * and the card's fields. null clears due, hours, days and who; an empty who or idea clears it too.
    */
   | {
     kind: 'card'; cardId: Id; title?: string; labelIds?: Id[]; columnId?: Id; index?: number;
-    description?: string; due?: string | null; hours?: number | null; days?: number | null; who?: string | null; dependsOn?: Id[];
+    description?: string; idea?: string; due?: string | null; hours?: number | null; days?: number | null; who?: string | null; dependsOn?: Id[];
     /** An image attachment of the card to show on top of it on the board; null removes the cover. */
     cover?: Id | null;
   }
@@ -330,6 +386,8 @@ export type Op =
   | { kind: 'start'; start: string | null }
   /** The board's description for the client (the plan's), up to ABOUT_MAX characters; empty: none, the plan writes one. Never logged on a card. */
   | { kind: 'about'; description: string }
+  /** The board's card key (KEY; lower case is made upper): the numbers keep, they read with the new key. Never logged on a card. */
+  | { kind: 'key'; key: string }
   /** Refused since phase 16, as addView. */
   | { kind: 'deleteView'; viewId: Id }
   /** A label of the board: a name no other label has (1 to LABEL_MAX characters), a colour of LABEL_COLORS, its group. */
@@ -354,7 +412,7 @@ export const ROUTES: Record<Op['kind'], [method: 'POST' | 'PATCH' | 'DELETE', pa
   addAttachment: ['POST', 'cards/:/attachments'], attachment: ['PATCH', 'cards/:/attachments/:'], deleteAttachment: ['DELETE', 'cards/:/attachments/:'],
   addColumn: ['POST', 'columns'], column: ['PATCH', 'columns/:'], deleteColumn: ['DELETE', 'columns/:'],
   addView: ['POST', 'views'], view: ['PATCH', 'views/:'], deleteView: ['DELETE', 'views/:'],
-  start: ['PATCH', 'start'], about: ['PATCH', 'about'],
+  start: ['PATCH', 'start'], about: ['PATCH', 'about'], key: ['PATCH', 'key'],
   addLabel: ['POST', 'labels'], label: ['PATCH', 'labels/:'], deleteLabel: ['DELETE', 'labels/:'],
 };
 export const ID_OF: Record<string, string> = { cards: 'cardId', columns: 'columnId', checklists: 'checklistId', items: 'itemId', comments: 'commentId', views: 'viewId', attachments: 'attachmentId', labels: 'labelId' };
@@ -476,6 +534,16 @@ export function toggledLabels(b: Board, card: Card, labelId: Id): Id[] {
   // a priority replaces the other priority, a phase the other phase
   const same = new Set(b.labels.filter((l) => label && ONE_OF.includes(label.group) && l.group === label.group).map((l) => l.id));
   return [...card.labelIds.filter((l) => !same.has(l)), labelId];
+}
+
+/**
+ * The labels of `cards` after a click on `labelId` in a picker for all of them (one card, or the selection): off every card
+ * when each one has it, else on each that lacks it, a priority or a phase replacing the one it had. Only the cards that change.
+ */
+export function pickLabel(b: Board, cards: Card[], labelId: Id): { cardId: Id; labelIds: Id[] }[] {
+  const all = cards.every((c) => c.labelIds.includes(labelId));
+  return cards.flatMap((c) => (all ? [{ cardId: c.id, labelIds: c.labelIds.filter((l) => l !== labelId) }]
+    : c.labelIds.includes(labelId) ? [] : [{ cardId: c.id, labelIds: toggledLabels(b, c, labelId) }]));
 }
 
 const find = <T extends { id: Id }>(list: T[], id: unknown, what: string): T => {
@@ -628,9 +696,10 @@ export function applyOp(b: Board, op: Op): void {
     case 'addCard': {
       const col = find(b.columns, op.columnId, 'column');
       const t = title(op.title);
+      const id = freshId(b, op.id);
       b.cards.push({
-        id: freshId(b, op.id), columnId: col.id, order: cardsIn(b, col.id).length, title: t, description: '',
-        labelIds: [], dependsOn: [], checklists: [], comments: [], createdAt: new Date().toISOString(),
+        id, columnId: col.id, order: cardsIn(b, col.id).length, title: t, description: '',
+        labelIds: [], dependsOn: [], checklists: [], comments: [], createdAt: new Date().toISOString(), num: takeNum(b),
       });
       break;
     }
@@ -642,6 +711,7 @@ export function applyOp(b: Board, op: Op): void {
       if (op.description !== undefined && (typeof op.description !== 'string' || op.description.length > DESC_MAX)) {
         throw new Error(`A description is up to ${DESC_MAX} characters.`);
       }
+      if (op.idea !== undefined && (typeof op.idea !== 'string' || op.idea.length > DESC_MAX)) throw new Error(`An idea is up to ${DESC_MAX} characters.`);
       const due = dayOk(op.due), hours = amount(op.hours, 'Hours'), days = amount(op.days, 'Days'), who = whoOk(op.who);
       const deps = op.dependsOn === undefined ? undefined : depsOk(b, card, op.dependsOn);
       const cover = coverOk(card, op.cover);
@@ -652,6 +722,7 @@ export function applyOp(b: Board, op: Op): void {
       if (t !== undefined) card.title = t;
       if (labels) card.labelIds = labels;
       if (op.description !== undefined) card.description = op.description;
+      setOpt(card, 'idea', op.idea === undefined ? undefined : op.idea.trim() ? op.idea : null);
       setOpt(card, 'due', due);
       setOpt(card, 'hours', hours);
       setOpt(card, 'days', days);
@@ -764,7 +835,7 @@ export function applyOp(b: Board, op: Op): void {
       const made: Card = {
         id: freshId(b, op.id), columnId: card.columnId, order: card.order + 0.5, title: item.text,
         description: '', labelIds: [], dependsOn: [], checklists: [], comments: [],
-        createdAt: new Date().toISOString(),
+        createdAt: new Date().toISOString(), num: takeNum(b),
       };
       if (item.due) made.due = item.due;
       if (item.who) made.who = item.who;
@@ -879,6 +950,12 @@ export function applyOp(b: Board, op: Op): void {
       if (t) b.description = t; else delete b.description;
       break;
     }
+    case 'key': {
+      const k = typeof op.key === 'string' ? op.key.trim().toUpperCase() : '';
+      if (!KEY.test(k)) throw new Error('A card key is 2 to 4 letters or digits, a letter first, like APP.');
+      b.key = k;
+      break;
+    }
     case 'deleteLabel': {
       const label = find(b.labels, op.labelId, 'label');
       b.labels = b.labels.filter((l) => l !== label);
@@ -937,6 +1014,7 @@ export function describe(op: Op, before: Board): string | null {
       if (op.description !== undefined && op.description !== card.description) {
         said.push(!op.description.trim() ? 'cleared the description' : card.description.trim() ? 'changed the description' : 'added a description');
       }
+      if (op.idea !== undefined && (op.idea.trim() ? op.idea : undefined) !== card.idea) said.push(!op.idea.trim() ? 'cleared the idea' : card.idea ? 'changed the idea' : 'added an idea');
       if (op.due !== undefined && op.due !== (card.due ?? null)) said.push(op.due === null ? 'removed the due date' : `${card.due ? 'changed' : 'set'} the due date to ${dayWords(op.due)}`);
       if (op.hours !== undefined && op.hours !== (card.hours ?? null)) said.push(op.hours === null ? 'cleared the hours' : `set the hours to ${plural(op.hours, 'hour')}`);
       if (op.days !== undefined && op.days !== (card.days ?? null)) said.push(op.days === null ? 'cleared the days' : `set the days to ${plural(op.days, 'day')}`);
@@ -1055,7 +1133,8 @@ export function applyLogged(b: Board, op: Op, by: string, agent?: AgentId): void
  * A new board named `name` from board `from`: its columns, labels and views (with their filters and tiles) under new ids.
  * With `cards`, its cards too, under new ids, in their columns and order, with their fields, labels and the cards they
  * wait for; their checklists unticked (a board made from another is new work, as "Copy from…" copies a checklist);
- * no comments, files, cover or activity: one line saying where each came from, by `by`. `from` is never changed.
+ * no comments, files, cover or activity: one line saying where each came from, by `by`. Its key from its own name, its
+ * cards numbered from 1 in the order of their numbers on `from`. `from` is never changed.
  */
 export function boardCopy(from: Board, name: string, cards: boolean, by: string): Board {
   const ids = new Map<Id, Id>();
@@ -1071,10 +1150,12 @@ export function boardCopy(from: Board, name: string, cards: boolean, by: string)
     ...(from.start && { start: from.start }),
     ...(from.holidays && { holidays: [...from.holidays] }),
     ...(from.description && { description: from.description }),
+    key: keyFrom(name),
   };
   if (cards) {
-    b.cards = from.cards.map((c) => {
+    b.cards = [...from.cards].sort((x, y) => (x.num ?? Infinity) - (y.num ?? Infinity) || 0).map((c, n) => {
       const card: Card = {
+        num: n + 1,
         id: re(c.id), columnId: re(c.columnId), order: c.order, title: c.title, description: c.description,
         labelIds: c.labelIds.filter(has(from.labels)).map(re), dependsOn: c.dependsOn.filter(has(from.cards)).map(re),
         checklists: c.checklists.map((l) => ({
@@ -1083,12 +1164,12 @@ export function boardCopy(from: Board, name: string, cards: boolean, by: string)
         })),
         comments: [], createdAt: at, activity: [{ id: newId(), at, by, text: `copied from «${short(from.name)}»` }],
       };
-      for (const k of ['due', 'hours', 'days', 'who'] as const) if (c[k] !== undefined) (card as unknown as Record<string, unknown>)[k] = c[k];
+      for (const k of ['idea', 'due', 'hours', 'days', 'who'] as const) if (c[k] !== undefined) (card as unknown as Record<string, unknown>)[k] = c[k];
       return card;
     });
     renumber(b);
   }
-  return b;
+  return fixNumbers(b);
 }
 
 /** Today on this computer, YYYY-MM-DD: what an item's due date is compared with. */

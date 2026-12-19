@@ -3,8 +3,9 @@
 // where the board's description, each activity's title, first paragraph, hours and days are written to the board and its
 // cards (the same ops and checks as the card window), and "Add activity" makes a card in a phase. The view changes as the
 // board does, Claude's edits included. Its sections, top to bottom: the description and the key figures, the timeline by
-// phase, the milestones, the phases with their activities, what the client does, the open questions, the price and
-// payments (only with Prices on) and the next steps. A section with nothing in it is left out.
+// phase, the milestones, the phases with their activities, the idea behind the work (read only here: edited in the card),
+// what the client does, the open questions, the price and payments (only with Prices on) and the next steps. A section
+// with nothing in it is left out.
 import { useState, type CSSProperties, type KeyboardEvent, type Ref } from 'react';
 import { Plus } from 'lucide-react';
 import { Ask } from './Ask.tsx';
@@ -253,6 +254,21 @@ export function PlanView({ p, ref, edit }: { p: Plan; ref?: Ref<HTMLElement>; ed
           <section className="pd-phase"><h3><span className="pp-n">··</span>{T.other}</h3><AddActivity lang={p.lang} billed onAdd={(a) => add(undefined, a)} /></section>
         )}
       </section>
+
+      {p.ideas && p.ideas.length > 0 && (
+        <section className="pp-sec">
+          <h2>{T.ideas}</h2>
+          <p className="pp-lead">{T.ideasNote}</p>
+          {p.ideas.map((g, i) => (
+            <section key={i} className="pd-phase" style={{ '--a': g.color ?? 'transparent' } as CSSProperties}>
+              <h3>{g.color && <i aria-hidden="true" />}{g.name}</h3>
+              <ol className="pd-acts">
+                {g.items.map((x, j) => <li key={j} className="pd-act"><b className="pd-title">{x.title}</b><p className="pd-text">{x.idea}</p></li>)}
+              </ol>
+            </section>
+          ))}
+        </section>
+      )}
 
       {(p.yours.length > 0 || edit) && (
         <section className="pp-sec">

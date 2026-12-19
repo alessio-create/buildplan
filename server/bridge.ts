@@ -61,8 +61,8 @@ function trusted(req: Connect.IncomingMessage) {
  * A board's changes (src/model.ts applyOp, addresses in ROUTES there), each answering the board as saved. Any of their
  * bodies may carry { by }: who made the change (1 to 60 characters, default Alessio), logged with it in the card's activity.
  *   POST   .../boards/<boardId>/cards { columnId, title, id? }          a card at the end of its column
- *   PATCH  .../cards/<cardId> { title?, labelIds?, columnId?, index?, description?, due?, hours?, days?, who?, dependsOn? }
- *          change or move it; null clears due, hours, days, who
+ *   PATCH  .../cards/<cardId> { title?, labelIds?, columnId?, index?, description?, idea?, due?, hours?, days?, who?, dependsOn? }
+ *          change or move it; null clears due, hours, days, who; an empty idea clears it
  *   DELETE .../cards/<cardId>                                for good: a card on the board or an archived one
  *   POST   .../cards/<cardId>/archive   POST .../cards/<cardId>/restore   off the board into its Archived list, and back
  *   POST   .../boards/<boardId>/batch { ops }               card changes, archive and restore, all or nothing (the selection bar)

@@ -7,15 +7,16 @@
 // the counts are of those, and with Columns picked only those columns show.
 // Every change is an Op (src/model.ts): App applies it at once and sends it to the server, whose answer wins.
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent } from 'react';
-import { Archive, ArrowLeft, ArrowRight, CalendarDays, Check, Ellipsis, ListChecks, MessageSquare, Paperclip, Pencil, Plus, Tag, Trash2, UserRound, X } from 'lucide-react';
+import { Archive, ArrowLeft, ArrowRight, CalendarDays, Check, Ellipsis, ListChecks, MessageSquare, Paperclip, Pencil, Plus, Tag, TextAlignStart, Trash2, UserRound, X } from 'lucide-react';
 import { NameField, type Doomed } from './BoardMenu.tsx';
 import { FileImg } from './CardWindow.tsx';
+import { LabelList, moveFocus } from './Labels.tsx';
 import { AgentMark } from './agentMarks.tsx';
 import { AGENTS, agentsOn } from './agents.ts';
 import { FilterBar } from './Filters.tsx';
 import { Pick } from './Pick.tsx';
 import { countText, matches, people, searching, type Search } from './dashboard.ts';
-import { NAME_MAX, cardsIn, isDay, isLate, labelsOf, newId, today, toggledLabels, type Board, type Card, type Column, type Label, type Op } from './model.ts';
+import { NAME_MAX, cardRef, cardsIn, isDay, isLate, labelsOf, newId, pickLabel, today, type Board, type Card, type Column, type Label, type Op } from './model.ts';
 import './kanban.css';
 
 /** "Due 20 Dec 2026": day, month, year, in English words. */
@@ -61,7 +62,11 @@ function WhoFields({ names, value, any, onSet }: { names: string[]; value: strin
   );
 }
 type Drop = { columnId: string; index: number };
-const GROUPS: [Label['group'], string][] = [['priority', 'Priority'], ['type', 'Type'], ['phase', 'Phase'], ['other', 'Other']];
+/** What a card holds, as one small icon in its counts row: the tooltip and the screen reader's words say it whole. */
+const Holds = ({ Icon, said, n, className }: { Icon: typeof Tag; said: string; n?: string | number; className?: string }) => (
+  <span role="img" aria-label={said} title={said} className={className}><Icon size={13} aria-hidden="true" />{n !== undefined && <> {n}</>}</span>
+);
+const many = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 
 /** Focus a card once the board shows it where it now is. */
 const focusCard = (id: string) => requestAnimationFrame(() => {
@@ -158,7 +163,7 @@ export default function Kanban({ ws, board, title, open, find, onFind, onOp, onM
   // ---------- The filter bar: what is on screen ----------
   const finding = searching(find);
   const added = useRef(new Set<string>()); // cards and columns added here while finding: shown, though they may not match
-  const shows = (c: Card) => !finding || added.current.has(c.id) || matches(c, find, day);
+  const shows = (c: Card) => !finding || added.current.has(c.id) || matches(c, find, day, board.key);
   // Columns picked: only those show, and those added here meanwhile (Alt + left and right move a card among them).
   const shownCols = find.columnIds?.length ? board.columns.filter((c) => find.columnIds!.includes(c.id) || added.current.has(c.id)) : board.columns;
   const columns = shownCols.map((col) => ({ col, cards: cardsIn(board, col.id).filter(shows) }));
@@ -223,12 +228,16 @@ export default function Kanban({ ws, board, title, open, find, onFind, onOp, onM
     if (shown.current !== menu) { shown.current = menu; if (!el.matches(':popover-open')) el.showPopover(); }
     // "Move to" closes the menu and changes the board in one go; the close's toggle event comes after this effect
     if (!el.matches(':popover-open')) return;
+    if (placed.current === menu) return; // placed once per opening: a pick inside it never moves the rows under the pointer
+    placed.current = menu;
     const r = menu.from.getBoundingClientRect();
     const w = el.offsetWidth, h = el.offsetHeight;
     el.style.left = `${Math.max(8, Math.min(r.right - w, innerWidth - w - 8))}px`;
     el.style.top = `${r.bottom + 4 + h <= innerHeight - 8 ? r.bottom + 4 : Math.max(8, r.top - 4 - h)}px`;
-    if (!el.contains(document.activeElement)) el.querySelector<HTMLElement>('input, button, select')?.focus();
+    // a phone's keyboard would hide the labels: there the find field waits for a tap
+    if (!el.contains(document.activeElement)) el.querySelector<HTMLElement>(matchMedia('(pointer: coarse)').matches ? 'input:not(.lb-find), button, select' : 'input, button, select')?.focus();
   }, [menu, board]);
+  const placed = useRef<Menu | null>(null);
   // A click on the button of the menu that is open: the click outside closed it just before, so it is not opened again.
   const closed = useRef({ id: '', at: 0 });
   const openMenu = (kind: Menu['kind'], id: string, from: HTMLElement, ids?: string[], bulk = false) => {
@@ -249,27 +258,14 @@ export default function Kanban({ ws, board, title, open, find, onFind, onOp, onM
     if (!ops.length) return;
     if (bulk) onMany(ops, said); else ops.forEach(onOp);
   };
-  /** A label on (or off) the cards of a quick edit: off when every one has it, else on each that lacks it. */
-  const labelItems = (cards: Card[]) => GROUPS.map(([group, name]) => {
-    const ls = board.labels.filter((l) => l.group === group);
-    if (!ls.length) return null;
-    return (
-      <div key={group} role="group" aria-label={name}>
-        <div className="kb-menu-label">{name}{(group === 'priority' || group === 'phase') && <span> · pick one</span>}</div>
-        {ls.map((l) => {
-          const n = cards.filter((c) => c.labelIds.includes(l.id)).length;
-          const all = n === cards.length;
-          return (
-            <button key={l.id} type="button" role="menuitemcheckbox" aria-checked={all ? true : n ? 'mixed' : false} className="kb-item"
-              onClick={() => setCards(cards, (c) => (all ? { labelIds: c.labelIds.filter((x) => x !== l.id) } : c.labelIds.includes(l.id) ? null : { labelIds: toggledLabels(board, c, l.id) }),
-                `${all ? 'Took' : 'Put'} ${l.name} ${all ? 'off' : 'on'} ${cardsWord(all ? n : cards.length - n)}`)}>
-              <i style={{ background: l.color }} aria-hidden="true" />{l.name}{all ? <Check size={14} className="kb-on" /> : n > 0 && <span className="kb-on kb-some" aria-hidden="true">{n}</span>}
-            </button>
-          );
-        })}
-      </div>
-    );
-  });
+  /** The label picker (Labels.tsx) for the cards of a quick edit: a label off when every one has it, else on each that lacks it. */
+  const labelItems = (cards: Card[]) => (
+    <LabelList board={board} cards={cards} menu onPick={(l: Label) => {
+      const n = cards.filter((c) => c.labelIds.includes(l.id)).length, off = n === cards.length;
+      const next = new Map(pickLabel(board, cards, l.id).map((x) => [x.cardId, x.labelIds]));
+      setCards(cards, (c) => (next.has(c.id) ? { labelIds: next.get(c.id)! } : null), `${off ? 'Took' : 'Put'} ${l.name} ${off ? 'off' : 'on'} ${cardsWord(off ? n : cards.length - n)}`);
+    }} />
+  );
   /** One value the cards share (their due date, who), else ''. */
   const same = (cards: Card[], k: 'due' | 'who') => (cards.length && cards.every((c) => c[k] === cards[0][k]) ? cards[0][k] ?? '' : '');
   const archive = (cards: Card[]) => onMany(cards.map((c) => ({ kind: 'archiveCard', cardId: c.id })), cards.length === 1 ? `Archived ${cards[0].title}` : `Archived ${cardsWord(cards.length)}`);
@@ -348,6 +344,8 @@ export default function Kanban({ ws, board, title, open, find, onFind, onOp, onM
     const agents = agentsOn(card);
     const agentNames = agents.map((a) => AGENTS[a].name).join(', ');
     const on = picked.includes(card.id);
+    const desc = card.description.trim() !== '';
+    const ref = cardRef(board, card);
     const quickBtn = (kind: 'labels' | 'due' | 'who', Icon: typeof Tag, name: string, key: string) => (
       // Out of the Tab order (the card's keys reach them), shown only on hover or focus (kanban.css).
       <button type="button" tabIndex={-1} data-quick={kind} aria-label={name} title={`${name} (${key})`} aria-haspopup="menu" aria-expanded={menu?.kind === kind && menu.id === card.id}
@@ -381,6 +379,7 @@ export default function Kanban({ ws, board, title, open, find, onFind, onOp, onM
         }}
         onDragEnd={endDrag}>
         {cover && <FileImg ws={ws} board={board.id} card={card.id} a={cover} className="kb-cover" />}
+        {ref && <span className="kb-num">{ref}</span>}
         {editing === card.id
           ? <TitleField value={card.title} onSave={(t) => onOp({ kind: 'card', cardId: card.id, title: t })} onDone={() => { setEditing(null); focusCard(card.id); }} />
           : <h3 className="kb-title">{card.title}</h3>}
@@ -390,11 +389,12 @@ export default function Kanban({ ws, board, title, open, find, onFind, onOp, onM
           <div className="kb-labels">{labels.map((l) => <span key={l.id} className="kb-label chip" style={{ '--a': l.color } as CSSProperties}>{l.name}</span>)}</div>
         )}
         {card.due && <div className="kb-due">{dueText(card.due)}</div>}
-        {(card.comments.length > 0 || items.length > 0 || files > 0 || agents.length > 0) && (
+        {(desc || card.comments.length > 0 || items.length > 0 || files > 0 || agents.length > 0) && (
           <div className="kb-counts">
-            {card.comments.length > 0 && <span title="Comments"><MessageSquare size={13} aria-label="Comments" /> {card.comments.length}</span>}
-            {files > 0 && <span title="Attachments"><Paperclip size={13} aria-label="Attachments" /> {files}</span>}
-            {items.length > 0 && <span title={late ? 'Checklist done: an item is late' : 'Checklist done'} className={late ? 'late' : done === items.length ? 'all' : ''}><ListChecks size={13} aria-label="Checklist" /> {done}/{items.length}</span>}
+            {desc && <Holds Icon={TextAlignStart} said="Has a description" />}
+            {card.comments.length > 0 && <Holds Icon={MessageSquare} said={many(card.comments.length, 'comment')} n={card.comments.length} />}
+            {files > 0 && <Holds Icon={Paperclip} said={many(files, 'attachment')} n={files} />}
+            {items.length > 0 && <Holds Icon={ListChecks} said={`Checklist: ${done} of ${items.length} done${late ? ', an item is late' : ''}`} n={`${done}/${items.length}`} className={late ? 'late' : done === items.length ? 'all' : ''} />}
             {agents.length > 0 && (
               <span className="kb-agents" role="img" aria-label={`Agents: ${agentNames}`} title={`Worked on by ${agentNames}`}>
                 {agents.slice(0, 3).map((a) => <i key={a}><AgentMark agent={a} size={11} mono /></i>)}
@@ -467,7 +467,10 @@ export default function Kanban({ ws, board, title, open, find, onFind, onOp, onM
           const a = document.activeElement;
           if (from?.isConnected && (!a || a === document.body || pop.current?.contains(a))) from.focus();
         }}
-        onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeMenu(); } }}>
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeMenu(); return; }
+          moveFocus(e, [...e.currentTarget.querySelectorAll<HTMLElement>('.kb-item:not(:disabled), .kb-move button, .lb-find, button.lb-pick')]); // Up and Down through the menu
+        }}>
         {menuCard && (
           <>
             <button type="button" role="menuitem" className="kb-item" onClick={() => { closeMenu(); setEditing(menuCard.id); }}><Pencil size={14} /> Edit title</button>

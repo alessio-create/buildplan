@@ -61,7 +61,7 @@ test('create_card: the card with its fields lands in the file, its activity by C
     description: 'The booking slots', labels: ['alta', 'Feature'], due: '2027-01-20', hours: 6, days: 2, who: 'Giuseppe',
   });
   const [id] = ids(t);
-  assert.equal(t, `Added «Slots API» [${id}] in In coda on App prenotazioni.`);
+  assert.equal(t, `Added AP-${cardOn(id).num} «Slots API» [${id}] in In coda on App prenotazioni.`);
   const file = JSON.parse(readFileSync(fileOf(WS), 'utf8'));
   const card = file.boards.find((b: Board) => b.id === BOARD).cards.find((c: { id: string }) => c.id === id);
   assert.equal(card.columnId, col('In coda'));
@@ -87,7 +87,7 @@ test('a card named against the rule is still made, and the answer says what to c
 
 test('update_card moves and changes a card; `by` names another agent, marked as one', () => {
   const [id] = ids(ok('create_card', { board: BOARD, column: 'In coda', title: 'Login page' }));
-  assert.equal(ok('update_card', { card: id, column: 'IN CORSO' }), `Saved «Login page» [${id}] in In corso on App prenotazioni: moved from In coda to In corso.`);
+  assert.equal(ok('update_card', { card: id, column: 'IN CORSO' }), `Saved AP-${cardOn(id).num} «Login page» [${id}] in In corso on App prenotazioni: moved from In coda to In corso.`);
   ok('update_card', { card: id, labels: ['Media'], hours: 3, who: 'Hodaya', by: 'Agent 7' });
   const c = cardOn(id);
   assert.equal(c.columnId, col('In corso'));
@@ -150,7 +150,7 @@ test('create_cards: a plan in one call, dependsOn indexes turned into the new ca
     ],
   });
   const [db, api, app] = ids(t);
-  assert.match(t, /^Added 3 cards to App prenotazioni:\n0\. «Database»/);
+  assert.match(t, /^Added 3 cards to App prenotazioni:\n0\. AP-\d+ «Database»/);
   assert.equal(cardOn(api).columnId, col('Ricevuto')); // no column: the first
   assert.deepEqual(cardOn(api).dependsOn, [db]);
   assert.deepEqual(cardOn(app).dependsOn, [db, api]);
@@ -190,7 +190,7 @@ test('a title is never enough for a change: the cards it matches are listed with
   const both = no('update_card', { card: 'payments', column: 'In corso' });
   assert.match(both, /^No card with the id «payments»: a change needs the card's id\. 2 cards match that title: /);
   assert.ok(both.includes(`[${a}]`) && both.includes(`[${b}]`));
-  assert.match(no('add_comment', { card: 'Payments page', text: 'hi' }), new RegExp(`One card matches that title: «Payments page» \\[${a}\\]`));
+  assert.match(no('add_comment', { card: 'Payments page', text: 'hi' }), new RegExp(`One card matches that title: AP-\\d+ «Payments page» \\[${a}\\]`));
   assert.ok(readFileSync(fileOf(WS)).equals(before));
 });
 
@@ -202,7 +202,7 @@ test('attach_file: a file on this computer onto a card, listed by get_card; remo
   writeFileSync(join(dir, 'notes.md'), '# Done');
   const t = ok('attach_file', { card: id, path: png });
   const [att] = ids(t);
-  assert.match(t, new RegExp(`^Attached «proof\\.png» \\[${att}\\] \\(an image, 16 B\\) to «Proof card» \\[${id}\\]`));
+  assert.match(t, new RegExp(`^Attached «proof\\.png» \\[${att}\\] \\(an image, 16 B\\) to AP-\\d+ «Proof card» \\[${id}\\]`));
   ok('attach_file', { card: id, path: join(dir, 'notes.md'), name: 'Test report.md', by: 'Agent 7' });
   const c = cardOn(id);
   assert.deepEqual(c.attachments!.map((a) => [a.name, a.type, a.by]), [['proof.png', 'image/png', 'Claude'], ['Test report.md', 'text/markdown', 'Agent 7 · agent']]);
@@ -225,7 +225,7 @@ test('attach_file: a file on this computer onto a card, listed by get_card; remo
   assert.ok(readFileSync(fileOf(WS)).equals(withMine), 'refusals leave the file byte-identical');
   assert.ok(existsSync(join(home, 'files', WS, mine.id)));
 
-  assert.match(ok('remove_attachment', { card: id, attachment: 'proof.png' }), /^Removed «proof\.png» from «Proof card»/);
+  assert.match(ok('remove_attachment', { card: id, attachment: 'proof.png' }), /^Removed «proof\.png» from AP-\d+ «Proof card»/);
   assert.ok(!existsSync(join(home, 'files', WS, att)), 'its file is gone from disk');
   assert.equal(cardOn(id).activity!.at(-1)!.text, 'removed attachment proof.png');
 });
@@ -283,4 +283,17 @@ test('the chat: with a board on screen Claude gets its ids and the Buildplan too
   assert.ok(allowed.every((t) => t.startsWith('mcp__buildplan__')));
   assert.ok(!allowed.some((t) => /attach_file|remove_attachment/.test(t)), 'the chat reads no file and deletes nothing');
   assert.equal(f[f.indexOf('--permission-mode') + 1], 'dontAsk');
+});
+
+test('the idea behind a card: create_card, create_cards and update_card take it; get_card shows it after the description', () => {
+  const [id] = ids(ok('create_card', { board: BOARD, column: 'In coda', title: 'Reminder emails', description: 'The day before each booking', idea: 'No-shows cost the studio: a reminder proves they drop.' }));
+  assert.equal(cardOn(id).idea, 'No-shows cost the studio: a reminder proves they drop.');
+  assert.match(ok('get_card', { card: id }), /\nDescription:\nThe day before each booking\nIdea: No-shows cost the studio: a reminder proves they drop\.\n/);
+  assert.match(ok('update_card', { card: id, idea: 'Fewer no-shows.' }), /: changed the idea\.$/);
+  assert.equal(cardOn(id).idea, 'Fewer no-shows.');
+  ok('update_card', { card: id, idea: '' });
+  assert.ok(!('idea' in cardOn(id)), 'an empty idea clears it');
+  assert.doesNotMatch(ok('get_card', { card: id }), /Idea:/, 'none: no line');
+  const [, two] = ids(ok('create_cards', { board: BOARD, tasks: [{ title: 'Plain' }, { title: 'With an idea', idea: 'Why it is there.' }] }));
+  assert.equal(cardOn(two).idea, 'Why it is there.');
 });

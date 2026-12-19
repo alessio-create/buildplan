@@ -169,7 +169,7 @@ test('the server: every op reaches applyOp through its address; a refusal leaves
     const { activity, ...one } = saved.cards.find((k) => k.id === 'cardone1')!;
     assert.equal(activity?.length, 9, 'a line per change but the 2 comments added: addCard, card, 2 checklist, 3 item, deleteItem, deleteComment');
     assert.deepEqual({ ...one, createdAt: '', comments: one.comments.map((m) => [m.id, m.author, m.text]) }, {
-      id: 'cardone1', columnId: col, order: 0, title: 'One', description: 'Text', labelIds: [], due: '2027-01-10', hours: 8, days: 2,
+      id: 'cardone1', columnId: col, order: 0, title: 'One', description: 'Text', labelIds: [], due: '2027-01-10', hours: 8, days: 2, num: 1,
       dependsOn: ['cardtwo1'], who: 'Alessio', createdAt: '', comments: [['comm2222', 'Alessio', 'Bye']],
       checklists: [{ id: 'list1111', title: 'Renamed', items: [{ id: 'itemb111', text: 'b', done: true, due: '2027-01-05', who: 'Hodaya' }] }],
     });
@@ -196,4 +196,30 @@ test('the server: every op reaches applyOp through its address; a refusal leaves
     globalThis.fetch = realFetch;
     server.close();
   }
+});
+
+// ---------- The idea behind the work ----------
+
+test('a card\'s idea: set, kept in the file, cleared by an empty one; checked; said in the activity; kept by a board copy', async () => {
+  const { boardCopy, describe } = await import('./model.ts');
+  const b = board();
+  const says = (op: Op) => { const before = structuredClone(b); applyOp(b, op); return describe(op, before); };
+  assert.equal(says({ kind: 'card', cardId: 'carda', idea: 'Bookings online cut the calls: it proves the studio sells without the phone.' }), 'added an idea');
+  assert.equal(card(b).idea, 'Bookings online cut the calls: it proves the studio sells without the phone.');
+  assert.equal(says({ kind: 'card', cardId: 'carda', idea: 'Fewer calls.' }), 'changed the idea');
+  assert.equal(says({ kind: 'card', cardId: 'carda', idea: 'Fewer calls.' }), null, 'the same idea: nothing to say');
+  assert.equal(says({ kind: 'card', cardId: 'carda', description: 'Other' }), 'added a description');
+  assert.equal(card(b).idea, 'Fewer calls.', 'left alone when not sent');
+  shapeOk(b);
+  assert.equal(boardCopy(b, 'Copia', true, 'Alessio').cards.find((c) => c.title === 'A')!.idea, 'Fewer calls.', 'a copy with its cards keeps it');
+  assert.equal(says({ kind: 'card', cardId: 'carda', idea: '  ' }), 'cleared the idea');
+  assert.ok(!('idea' in card(b)), 'blank: none');
+  assert.equal(says({ kind: 'card', cardId: 'carda', idea: '' }), null, 'none to clear');
+  refused(b, { kind: 'card', cardId: 'carda', idea: 'x'.repeat(20_001) }, /An idea is up to 20000 characters/);
+  refused(b, { kind: 'card', cardId: 'carda', idea: 7 as unknown as string }, /An idea is up to 20000 characters/);
+  const w = newWorkspace('W');
+  w.boards.push(b);
+  const raw = JSON.parse(JSON.stringify(w));
+  raw.boards[0].cards[0].idea = 7;
+  assert.throws(() => checkWorkspace(raw), /Not a Buildplan workspace/, 'an idea that is not text: the file is refused');
 });
