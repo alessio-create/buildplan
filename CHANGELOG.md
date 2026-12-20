@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+How a card is written inside (Alessio, 20/12: «more descriptive, more human focused, so the user understands better»):
+
+- **A writing rule for every agent** (`WRITING` in `src/names.ts`), said by `create_card`, `update_card` and `create_cards` beside the naming rule: write for someone who missed the briefing; a first paragraph in plain words, 2 or 3 sentences, on what is missing today, what the card changes and for whom (the plan shows it to the client); a «Done when: …» / «Fatto quando: …» line with the result someone can check; then the working notes after a blank line, which the client never sees; the idea in one or two sentences; checklist items one step each, clear on their own; «To confirm: …» instead of a guess.
+- **Hints, never refusals** (`writeNotes`): after an agent writes a card the answer says what is missing (no description, a first paragraph too long for the client, no «Done when» line, an em dash), as the naming rule does for titles.
+- Tests: `src/names.test.ts` (a good card has no notes, each missing part is named, the three tools say the rule), `src/mcp.test.ts` (the answers carry the hint).
+
 Phase 18 of [docs/plan.md](docs/plan.md), request a change by WhatsApp or email, and a cover for the shared page:
 
 - **Contact for clients**, per workspace, under Rate and payments in its "…": a name, a WhatsApp number (international format: a + and 8 to 15 digits, spaces and dashes allowed as typed) and an email, each optional (`Workspace.contact`, `PATCH /api/workspaces/<id> { contact }`, checked in the app and on the server by `checkContact` in `src/contact.ts`). Old files load with none.

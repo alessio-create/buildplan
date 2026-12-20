@@ -61,7 +61,7 @@ test('create_card: the card with its fields lands in the file, its activity by C
     description: 'The booking slots', labels: ['alta', 'Feature'], due: '2027-01-20', hours: 6, days: 2, who: 'Giuseppe',
   });
   const [id] = ids(t);
-  assert.equal(t, `Added AP-${cardOn(id).num} «Slots API» [${id}] in In coda on App prenotazioni.`);
+  assert.equal(t, `Added AP-${cardOn(id).num} «Slots API» [${id}] in In coda on App prenotazioni.\nIts description: add a «Done when: …» line with the result someone can check. Improve it with update_card.`);
   const file = JSON.parse(readFileSync(fileOf(WS), 'utf8'));
   const card = file.boards.find((b: Board) => b.id === BOARD).cards.find((c: { id: string }) => c.id === id);
   assert.equal(card.columnId, col('In coda'));
@@ -77,7 +77,7 @@ test('create_card: the card with its fields lands in the file, its activity by C
 test('a card named against the rule is still made, and the answer says what to change; a good name or no new name, nothing', () => {
   const t = ok('create_card', { workspace: 'Studio Rossi', board: 'App prenotazioni', column: 'In coda', title: 'Gennaio · Slots fatto' });
   const [id] = ids(t);
-  assert.match(t, /\nIts name: no date or period in the name: the due date and the Gantt hold it; no status word: the column holds it\. Rename it with update_card\.$/);
+  assert.match(t, /\nIts name: no date or period in the name: the due date and the Gantt hold it; no status word: the column holds it\. Rename it with update_card\.\nIts description: no description: say in plain words what this card changes and for whom\. Improve it with update_card\.$/);
   assert.equal(cardOn(id).title, 'Gennaio · Slots fatto');
   assert.doesNotMatch(ok('update_card', { card: id, title: 'Slots per la prenotazione' }), /Its name/);
   assert.doesNotMatch(ok('update_card', { card: id, hours: 2 }), /Its name/);
