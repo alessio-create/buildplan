@@ -33,3 +33,22 @@ test('the phase, the board or the client in front, a status word, an em dash, a 
 test('the rule says what the checks check', () => {
   for (const w of ['result', 'date', 'phase', 'status', 'em dash', '70']) assert.match(NAMING, new RegExp(w));
 });
+
+test('a card written for someone who missed the briefing has no notes; a missing part is named', async () => {
+  const { WRITING, writeNotes } = await import('./names.ts');
+  assert.match(WRITING, /missed the briefing/);
+  const good = "Oggi la scheda contatto non salva le note e nessuno se ne accorge. Con questa correzione ogni salvataggio va a buon fine o dice perché no.\nFatto quando: una nota scritta nella scheda è ancora lì dopo aver ricaricato la pagina.\n\nNote di lavoro: PR #31, colonna notes mancante.";
+  assert.deepEqual(writeNotes(good), []);
+  assert.deepEqual(writeNotes('First paragraph.\n**Done when:** the page loads in 2 s.'), []);
+  assert.match(writeNotes('').join(), /no description/);
+  assert.match(writeNotes('Rileggere lo stato dei due annunci video.').join(), /Done when/);
+  assert.match(writeNotes(`${'x'.repeat(460)}\nFatto quando: ok.`).join(), /first paragraph/);
+  assert.match(writeNotes('A \u2014 B.\nDone when: done.').join(), /em dash/);
+});
+
+test('the agent tools say the writing rule and answer with its notes', async () => {
+  const { WRITING } = await import('./names.ts');
+  const src = (await import('node:fs')).readFileSync(new URL('../server/tools.ts', import.meta.url), 'utf8');
+  assert.equal(src.split('${WRITING}').length - 1, 3, 'create_card, update_card and create_cards say it');
+  assert.ok(WRITING.length < 1400, 'short enough for a tool description');
+});

@@ -29,3 +29,30 @@ export function nameNotes(title: string, board: { name: string; labels: { name: 
   if (t.length > MAX) notes.push(`${MAX} characters at most (this is ${t.length})`);
   return notes;
 }
+
+/**
+ * How a card is written inside (Alessio, 20/12/2026: «more descriptive, more human focused, so the user understands
+ * better»; his card MTD-12: written for someone who missed the briefing), as the agent tools say it.
+ */
+export const WRITING = 'Write the card for someone who missed the briefing. Description: a first paragraph in plain words, 2 or 3 sentences, '
+  + 'saying what is missing or wrong today, what this card changes and for whom (the plan shows this paragraph to the client: no jargon, '
+  + 'no tool or file names the reader would not know). Then a line «Done when: …» (in Italian «Fatto quando: …») with the result someone '
+  + 'can see or check. Then, after a blank line, the working notes: how, links, numbers with their source, risks (the client never sees them). '
+  + 'Idea: why it matters and what it should prove, one or two sentences. Checklist: one item per step, in the order they are done, each '
+  + 'saying what to do and what exists after it, clear on its own. A fact you do not have: write «To confirm: …» («Da confermare: …»), '
+  + 'never a guess. No em dash.';
+
+const FIRST_MAX = 450;
+const DONE = /^\s*(\*\*)?(done when|fatto quando)(\*\*)?\s*:/im;
+
+/** What to add to a card's description to follow WRITING: none when it already does. A hint, never a refusal. */
+export function writeNotes(description: string): string[] {
+  const d = description.trim();
+  if (!d) return ['no description: say in plain words what this card changes and for whom'];
+  const notes: string[] = [];
+  const first = d.split(/\n\s*\n/)[0];
+  if (first.length > FIRST_MAX) notes.push(`the first paragraph is what the client reads: 2 or 3 sentences (this one is ${first.length} characters)`);
+  if (!DONE.test(d)) notes.push('add a «Done when: …» line with the result someone can check');
+  if (d.includes('\u2014')) notes.push('no em dash: a colon or a comma');
+  return notes;
+}
