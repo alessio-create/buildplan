@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.2.0 (21/12/2026)
+
+In short: [docs/release-0.2.0.md](docs/release-0.2.0.md).
+
 Phase 19 of [docs/plan.md](docs/plan.md), client comments come back to the card, encrypted (Alessio, 18/12: «both»; 19/12: «Do A», a schema of its own in the free Supabase project academy-demo):
 
 - **Comment** on each item of an online share that is a card (a plan's activity, a board's card, a Gantt's bar), beside Ask for a change, with the count; a dialog with the thread and a box, the name asked once and kept in the browser; English or Italian as the share (`src/Talk.tsx`). Never on a snapshot link, a downloaded page or paper.
@@ -158,7 +162,7 @@ Phase 10 of [docs/plan.md](docs/plan.md), daily use:
 - The toasts show inside the open card's window, where they can be clicked (a message used to sit under it).
 - **Dashboard**: hours per person puts the hours of cards nobody has under Unassigned, with a note, and says how to get hours when no card has any; donut percentages add up to 100; "on N cards" under the checklist and hours totals counts only the cards that hold items or hours.
 
-## 0.1.0 (17/12/2026, not tagged yet)
+## 0.1.0 (17/12/2026)
 
 The first release: workspaces and boards, the Kanban, cards with checklists, attachments, comments and activity, the Dashboard, Share as a proposal (PDF, page, link), the chat with Claude and the MCP server. Release notes: [docs/release-0.1.0.md](docs/release-0.1.0.md).
 
