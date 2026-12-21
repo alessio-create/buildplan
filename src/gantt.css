@@ -79,9 +79,11 @@
    and canvas black on the fill, so it reads across the edge. The client's: dashed Ink Muted, the fill a grey. */
 .gantt .gt-month { position: absolute; top: 0; bottom: 0; width: 0; border-left: 1px solid var(--line-strong); }
 .gantt .gt-seg {
-  position: absolute; top: 0; bottom: 0; box-sizing: border-box; display: flex; align-items: center; min-width: 4px; padding: 0 5px; overflow: hidden;
+  position: absolute; top: 0; bottom: 0; box-sizing: border-box; display: flex; align-items: center; min-width: 4px; overflow: hidden;
   border: 1.5px solid var(--c); border-radius: 4px; color: var(--text); container-type: inline-size;
 }
+/* the room around the figure is the figure's, not the part's: a part of one day is as wide as its day (4px at least) */
+.gantt .gt-seg > b { padding: 0 5px; }
 /* inside the part's border, which is its colour: the figure at the same 5px as the one under it */
 .gantt .gt-fill { position: absolute; top: 0; bottom: 0; left: 0; box-sizing: border-box; display: flex; align-items: center; padding-left: 5px; overflow: hidden; background: var(--c); color: var(--bg); font-style: normal; }
 /* the client's: #8a8a8a dashed (5.6:1); done, its fill 70% of it on the canvas (3.1:1 on the canvas, Chalk 5.3:1 on it) */
@@ -89,7 +91,7 @@
 .gantt .gt-bar.yours .gt-fill { background: color-mix(in oklab, var(--muted) 70%, var(--bg)); color: var(--text); }
 .gantt .gt-seg b { font: 600 11px/1 'JetBrains Mono Variable', ui-monospace, monospace; white-space: nowrap; }
 /* a month too short for its figure keeps only its outline or fill: the figure is in its title and the bar's label */
-@container (max-width: 30px) { .gantt .gt-seg b { visibility: hidden; } }
+@container (max-width: 40px) { .gantt .gt-seg b { visibility: hidden; } }
 /* beside the bar, as the drag readout is: a short bar has no room inside */
 .gantt .gt-nohours { position: absolute; left: calc(100% + 8px); top: 50%; transform: translateY(-50%); white-space: nowrap; font: 500 11px/1 'JetBrains Mono Variable', ui-monospace, monospace; color: var(--muted); }
 .gantt .gt-totals { min-height: 40px; margin-top: 10px; border-top: 1px solid var(--line); }

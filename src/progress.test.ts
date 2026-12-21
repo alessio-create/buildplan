@@ -93,3 +93,13 @@ test('hours on every bar, whatever its state: set, ≈ for a card begun with non
   ]);
   assert.deepEqual(monthTotals(bars.map((x) => x.h)), [{ month: '2027-01', hours: 42, approx: true }]);
 });
+
+test('PR #35 review, finding 2: a card in Serve feedback (Needs feedback, Feedback, Review) is in progress, not back to to do', () => {
+  const { b } = seeded(BOARD);
+  const rows = boardSchedule(b, '2027-01-11', 8), later = rows[5]; // 22 to 25 Jan: today is not within its dates
+  const col = b.columns.find((c) => c.id === later.card.columnId)!.id;
+  for (const name of ['Serve feedback', 'Needs feedback', ' FEEDBACK ', 'Review']) {
+    applyOp(b, { kind: 'column', columnId: col, name });
+    assert.equal(progressOf(b)(later.card, later, TODAY), 'doing', name);
+  }
+});
