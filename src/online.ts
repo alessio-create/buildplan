@@ -101,7 +101,7 @@ const SAY = {
     added: (t: string) => `Added ${t}`, removed: (n: number) => (n === 1 ? '1 activity removed' : `${n} activities removed`),
     span: (a: string, b: string) => (a === b ? a : `${a} to ${b}`), dates: (t: string, now: string, was: string) => `${t}: ${now}, was ${was}`,
     days: (t: string, now: number, was: number) => `${t}: ${now === 1 ? '1 working day' : `${now} working days`}, was ${was}`,
-    more: (n: number) => `And ${n === 1 ? '1 more change' : `${n} more changes`}`, details: 'Other details updated',
+    more: (n: number) => `And ${n === 1 ? '1 more change' : `${n} more changes`}`, details: 'Other details updated', done: (t: string) => `${t} is done`,
   },
   it: {
     startMoved: (a: string, b: string) => elide(`Inizio spostato dal ${a} al ${b}`), endMoved: (a: string, b: string) => elide(`Consegna spostata dal ${a} al ${b}`),
@@ -109,14 +109,14 @@ const SAY = {
     added: (t: string) => `Aggiunto: ${t}`, removed: (n: number) => (n === 1 ? '1 attività tolta' : `${n} attività tolte`),
     span: (a: string, b: string) => elide(a === b ? `il ${a}` : `dal ${a} al ${b}`), dates: (t: string, now: string, was: string) => `${t}: ${now}, prima ${was}`,
     days: (t: string, now: number, was: number) => `${t}: ${now === 1 ? '1 giorno lavorativo' : `${now} giorni lavorativi`}, prima ${was}`,
-    more: (n: number) => (n === 1 ? 'E un\'altra modifica' : `E altre ${n} modifiche`), details: 'Altri dettagli aggiornati',
+    more: (n: number) => (n === 1 ? 'E un\'altra modifica' : `E altre ${n} modifiche`), details: 'Altri dettagli aggiornati', done: (t: string) => `Fatto: ${t}`,
   },
 };
 
 /** "29 Jan", "29 gen". */
 const day = (iso: string, lang: Lang) => new Date(`${iso}T00:00:00Z`).toLocaleDateString(lang === 'it' ? 'it-IT' : 'en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' }).replace('.', '');
 
-type Item = { start?: string; last?: string; days?: number };
+type Item = { start?: string; last?: string; days?: number; done?: boolean };
 /** The share's dated parts: its start, its delivery, and its activities by title (each title once: a second one with the same title is the first's). */
 function parts(s: Share): { start?: string; end?: string; items: Map<string, Item> } {
   const items = new Map<string, Item>();
@@ -134,9 +134,21 @@ function parts(s: Share): { start?: string; end?: string; items: Map<string, Ite
 }
 
 /**
+ * `now` as `was` can be compared with it: a Gantt published before its bars carried `done` (none has the field) is not
+ * changed by the field coming, so `now` goes without it; a bundle's Gantt too.
+ */
+function comparable(was: Share, now: Share): Share {
+  if (was.kind === 'bundle' && now.kind === 'bundle') return { ...now, views: now.views.map((v) => { const w = was.views.find((x) => x.kind === v.kind); return w ? comparable(w, v) as typeof v : v; }) };
+  if (was.kind !== 'gantt' || now.kind !== 'gantt' || was.phases.some((f) => f.bars.some((b) => b.done !== undefined))) return now;
+  return { ...now, phases: now.phases.map((f) => ({ ...f, bars: f.bars.map(({ done: _, ...b }) => b) })) };
+}
+/** Whether the two differ in what goes online, the day and a `done` that only came with a newer Buildplan apart. */
+const differ = (was: Share, now: Share) => undated(was) !== undated(comparable(was, now));
+
+/**
  * What changed from `was` to `now`, the same share later, in plain sentences in `now`'s language: the start and the
- * delivery, activities added and how many removed (never their titles), an activity's dates or days, a card's column (Board), the price (Proposal),
- * the counts (Dashboard). At most a dozen, then "and N more"; never empty when the two differ.
+ * delivery, activities added and how many removed (never their titles), an activity's dates or days, a Gantt activity that is now done, a card's column (Board), the price (Proposal),
+ * the counts (Dashboard). At most a dozen, then "and N more"; never empty when the two differ, but for a Gantt from before `done` (comparable, above).
  */
 export function diffShare(was: Share, now: Share): string[] {
   const lang = shareLang(now), T = SAY[lang], d = (iso: string) => day(iso, lang);
@@ -150,7 +162,7 @@ export function diffShare(was: Share, now: Share): string[] {
       if (w) for (const line of diffShare(w, v)) said.set(line, [...(said.get(line) ?? []), shareName(v)]);
     }
     for (const [line, names] of said) out.push(`${names.join(' + ')} · ${line}`);
-    if (!out.length && undated(was) !== undated(now)) out.push(T.details);
+    if (!out.length && differ(was, now)) out.push(T.details);
     return out.length > CHANGES_MAX ? [...out.slice(0, CHANGES_MAX - 1), T.more(out.length - CHANGES_MAX + 1)] : out;
   }
   const a = parts(was), b = parts(now);
@@ -167,6 +179,7 @@ export function diffShare(was: Share, now: Share): string[] {
     if (!y) continue;
     if (x.start && x.last && y.start && y.last && (x.start !== y.start || x.last !== y.last)) out.push(T.dates(t, T.span(d(x.start), d(x.last)), T.span(d(y.start), d(y.last))));
     else if (x.days && y.days && x.days !== y.days) out.push(T.days(t, x.days, y.days));
+    if (x.done === true && y.done === false) out.push(T.done(t)); // false, not missing: a share from before `done` says nothing
   }
   if (was.kind === 'proposal' && now.kind === 'proposal' && was.total !== now.total) out.push(`Prezzo: ${euro(now.total)}, prima ${euro(was.total)}`);
   if (was.kind === 'board' && now.kind === 'board') {
@@ -185,6 +198,6 @@ export function diffShare(was: Share, now: Share): string[] {
     const p = steps(was), q = steps(now);
     if (p && q && (p.done !== q.done || p.items !== q.items)) out.push(`Steps done: ${q.done} of ${q.items}, was ${p.done} of ${p.items}`);
   }
-  if (!out.length && undated(was) !== undated(now)) out.push(T.details);
+  if (!out.length && differ(was, now)) out.push(T.details);
   return out.length > CHANGES_MAX ? [...out.slice(0, CHANGES_MAX - 1), T.more(out.length - CHANGES_MAX + 1)] : out;
 }

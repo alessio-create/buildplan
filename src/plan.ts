@@ -134,6 +134,21 @@ const titleOf = (c: Card) => {
  */
 const NOW = /^(in corso|in progress|doing|wip)$/i;
 const DONE = /^(staging|da rilasciare|to release|in produzione|done|fatto|completat[oa]|released|rilasciato|closed|chiuso)$/i;
+/** Work handed over and waiting for an answer: still in progress for the Gantt (progressOf), not one of the plan's NOW (its next steps are as they were). */
+const FEEDBACK = /^(serve feedback|needs feedback|feedback|review)$/i;
+/**
+ * How far a card is, for the Gantt and its share, from the one rule above. `done`: its column is one of DONE. `doing`:
+ * not done, and its column is one of NOW or FEEDBACK, or `today` is within its dates (`row`, from boardSchedule). `todo`: the rest,
+ * a card whose dates are past and that is not done too.
+ */
+export type Progress = 'done' | 'doing' | 'todo';
+export function progressOf(board: Board): (c: Card, row: { start: string; last: string }, today: string) => Progress {
+  const name = new Map(board.columns.map((col) => [col.id, col.name.trim()]));
+  return (c, row, today) => {
+    const col = name.get(c.columnId) ?? '';
+    return DONE.test(col) ? 'done' : NOW.test(col) || FEEDBACK.test(col) || (row.start <= today && today <= row.last) ? 'doing' : 'todo';
+  };
+}
 const cents = (n: number) => Math.round(n * 100) / 100;
 
 /**

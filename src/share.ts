@@ -8,7 +8,7 @@
 // Prices is on. Tested in share.test.ts.
 import { cardsIn, daysOf, hoursADay, labelsOf, type Board, type View, type Workspace } from './model.ts';
 import { A, C, D, N, O, S, boardSchedule, checkProposal, clientsOf, noDash, packLink, proposal, unpackLink, type Proposal } from './proposal.ts';
-import { checkPlan, phasesOf, plan, type Lang, type Plan } from './plan.ts';
+import { checkPlan, phasesOf, plan, progressOf, type Lang, type Plan } from './plan.ts';
 import { autoTitle, tileData } from './dashboard.ts';
 import { shareContact, type ShareContact } from './contact.ts';
 
@@ -29,7 +29,7 @@ export interface GanttShare extends Head {
   kind: 'gantt';
   start: string;               // when the work starts
   end?: string;                // the last working day of the last bar
-  phases: { name: string; color?: string; bars: { title: string; start: string; last: string; days: number; yours: boolean }[] }[];
+  phases: { name: string; color?: string; bars: { title: string; start: string; last: string; days: number; yours: boolean; done?: boolean }[] }[]; // done: its column is a done one (plan.ts progressOf); none in a link from before
   /** How many cards have no days: not drawn. */
   undated: number;
 }
@@ -97,12 +97,12 @@ function viewOf(kind: ViewKind, ws: Workspace, board: Board, o: ShareOptions): V
       const rows = boardSchedule(board, o.start, hoursADay(ws));
       const when = new Map(rows.map((r) => [r.card.id, r]));
       const groups = phasesOf(board, rows.map((r) => r.card), when);
-      const isClients = clientsOf(board);
+      const isClients = clientsOf(board), progress = progressOf(board);
       return {
         kind, ...head, start: o.start, ...(rows.length > 0 && { end: rows.reduce((a, r) => (r.last > a ? r.last : a), rows[0].last) }),
         phases: groups.map((g) => ({
           name: g.label ? noDash(g.label.name) : groups.length > 1 ? 'No phase' : 'Activities', ...(g.label && { color: g.label.color }),
-          bars: g.cards.map((c) => ({ title: noDash(c.title), start: when.get(c.id)!.start, last: when.get(c.id)!.last, days: when.get(c.id)!.days, yours: isClients(c) })),
+          bars: g.cards.map((c) => ({ title: noDash(c.title), start: when.get(c.id)!.start, last: when.get(c.id)!.last, days: when.get(c.id)!.days, yours: isClients(c), done: progress(c, when.get(c.id)!, o.today) === 'done' })),
         })),
         undated: cards.filter((c) => daysOf(c, hoursADay(ws)) === undefined).length,
       };
@@ -171,7 +171,7 @@ export function checkGantt(raw: unknown): GanttShare {
       const color = typeof o.color === 'string' && /^#[0-9a-f]{3,8}$/i.test(o.color) ? o.color : undefined;
       return {
         name: S(o.name, 200), ...(color && { color }),
-        bars: A(o.bars).map((y) => { const b = O(y); return { title: S(b.title, 500), start: D(b.start), last: D(b.last), days: N(b.days), yours: b.yours === true }; })
+        bars: A(o.bars).map((y) => { const b = O(y); return { title: S(b.title, 500), start: D(b.start), last: D(b.last), days: N(b.days), yours: b.yours === true, ...(typeof b.done === 'boolean' && { done: b.done }) }; })
           .filter((b) => b.start && b.last && b.start <= b.last),
       };
     }),
