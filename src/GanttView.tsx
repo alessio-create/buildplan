@@ -120,7 +120,7 @@ export default function GanttView({ board, perDay, title, filter, onFilter, onOp
               </div>
             )}
           </Popover>
-          <ViewTip>Drag a bar's right end to change its days. A click on a bar or a title opens its card. The dates are working days from the start, each card after the cards it waits for. A filled bar is done (its card is in Staging, Da rilasciare or In produzione), an outline is still to do, a bar filled up to today is in progress (its card is In corso, or today is within its dates). Each bar says its hours month by month, spread evenly over its working days, with the total per month at the foot; a card begun with no Hours shows ≈ its days × {perDay} h, never written to the card.</ViewTip>
+          <ViewTip>Drag a bar's right end to change its days. A click on a bar or a title opens its card. The dates are working days from the start, each card after the cards it waits for. A filled bar is done (its card is in Staging, Da rilasciare or In produzione), an outline is still to do, a bar filled up to today is in progress (its card is In corso, or today is within its dates; half filled when it is In corso with dates that do not hold today). Each bar says its hours month by month, spread evenly over its working days, with the total per month at the foot; a card begun with no Hours shows ≈ its days × {perDay} h, never written to the card.</ViewTip>
         </div>
         {/* the filter bar last, at the bar's right edge as in the Kanban and the Dashboard */}
         <FilterBar board={board} filter={filter} onFilter={onFilter} />

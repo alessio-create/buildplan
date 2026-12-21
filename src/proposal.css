@@ -55,7 +55,7 @@
 /* A Gantt share says what is done: a bar not done is an outline in its colour; the client's own done, dashed with a light fill. */
 .pp-g-bar.todo { background: transparent; border: 1.5px solid var(--a, var(--pp-bar)); }
 .pp-g-bar.yours.todo { border: 1.5px dashed var(--pp-muted); }
-.pp-g-bar.yours.done { background: color-mix(in oklab, var(--pp-muted) 45%, transparent); }
+.pp-g-bar.yours.done { background: color-mix(in oklab, var(--pp-muted) 65%, transparent); }
 .pp-g-axis { position: relative; height: 20px; font: 500 11.5px/20px 'JetBrains Mono Variable', ui-monospace, monospace; color: var(--pp-muted); }
 .pp-g-axis span { position: absolute; top: 0; transform: translateX(-1px); padding-left: 5px; border-left: 1px solid var(--pp-line-strong); white-space: nowrap; }
 /* A timeline by phase (a Gantt share): the phase's name and dot over its bars, the bars in its colour. */
@@ -295,3 +295,5 @@
   .pp-col:nth-child(3n) { margin-right: 0; }
   .pd .pp-figures { grid-template-columns: 1.4fr 1.4fr 1fr 1fr; } /* the dates on one line */
 }
+/* On paper a 1.5px outline in the phase's own colour is faint: darkened. */
+@media print { .pp .pp-g-bar.todo:not(.yours) { border-color: color-mix(in oklab, var(--a, var(--pp-bar)) 60%, black); } }
