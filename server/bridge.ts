@@ -6,9 +6,9 @@ import { MCP, claudeVersion, runClaude } from './claude.ts';
 import {
   DIR, NotFound, attachFile, changeBoard, contactWorkspace, readAgents, createBoard, createWorkspace, deleteBoard, duplicateBoard, deleteWorkspace, listWorkspaces, priceWorkspace, readAttachment, readWorkspace, renameBoard, renameWorkspace, revision,
 } from './store.ts';
-import { FILE_MAX, ID, ID_OF, ROUTES, isImage, type Op } from '../src/model.ts';
+import { FILE_MAX, ID, ID_OF, ROUTES, allCards, isImage, type Op } from '../src/model.ts';
 import { signsAsAgent } from '../src/agents.ts';
-import { createShare, listShares, startPublisher, stopShare, updateShare } from './shares.ts';
+import { createShare, listShares, shareOnline, startPublisher, stopShare, updateShare } from './shares.ts';
 
 const MAX_BODY = 1_000_000;
 
@@ -159,9 +159,17 @@ function workspaces(req: Connect.IncomingMessage, res: ServerResponse) {
     const ids = Object.fromEntries(part.flatMap((s, i) => (i % 2 ? [[ID_OF[part[i - 1]], s]] : [])));
     return run(({ by, ...b }) => {
       person(b.author);
-      // A reply to the client goes on a public page: taken only from the card's Reply to client, which says so in a header
-      // of its own. A comment sent with "replyTo" (or the older "toClient") and without it is refused, not kept as internal.
-      if (kind === 'addComment' && ('replyTo' in b || 'toClient' in b) && req.headers[REPLY] !== '1') throw new Error('A reply to the client is sent from the card, with Reply to client.');
+      // A reply to the client goes on a public page: taken only with the header the card's Reply to client sends. A comment
+      // sent with "replyTo" (or the older "toClient") and without it is refused, not kept as internal. The header is a
+      // constant: it guards against accidents (a script that posts "replyTo" without meaning a public reply), not against
+      // a program on this computer, which can send it as it can edit the files. Local programs own the machine.
+      if (kind === 'addComment' && ('replyTo' in b || 'toClient' in b)) {
+        if (req.headers[REPLY] !== '1') throw new Error('A reply to the client is sent from the card, with Reply to client.');
+        // Its page must still be online: a reply to a comment written on a share stopped since would reach nobody.
+        const on = readWorkspace(ws)?.boards.find((x) => x.id === board);
+        const from = on && allCards(on).find((c) => c.id === ids.cardId)?.comments.find((c) => c.id === b.replyTo)?.share;
+        if (from && !shareOnline(from)) throw new Error('That shared page is no longer online: a reply would reach nobody.');
+      }
       return changeBoard(ws, board, { ...b, kind, ...ids } as Op, person(by));
     }, m === 'POST' ? 201 : 200);
   }

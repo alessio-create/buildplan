@@ -4,7 +4,7 @@
 // files from before load. No call to Supabase: pull is given its reader.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, statSync, utimesSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -196,4 +196,25 @@ test('review 7: a message that commits after a later one was read is still taken
   const texts = card().comments.map((m) => m.text);
   assert.ok(texts.includes('LATE to commit'), 'the late one is on the card');
   assert.equal(texts.filter((t) => t === 'SOONER read').length, 1, 'and nothing twice');
+});
+
+test('review 2.1 and 2.4: a client comment the owner deleted stays deleted; a read with nothing new saves no board', async () => {
+  const ref = itemRef(key, 'cardlogin1');
+  const gone = await row('comment', ref, { name: 'Mario', text: 'DELETED by the owner' }), kept = await row('comment', ref, { name: 'Mario', text: 'KEPT on the card' });
+  const from = reader(() => [gone, kept]);
+  const first = await pull([entry], from);
+  const mine = card().comments.find((m) => m.client === gone.id)!;
+  store.changeBoard(ws.id, board.id, { kind: 'deleteComment', cardId: 'cardlogin1', commentId: mine.id });
+  const file = join(process.env.BUILDPLAN_HOME!, 'workspaces', `${ws.id}.json`), then = new Date(Date.UTC(2026, 0, 1));
+  utimesSync(file, then, then);
+  for (let i = 0; i < 2; i++) assert.deepEqual(await pull([{ ...entry, talk: first[share] }], from), {}, 'nothing new: the share\'s entry stays as it is');
+  assert.ok(!card().comments.some((m) => m.text === 'DELETED by the owner'), 'read again inside the overlap, it does not come back');
+  assert.ok(card().comments.some((m) => m.text === 'KEPT on the card'));
+  assert.equal(statSync(file).mtimeMs, then.getTime(), 'the workspace file was not written');
+  const many = await Promise.all(Array.from({ length: 120 }, (_, i) => row('comment', ref, { name: 'Mario', text: `many ${i}` })));
+  const big = await pull([{ ...entry, talk: first[share] }], reader(() => many));
+  assert.ok(big[share].seen!.length <= 50, 'the ids kept are only those a read can give again');
+  utimesSync(file, then, then);
+  assert.deepEqual(await pull([{ ...entry, talk: big[share] }], reader(() => many)), {});
+  assert.equal(statSync(file).mtimeMs, then.getTime());
 });

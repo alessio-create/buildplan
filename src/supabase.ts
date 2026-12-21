@@ -19,7 +19,7 @@ const call = (fn: string, body: unknown) => fetch(`${SUPABASE_URL}/rest/v1/rpc/$
 
 /** Raised when the share took more messages than it may (server/comments.sql's caps, per share). */
 export class TooMany extends Error {}
-/** Raised when the share takes no comments for now: its Buildplan has not registered it (yet). */
+/** Raised when the share takes no comments: its Buildplan has not registered it, or stopped sharing it. */
 export class Busy extends Error {}
 
 /** Send a comment on `item` (or an opening, `item` ''), sealed here with `key` to this share, item and kind: Supabase gets only ciphertext. */
@@ -60,19 +60,20 @@ export async function open(row: Row, key: string, share: string): Promise<Said |
   } catch { return null; }
 }
 
-/**
- * The publisher's: tell Supabase which write token `share` takes (its hash) and which secret stops it (`admin`, kept in
- * the registry, never in the link; its hash). True when the share is registered with these; false when its id was
- * registered with others before (the first registration stands). Throws offline, or when registrations are capped.
- */
-export async function register(share: string, key: string, admin: string): Promise<boolean> {
-  const r = await call('bp_register', { p_share: share, p_token_hash: await sha256(await writeToken(key)), p_admin_hash: await sha256(admin) });
-  if (!r.ok) throw new Error(`Not registered for comments (${r.status}): ${(await r.text()).slice(0, 200)}`);
+/** A publisher's call: its answer, true only when Supabase did it. Throws when Supabase cannot be reached or refuses the call. */
+async function asPublisher(fn: string, body: unknown): Promise<boolean> {
+  const r = await call(fn, body).catch(() => { throw new Error('Supabase could not be reached.'); });
+  if (!r.ok) throw new Error(`Supabase answered ${r.status}.`);
   return (await r.json()) === true;
 }
 
-/** The publisher's, when sharing stops: the share's registration and its messages go. Throws offline. */
-export async function unregister(share: string, admin: string): Promise<void> {
-  const r = await call('bp_unregister', { p_share: share, p_admin: admin });
-  if (!r.ok) throw new Error(`Comments not removed (${r.status}).`);
-}
+/**
+ * The publisher's: tell Supabase which write token `share` takes (its hash), with this install's publisher secret
+ * (server/shares.ts publisher). True: registered, whatever was there before. False: this install is not enrolled as a
+ * publisher (server/comments.sql buildplan.publishers; npm run shares:enrol), nothing was stored. Throws offline.
+ */
+export const register = async (share: string, key: string, publisher: string): Promise<boolean> =>
+  asPublisher('bp_register', { p_publisher: publisher, p_share: share, p_token_hash: await sha256(await writeToken(key)) });
+
+/** The publisher's, when sharing stops: the share's registration and its messages go. True only when Supabase did it; false for an install that is not enrolled. Throws offline. */
+export const unregister = (share: string, publisher: string): Promise<boolean> => asPublisher('bp_unregister', { p_publisher: publisher, p_share: share });

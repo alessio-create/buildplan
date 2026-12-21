@@ -2,22 +2,23 @@
 -- link's key (AES-GCM, src/online.ts), read from here by the Buildplan that shared it and by the page; kept 90 days.
 -- Applied to the Supabase project in src/supabase.ts (academy-demo, shared with a live demo: nothing outside the schema
 -- `buildplan` and the functions public.bp_* is touched). Supabase only ever holds ciphertext, a random share id, an
--- opaque item ref and two hashes: no name, no title, no text in clear, no key.
+-- opaque item ref and hashes: no name, no title, no text in clear, no key.
 --
 -- The tables are in their own schema, which the project's API does not expose: anon and authenticated have no right on
 -- them, and RLS is on with no policy, so even a grant made by mistake reads nothing. The only door is four SECURITY
 -- DEFINER functions in public (the one schema the API serves, so the live demo's API settings stay as they are):
---   bp_register(share, token_hash, admin_hash): the Buildplan that shares it says which write token its link gives
---     (sha256 of HKDF(link key, "bp-write"), src/online.ts writeToken) and which secret stops it (kept in its registry,
---     never in the link). The FIRST registration of an id stands: a second one changes nothing and answers whether its
---     hashes are the ones kept, so nobody can re-key a share, and its own Buildplan can ask again. An id is registered
---     before its file is public. At most 30 new ones an hour and 100 in all.
+--   bp_register(publisher, share, token_hash): ONLY A PUBLISHER, a Buildplan install whose secret's sha256 is in
+--     buildplan.publishers, says which write token a share takes (sha256 of HKDF(link key, "bp-write"), src/online.ts
+--     writeToken). Anyone else is answered false and stores nothing. A publisher's registration replaces what was there.
+--   bp_unregister(publisher, share): stop sharing: the registration and its messages go. Only a publisher.
 --   bp_post(share, token, item, kind, sealed): add one message to a REGISTERED share, with its token; anything else is
 --     refused and stores nothing. Capped per share (below): whoever fills a share fills only that one.
 --   bp_read(share, token, after, kind, limit): the messages of ONE share, with its token, after a cursor, of one kind
 --     or all. No call lists shares or reads another share's rows.
---   bp_unregister(share, admin): stop sharing: the registration and its messages go. Only with the secret.
--- Nobody but the database owner can update a row, or delete one otherwise.
+-- The three that write take the same lock on the share first, so they run one at a time on it, and each checks the
+-- registration after the lock: a message never lands on a share that was unregistered a moment before.
+-- A publisher is enrolled once, by the database's owner, with one INSERT (npm run shares:enrol runs it through the
+-- signed-in Supabase CLI): no function adds one. Nobody but the owner can update a row, or delete one otherwise.
 
 begin;
 
@@ -46,61 +47,64 @@ revoke all on buildplan.messages from public, anon, authenticated;
 create table if not exists buildplan.shares (
   share_id text primary key check (share_id ~ '^[0-9a-f]{32}$'),
   token_hash text not null check (token_hash ~ '^[0-9a-f]{64}$'), -- sha256 of the write token anyone with the link works out
-  admin_hash text not null check (admin_hash ~ '^[0-9a-f]{64}$'), -- sha256 of the secret only its Buildplan's registry holds
-  registered_at timestamptz not null default now(),               -- when it was first registered
-  renewed_at timestamptz not null default now()                   -- moved each time its Buildplan registers it again
+  registered_at timestamptz not null default now()                -- when a publisher last registered it
 );
+-- As it was while anyone could register: a secret per share to stop it, and a date to let a registration lapse.
+alter table buildplan.shares drop column if exists admin_hash, drop column if exists renewed_at;
 alter table buildplan.shares enable row level security;
 revoke all on buildplan.shares from public, anon, authenticated;
 
--- The functions as they were before the write token: gone, so no call without one is answered.
+create table if not exists buildplan.publishers (
+  hash text primary key check (hash ~ '^[0-9a-f]{64}$'),          -- sha256 of a Buildplan install's publisher secret; the secret never leaves its computer but to be checked here
+  added_at timestamptz not null default now()
+);
+alter table buildplan.publishers enable row level security;
+revoke all on buildplan.publishers from public, anon, authenticated;
+
+-- The functions as they were before: without a write token, then open to anyone. Dropped (the two that change their
+-- parameters cannot be replaced in place), so no older call is answered.
 drop function if exists public.bp_post(text, text, text, jsonb);
 drop function if exists public.bp_read(text, bigint);
+drop function if exists public.bp_register(text, text, text);
+drop function if exists public.bp_unregister(text, text);
 
-create or replace function public.bp_register(p_share text, p_token_hash text, p_admin_hash text)
+create function public.bp_register(p_publisher text, p_share text, p_token_hash text)
 returns boolean language plpgsql security definer set search_path = '' as $$
-declare mine boolean;
 begin
-  perform pg_advisory_xact_lock(hashtextextended('bp:register', 0)); -- one registration at a time: the caps below are exact
-  -- A registration its Buildplan has not renewed for 90 days (it renews daily while it runs) and with no message left goes.
-  delete from buildplan.shares s where s.renewed_at < now() - interval '90 days'
-    and not exists (select 1 from buildplan.messages m where m.share_id = s.share_id);
-  update buildplan.shares s set renewed_at = now()
-    where s.share_id = p_share and s.token_hash = p_token_hash and s.admin_hash = p_admin_hash returning true into mine;
-  if mine then return true; end if;
-  if exists (select 1 from buildplan.shares s where s.share_id = p_share) then return false; end if; -- taken: the first stands
-  -- Anyone can call this, so new registrations are few: 30 an hour and 100 in all. With bp_post's 200 rows a share that
-  -- bounds everything this schema can ever hold (20,000 rows), whoever calls. Refused here, the shares already
-  -- registered go on as they are.
-  if (select count(*) from buildplan.shares s where s.registered_at > now() - interval '1 hour') >= 30
-    or (select count(*) from buildplan.shares) >= 100 then
-    raise exception 'busy' using errcode = 'P0001';
+  if not exists (select 1 from buildplan.publishers p where p.hash = encode(sha256(convert_to(coalesce(p_publisher, ''), 'UTF8')), 'hex')) then
+    return false; -- not a publisher: nothing stored, whatever the id
   end if;
-  insert into buildplan.shares (share_id, token_hash, admin_hash) values (p_share, p_token_hash, p_admin_hash); -- the checks refuse a bad id or hash
+  perform pg_advisory_xact_lock(hashtextextended('bp:' || coalesce(p_share, ''), 0)); -- one writer at a time on a share
+  insert into buildplan.shares (share_id, token_hash) values (p_share, p_token_hash) -- the checks refuse a bad id or hash
+    on conflict (share_id) do update set token_hash = excluded.token_hash, registered_at = now();
   return true;
 end $$;
 
-create or replace function public.bp_unregister(p_share text, p_admin text)
+create function public.bp_unregister(p_publisher text, p_share text)
 returns boolean language plpgsql security definer set search_path = '' as $$
 begin
-  delete from buildplan.shares s where s.share_id = p_share and s.admin_hash = encode(sha256(convert_to(coalesce(p_admin, ''), 'UTF8')), 'hex');
-  if not found then return false; end if;
+  if not exists (select 1 from buildplan.publishers p where p.hash = encode(sha256(convert_to(coalesce(p_publisher, ''), 'UTF8')), 'hex')) then
+    return false;
+  end if;
+  perform pg_advisory_xact_lock(hashtextextended('bp:' || coalesce(p_share, ''), 0)); -- after any post already running on it
+  delete from buildplan.shares s where s.share_id = p_share;
   delete from buildplan.messages m where m.share_id = p_share;
-  return true;
+  return true; -- also when there was nothing left of it: asked again, the answer is the same
 end $$;
 
 create or replace function public.bp_post(p_share text, p_token text, p_item text, p_kind text, p_sealed jsonb)
 returns uuid language plpgsql security definer set search_path = '' as $$
 declare made uuid; over bigint;
 begin
+  -- One writer at a time on a share, and the lock comes first: its rows' numbers come in the order they commit (a
+  -- reader's cursor never passes one that is still to commit), the caps below are exact, and the registration is
+  -- checked as it is once any unregistration already running has ended.
+  perform pg_advisory_xact_lock(hashtextextended('bp:' || coalesce(p_share, ''), 0));
   -- Only a registered share, only with its token: a stranger with the public key stores nothing, on any id.
   if not exists (select 1 from buildplan.shares s where s.share_id = p_share
       and s.token_hash = encode(sha256(convert_to(coalesce(p_token, ''), 'UTF8')), 'hex')) then
     raise exception 'not registered' using errcode = 'P0001';
   end if;
-  -- One post at a time on a share: its rows' numbers come in the order they commit (a reader's cursor never passes
-  -- one that is still to commit), and the caps below are exact.
-  perform pg_advisory_xact_lock(hashtextextended('bp:' || p_share, 0));
   -- Rows older than 90 days go first: by then the Buildplan that shared them has long taken them onto its cards.
   delete from buildplan.messages m where m.at < now() - interval '90 days';
   -- Caps, all per share: whoever has the link can fill that share and no other. 30 an hour per kind; 200 rows in all.

@@ -21,6 +21,8 @@ export interface OnlineEntry {
   opened?: string;
   /** The name the page knew when it was opened, if any. */
   openedBy?: string;
+  /** Why the share takes no comments (its registration in Supabase did not go through): it is online without Comment meanwhile. */
+  talkError?: string;
 }
 
 /** How many versions "What changed" keeps, and how many sentences one version says before "and N more". */

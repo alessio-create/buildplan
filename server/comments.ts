@@ -3,8 +3,9 @@
 // the sealed file (withTalk): only those that answer a comment the client wrote on THIS share. Every minute it reads its
 // shares' new messages from Supabase (pull: through the public key and bp_read with the share's write token, like the
 // viewer), opens each with the share's key, and puts a comment on the card whose ref it names, as the client's, once:
-// the message's id and its share stay on the comment and the registry keeps a cursor. An opening only moves the share's
-// "Opened by the client". Offline, nothing moves: the same messages are read the next minute.
+// the message's id and its share stay on the comment, and the registry keeps a cursor and the ids of the last messages
+// read, so one the owner deleted from the card is not taken again. An opening only moves the share's "Opened by the
+// client". Offline, nothing moves: the same messages are read the next minute. A read with nothing new saves nothing.
 import { createHash } from 'node:crypto';
 import { editBoard } from './store.ts';
 import { allCards, newId, type Board } from '../src/model.ts';
@@ -43,8 +44,11 @@ export function withTalk(s: Share, id: string, key: string, board: Board): Share
   return replies.length ? { ...out, replies } : out;
 }
 
-/** What the registry keeps of a share's messages: the last one read (bp_read's cursor) and when the client last opened it. */
-export interface Talk { after: number; opened?: string; openedBy?: string }
+/**
+ * What the registry keeps of a share's messages: the last one read (bp_read's cursor), the ids of the ones the next read
+ * gives again (those within OVERLAP of the cursor: at most OVERLAP of them), and when the client last opened it.
+ */
+export interface Talk { after: number; seen?: string[]; opened?: string; openedBy?: string }
 /** What pull needs of a registry entry (server/shares.ts Entry). */
 interface Shared { id: string; key: string; ws: string; board: string; talk?: Talk }
 
@@ -65,23 +69,27 @@ function clientName(b: Board, typed: string): string {
 const OVERLAP = 50;
 
 /**
- * One round over `list`: each share's messages from a little before its cursor, opened with its key; its comments onto
- * their cards (one save per board), never one whose id a card already holds. What each share's registry entry keeps
- * next, by id, when it moved; a share left out (offline, not registered, nothing new, its board unreadable) keeps what
- * it has and is read from there next time. A message its key does not open, or sealed for another item, share or kind
- * (a row copied onto another ref), is passed over; one on a card that is gone, too.
+ * One round over `list`: each share's messages from a little before its cursor; the ones not read before (`seen`) opened
+ * with its key, and its comments put onto their cards (one save per board, and only when a message is new), never one
+ * whose id a card already holds. What each share's registry entry keeps next, by id, when a message was new; a share
+ * left out (offline, not registered, nothing new, its board unreadable) keeps what it has and is read from there next
+ * time. A message its key does not open, or sealed for another item, share or kind (a row copied onto another ref), is
+ * passed over; one on a card that is gone, too.
  * The cursor is the row's arrival number. bp_post numbers a share's rows one at a time, in the order they commit
- * (server/comments.sql); the read still starts OVERLAP numbers back, and the id check keeps what is read again from doubling.
+ * (server/comments.sql); the read still starts OVERLAP numbers back, and `seen` keeps what is read again from being
+ * taken again: a comment deleted from its card stays deleted.
  */
 export async function pull(list: Shared[], from: typeof read = read): Promise<Record<string, Talk>> {
   const next: Record<string, Talk> = {};
   for (const e of list) {
+    const was = e.talk?.after ?? 0, seen = new Set(e.talk?.seen);
     let rows: Row[];
-    try { rows = await from(e.id, e.key, Math.max(0, (e.talk?.after ?? 0) - OVERLAP)); } catch { continue; } // offline, or not registered yet: the next minute
-    if (!rows.length) continue;
+    try { rows = await from(e.id, e.key, Math.max(0, was - OVERLAP)); } catch { continue; } // offline, or not registered yet: the next minute
+    const fresh = rows.filter((r) => !seen.has(r.id));
+    if (!fresh.length) continue; // nothing new: no board saved, the entry as it is
     let opened = e.talk?.opened, openedBy = e.talk?.openedBy;
     const got: { row: Row; said: { name: string; text: string } }[] = [];
-    for (const row of rows) {
+    for (const row of fresh) {
       const said = await open(row, e.key, e.id);
       if (!said) continue;
       if (row.kind === 'opened') { const at = new Date(row.at).toISOString(); if (!opened || at > opened) { opened = at; openedBy = said.name || undefined; } }
@@ -99,8 +107,8 @@ export async function pull(list: Shared[], from: typeof read = read): Promise<Re
         });
       } catch (err) { console.warn(`[buildplan comments] share ${e.id}: not saved, tried again next minute: ${(err as Error).message}`); continue; }
     }
-    const now: Talk = { after: Math.max(e.talk?.after ?? 0, rows.at(-1)!.n), ...(opened && { opened }), ...(openedBy && { openedBy }) };
-    if (now.after !== e.talk?.after || now.opened !== e.talk?.opened || now.openedBy !== e.talk?.openedBy) next[e.id] = now;
+    const after = Math.max(was, rows.at(-1)!.n);
+    next[e.id] = { after, seen: rows.filter((r) => r.n > after - OVERLAP).map((r) => r.id), ...(opened && { opened }), ...(openedBy && { openedBy }) };
   }
   return next;
 }

@@ -452,6 +452,7 @@ function OnlineShares({ ws, board, kinds, lang, prices, dashboard, doc, ready, h
                       : e.lastPublished ? `Updated ${sameDay(e.lastPublished) ? new Date(e.lastPublished).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : stamp(e.lastPublished)}` : 'Not online yet'}
                   {' · '}shared {stamp(e.created)}
                 </small>
+                {e.talkError && !e.stopping && <small className="bad">Comments not connected: {e.talkError} Tried again every minute.</small>}
                 {e.opened && (
                   <small className="share-opened">
                     <Eye size={13} aria-hidden="true" /> Opened by {e.openedBy ?? 'the client'} · {sameDay(e.opened) ? new Date(e.opened).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : stamp(e.opened)}

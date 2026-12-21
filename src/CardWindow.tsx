@@ -19,7 +19,7 @@ import { AGENTS, agentIn, type AgentId } from './agents.ts';
 import { authorOf } from './talk.ts';
 import Labels from './Labels.tsx';
 import { Pick } from './Pick.tsx';
-import { fileUrl, readMe, saveMe, showFile } from './boards.ts';
+import { fileUrl, online, readMe, saveMe, showFile } from './boards.ts';
 import {
   cardRef, cardsIn, daysOf, isImage, isLate, labelsOf, newId, today, waitsFor,
   type Activity as ActivityLine, type Attachment, type Board, type Card, type Checklist, type Comment, type Op,
@@ -506,9 +506,11 @@ type Entry = { at: string; id: string; comment?: Comment; change?: ActivityLine 
  * puts the box on top. The order is kept in this browser; "Comments only" hides the changes.
  * Since phase 19 a client's comment from a shared page (Comment.client) is marked Client, its name always followed by the
  * client's mark (never an agent's mark, whatever name was typed), and stays as written; Reply to client turns the box into
- * a reply to that comment, which goes on the shared page it was written on (replyTo). Any other comment stays in Buildplan.
+ * a reply to that comment, which goes on the shared page it was written on (replyTo): offered only while that share is
+ * among the board's online ones, since a reply to a page stopped since would reach nobody (the server refuses it too).
+ * Any other comment stays in Buildplan.
  */
-function Activity({ board, card, focusAt, onOp, onAskDelete }: { board: Board; card: Card; focusAt: number; onOp: (op: Op) => void; onAskDelete: (what: Doomed) => void }) {
+function Activity({ ws, board, card, focusAt, onOp, onAskDelete }: { ws: string; board: Board; card: Card; focusAt: number; onOp: (op: Op) => void; onAskDelete: (what: Doomed) => void }) {
   const [me, setMe] = useState(readMe);
   const [renamingMe, setRenamingMe] = useState(false);
   const [text, setText] = useState('');
@@ -517,6 +519,11 @@ function Activity({ board, card, focusAt, onOp, onAskDelete }: { board: Board; c
   const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
   const [replyTo, setReplyTo] = useState<string | null>(null); // the client's comment being answered (Reply to client)
   const toClient = replyTo !== null && card.comments.some((m) => m.id === replyTo);
+  const fromClient = card.comments.some((m) => m.client && m.share);
+  const [live, setLive] = useState<ReadonlySet<string>>(new Set()); // the board's shares online now
+  useEffect(() => {
+    if (fromClient) online.list(ws, board.id).then((l) => setLive(new Set(l.filter((e) => !e.stopping).map((e) => e.id))), () => { /* offline: no reply offered */ });
+  }, [ws, board.id, fromClient]);
   const box = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
     if (!focusAt) return;
@@ -618,7 +625,7 @@ function Activity({ board, card, focusAt, onOp, onAskDelete }: { board: Board; c
                     {m.toClient && <span className="cw-chip" title="Shown to the client on the shared page">Sent to the client</span>}
                     {m.client && (
                       <span className="cw-c-actions">
-                        {m.share && <button type="button" className="ghost small cw-reply" onClick={() => { setReplyTo(m.id); focusLater('.cw-compose .cw-comment'); }}>Reply to client</button>}
+                        {m.share && live.has(m.share) && <button type="button" className="ghost small cw-reply" onClick={() => { setReplyTo(m.id); focusLater('.cw-compose .cw-comment'); }}>Reply to client</button>}
                         <button type="button" className="ghost small"
                           onClick={() => onAskDelete({ kind: 'comment', card: card.id, comment: m.id, name: `“${m.text.length > 60 ? `${m.text.slice(0, 60)}…` : m.text}”` })}>Delete</button>
                       </span>
@@ -736,7 +743,7 @@ export default function CardWindow({ ws, board, card, perDay, commentAt, onOp, o
 
             <Checklists board={board} card={card} onOp={onOp} onAskDelete={onAskDelete} />
 
-            <Activity board={board} card={card} focusAt={commentAt} onOp={onOp} onAskDelete={onAskDelete} />
+            <Activity ws={ws} board={board} card={card} focusAt={commentAt} onOp={onOp} onAskDelete={onAskDelete} />
           </div>
 
           <aside className="cw-side" aria-label="Properties">
