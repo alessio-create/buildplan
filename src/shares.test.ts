@@ -508,14 +508,20 @@ test('phase 19: only a Reply to client goes online, in the sealed file, on its i
   const key = new URLSearchParams(made.link.split('#')[1]).get('k')!;
   const file = () => git(remote, 'show', `main:s/${made.id}.json`);
   const read = async () => unseal(JSON.parse(file()), key);
-  const { itemRef } = await import('../server/comments.ts');
+  const { itemRef, pull } = await import('../server/comments.ts');
+  const { sealJson } = await import('./online.ts');
   const ref = itemRef(key, 'cardtalk01');
+  // The client's comment, as the publisher takes it from Supabase: a reply answers one of these.
+  const row = { n: 1, id: crypto.randomUUID(), item: ref, kind: 'comment' as const, sealed: await sealJson({ name: 'Mario', text: 'When?' }, key, `${made.id}|${ref}|comment`), at: new Date().toISOString() };
+  await pull([{ id: made.id, key, ws: w.id, board: b.id }], async () => [row]);
+  const asked = store.readWorkspace(w.id)!.boards[0].cards[0].comments.find((m) => m.client)!;
+  assert.equal((await shares.updateShare(made.id)).changed, false, 'the client\'s own comment changes nothing online');
   const first = await read();
   assert.ok(first.share.kind === 'bundle' && first.share.views.every((v) => JSON.stringify(v).includes(ref)), 'the card carries its ref in every view');
   assert.ok(!JSON.stringify(first.share).includes('cardtalk01'), 'never the card id');
   store.changeBoard(w.id, b.id, { kind: 'addComment', cardId: 'cardtalk01', author: 'Alessio', text: 'INTERNALNOTE not for the client' });
   assert.equal((await shares.updateShare(made.id)).changed, false, 'an internal comment changes nothing online');
-  store.changeBoard(w.id, b.id, { kind: 'addComment', cardId: 'cardtalk01', author: 'Alessio', text: 'Yes, by Friday.', toClient: true });
+  store.changeBoard(w.id, b.id, { kind: 'addComment', cardId: 'cardtalk01', author: 'Alessio', text: 'Yes, by Friday.', replyTo: asked.id });
   assert.equal((await shares.updateShare(made.id)).changed, true, 'a reply to the client: a new version');
   const now = await read();
   assert.deepEqual(now.share.replies?.map((r) => [r.ref, r.text, r.by]), [[ref, 'Yes, by Friday.', 'Alessio']]);
@@ -523,4 +529,37 @@ test('phase 19: only a Reply to client goes online, in the sealed file, on its i
   assert.deepEqual(now.history, first.history, 'no "What changed" line for a reply');
   assert.ok(!file().includes('Friday'), 'sealed: the reply is not readable in the repo');
   await shares.stopShare(made.id);
+});
+
+test('review 6: a reply to the client goes only to the share the client wrote on, not to another share of the same card', async () => {
+  const w = store.createWorkspace('Reply Rossi');
+  const b = store.createBoard(w.id, 'Reply board');
+  store.changeBoard(w.id, b.id, { kind: 'addCard', columnId: b.columns[1].id, title: 'Reply card', id: 'cardreply1' });
+  const a = await shares.createShare({ ws: w.id, board: b.id, kinds: ['plan', 'board', 'gantt'], lang: 'en', withBoard: true });
+  const other = await shares.createShare({ ws: w.id, board: b.id, kinds: ['board'], lang: 'en', withBoard: true });
+  const keyOf = (link: string) => new URLSearchParams(link.split('#')[1]).get('k')!;
+  const replies = async (s: { id: string; link: string }) => (await unseal(JSON.parse(git(remote, 'show', `main:s/${s.id}.json`)), keyOf(s.link))).share.replies?.map((r) => r.text);
+  const { itemRef, pull } = await import('../server/comments.ts');
+  const { sealJson } = await import('./online.ts');
+  const key = keyOf(a.link), ref = itemRef(key, 'cardreply1');
+  const row = { n: 1, id: crypto.randomUUID(), item: ref, kind: 'comment' as const, sealed: await sealJson({ name: 'Mario', text: 'When?' }, key, `${a.id}|${ref}|comment`), at: new Date().toISOString() };
+  await pull([{ id: a.id, key, ws: w.id, board: b.id }], async () => [row]);
+  const asked = store.readWorkspace(w.id)!.boards[0].cards[0].comments.find((m) => m.client)!;
+  store.changeBoard(w.id, b.id, { kind: 'addComment', cardId: 'cardreply1', author: 'Alessio', text: 'By Friday.', replyTo: asked.id });
+  await shares.updateShare(a.id); await shares.updateShare(other.id);
+  assert.deepEqual(await replies(a), ['By Friday.'], 'on the share it answers');
+  assert.equal(await replies(other), undefined, 'not on the other share, though it shows the same card');
+  await shares.stopShare(a.id); await shares.stopShare(other.id);
+});
+
+test('review 8: a registry that cannot be read does not throw out of the comments\' timer', async () => {
+  const kept = existsSync(shares.REGISTRY) ? readFileSync(shares.REGISTRY, 'utf8') : '[]';
+  writeFileSync(shares.REGISTRY, '{ not json');
+  delete process.env.BUILDPLAN_NO_TALK; // the timer as it runs in the app; the registry is read before anything is sent
+  const said = console.error;
+  console.error = () => {};
+  try { await assert.doesNotReject(async () => { await shares.listen(); }, 'logged, tried again the next minute'); } finally {
+    console.error = said; process.env.BUILDPLAN_NO_TALK = '1'; writeFileSync(shares.REGISTRY, kept);
+  }
+  assert.ok(Array.isArray(shares.listShares('none', 'none')), 'and with the file back the registry reads again');
 });

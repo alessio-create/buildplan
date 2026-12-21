@@ -16,6 +16,7 @@ import { NameField, type Doomed } from './BoardMenu.tsx';
 import { Rich } from './Chat.tsx';
 import { AgentMark } from './agentMarks.tsx';
 import { AGENTS, agentIn, type AgentId } from './agents.ts';
+import { authorOf } from './talk.ts';
 import Labels from './Labels.tsx';
 import { Pick } from './Pick.tsx';
 import { fileUrl, readMe, saveMe, showFile } from './boards.ts';
@@ -503,8 +504,9 @@ type Entry = { at: string; id: string; comment?: Comment; change?: ActivityLine 
  * thin line, «who what · when» (the full date on hover); comments in it as boxes with their author, time and, for one's own,
  * Edit and Delete (an agent's stays as it wrote it). Oldest first with the comment box at the foot, as Kan; newest first
  * puts the box on top. The order is kept in this browser; "Comments only" hides the changes.
- * Since phase 19 a client's comment from a shared page (Comment.client) is marked Client and stays as written; Reply to
- * client turns the box into a reply that goes on the shared page (toClient). Any other comment stays in Buildplan.
+ * Since phase 19 a client's comment from a shared page (Comment.client) is marked Client, its name always followed by the
+ * client's mark (never an agent's mark, whatever name was typed), and stays as written; Reply to client turns the box into
+ * a reply to that comment, which goes on the shared page it was written on (replyTo). Any other comment stays in Buildplan.
  */
 function Activity({ board, card, focusAt, onOp, onAskDelete }: { board: Board; card: Card; focusAt: number; onOp: (op: Op) => void; onAskDelete: (what: Doomed) => void }) {
   const [me, setMe] = useState(readMe);
@@ -513,7 +515,8 @@ function Activity({ board, card, focusAt, onOp, onAskDelete }: { board: Board; c
   const [only, setOnly] = useState(false);
   const [newest, setNewest] = useState(() => localStorage.getItem(ORDER_KEY) === 'newest');
   const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
-  const [toClient, setToClient] = useState(false);
+  const [replyTo, setReplyTo] = useState<string | null>(null); // the client's comment being answered (Reply to client)
+  const toClient = replyTo !== null && card.comments.some((m) => m.id === replyTo);
   const box = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
     if (!focusAt) return;
@@ -522,8 +525,8 @@ function Activity({ board, card, focusAt, onOp, onAskDelete }: { board: Board; c
   }, [focusAt]);
   const send = () => {
     if (!text.trim()) return;
-    onOp({ kind: 'addComment', cardId: card.id, author: me, text: text.trim(), id: newId(), ...(toClient && { toClient: true }) });
-    setText(''); setToClient(false);
+    onOp({ kind: 'addComment', cardId: card.id, author: me, text: text.trim(), id: newId(), ...(toClient && { replyTo }) });
+    setText(''); setReplyTo(null);
   };
   const saveEdit = () => {
     if (!editing) return;
@@ -548,7 +551,7 @@ function Activity({ board, card, focusAt, onOp, onAskDelete }: { board: Board; c
       {toClient && (
         <p className="cw-to-client">
           <Globe size={13} aria-hidden="true" /><span>Reply to the client: it goes on the shared page</span>
-          <button type="button" className="ghost small" onClick={() => { setToClient(false); box.current?.focus(); }}>Cancel</button>
+          <button type="button" className="ghost small" onClick={() => { setReplyTo(null); box.current?.focus(); }}>Cancel</button>
         </p>
       )}
       <textarea ref={box} className="cw-comment" rows={2} maxLength={5000} value={text} placeholder={toClient ? 'Reply to the client…' : 'Add comment…'} aria-label={toClient ? 'Reply to the client' : 'New comment'}
@@ -601,7 +604,7 @@ function Activity({ board, card, focusAt, onOp, onAskDelete }: { board: Board; c
               );
             }
             const m = e.comment;
-            const ag = agentIn(m.author, m.agent);
+            const ag = m.client ? undefined : agentIn(m.author, m.agent); // a client's comment is never an agent's, whatever name was typed
             const mine = !ag && !m.client && m.author === me;
             const open = editing?.id === m.id;
             return (
@@ -609,13 +612,13 @@ function Activity({ board, card, focusAt, onOp, onAskDelete }: { board: Board; c
                 <Face name={m.author} agent={ag} />
                 <div className="cw-c-box">
                   <div className="cw-c-head">
-                    <b>{m.author}</b><span aria-hidden="true">·</span><When at={m.at} />
+                    <b>{authorOf(m)}</b><span aria-hidden="true">·</span><When at={m.at} />
                     {m.edited && <span className="cw-edited" title={`Edited ${new Date(m.edited).toLocaleString('en-GB')}`}>edited</span>}
                     {m.client && <span className="cw-chip client" title="Written by the client on the shared page">Client</span>}
                     {m.toClient && <span className="cw-chip" title="Shown to the client on the shared page">Sent to the client</span>}
                     {m.client && (
                       <span className="cw-c-actions">
-                        <button type="button" className="ghost small cw-reply" onClick={() => { setToClient(true); focusLater('.cw-compose .cw-comment'); }}>Reply to client</button>
+                        {m.share && <button type="button" className="ghost small cw-reply" onClick={() => { setReplyTo(m.id); focusLater('.cw-compose .cw-comment'); }}>Reply to client</button>}
                         <button type="button" className="ghost small"
                           onClick={() => onAskDelete({ kind: 'comment', card: card.id, comment: m.id, name: `“${m.text.length > 60 ? `${m.text.slice(0, 60)}…` : m.text}”` })}>Delete</button>
                       </span>

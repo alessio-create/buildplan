@@ -13,7 +13,8 @@
 // kept as the share's error and tried again a minute later. A share whose board or workspace cannot be read stays online
 // as it was; after 24 hours of that it stops by itself.
 // `node server/shares.ts viewer` publishes the page that opens the links (npm run shares:viewer builds it first).
-// Since phase 19 the same loop takes the clients' comments onto the cards every minute (server/comments.ts listen).
+// Since phase 19 the same loop takes the clients' comments onto the cards every minute (listen, server/comments.ts pull),
+// after telling Supabase which write token each share takes (enrol); a share that stops is taken off there too.
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
@@ -27,6 +28,7 @@ import { SEND, buildShare, buildViews, linkData, type ShareKind, type ViewKind }
 import { liveSearch } from '../src/dashboard.ts';
 import { HISTORY_MAX, SHARE_ID, diffShare, newKey, newShareId, seal, shareHash, unseal, type Online, type OnlineEntry } from '../src/online.ts';
 import { pull, withTalk, type Talk } from './comments.ts';
+import { register, unregister } from '../src/supabase.ts';
 
 export const REGISTRY = join(DIR, 'shares.json');
 export const CLONE = join(DIR, 'shares-repo');
@@ -80,6 +82,8 @@ export interface Entry {
   missingSince?: string;
   /** Since phase 19: the clients' messages read so far (the cursor) and when the client last opened the page (server/comments.ts). */
   talk?: Talk;
+  /** The secret that takes this share's comments off Supabase when it stops (bp_unregister): here only, never in the link. */
+  admin?: string;
 }
 const readAll = (): Entry[] => (existsSync(REGISTRY) ? JSON.parse(readFileSync(REGISTRY, 'utf8')) : []);
 const writeAll = (all: Entry[]) => { mkdirSync(DIR, { recursive: true }); writeWhole(REGISTRY, JSON.stringify(all, null, 1)); };
@@ -172,7 +176,7 @@ export function shareOf(e: Entry) {
     today, start: startOf(board, today), lang: plan.lang, withBoard: e.options.withBoard, prices: plan.prices === true,
     dashboard, dashboardFilter: e.options.whole ? undefined : liveSearch(board, e.options.filter ?? dashboard?.filter ?? {}),
   };
-  return linkData(withTalk(e.kind === 'bundle' ? buildViews(e.options.kinds ?? [], ws, board, o) : buildShare(e.kind, ws, board, o), e.key, board));
+  return linkData(withTalk(e.kind === 'bundle' ? buildViews(e.options.kinds ?? [], ws, board, o) : buildShare(e.kind, ws, board, o), e.id, e.key, board));
 }
 
 /**
@@ -306,6 +310,7 @@ async function round(viewer?: string) {
       if (!g.work && !(e.id in sent)) { delete e.lastError; continue; } // nothing to send: it is as online
       if (failure) { e.lastError = failure; continue; }
       if (!pushed) continue; // another process holds the lock or pushed first: the next round
+      if (g.e.stop || g.gone) forget(e);
       if (g.e.stop) list.splice(i, 1);
       else if (g.gone) {
         Object.assign(e, { stopped: at, note: 'Its board or workspace could not be read for 24 hours, so sharing stopped by itself.' });
@@ -331,14 +336,44 @@ function soon(ms: number) {
   timer.unref?.();
 }
 
+/** The unit tests: no call to Supabase (src/talk.test.ts drives pull itself). */
+const talkOff = () => !!process.env.BUILDPLAN_NO_TALK;
+/** When this process last registered each share for comments (bp_register): once a day keeps its registration from lapsing. */
+const enrolled = new Map<string, number>();
+/**
+ * Tell Supabase which write token each of these shares takes, so the page can send and read its comments, and no one
+ * without the link can: on a new share before its file goes online, then once a day. A share made before has no
+ * `admin` yet: it gets one here. Offline or refused: said once in the log, tried again the next minute.
+ */
+async function enrol(list: Entry[]) {
+  for (const e of list) {
+    if (Date.now() - (enrolled.get(e.id) ?? 0) < DAY) continue;
+    try {
+      if (!e.admin) { const admin = newKey(); edit((all) => { const x = all.find((y) => y.id === e.id); if (x) e.admin = x.admin ??= admin; }); }
+      if (!e.admin) continue; // stopped meanwhile
+      if (await register(e.id, e.key, e.admin)) enrolled.set(e.id, Date.now());
+      else if (!enrolled.has(e.id)) { enrolled.set(e.id, 0); console.warn(`[buildplan comments] share ${e.id}: its id is registered for comments with another key, so its page takes none. Stop sharing and share again.`); }
+    } catch (err) { if (!enrolled.has(e.id)) { enrolled.set(e.id, 0); console.warn(`[buildplan comments] share ${e.id}: ${(err as Error).message}`); } }
+  }
+}
+/** A share that stopped: its registration and its messages leave Supabase. Offline: they lapse by themselves in 90 days. */
+function forget(e: Entry) {
+  enrolled.delete(e.id);
+  if (e.admin && !talkOff()) unregister(e.id, e.admin).catch((err) => console.warn(`[buildplan comments] share ${e.id}: ${(err as Error).message}`));
+}
+
 /**
  * The clients' messages of every share this registry has online, onto their cards (server/comments.ts pull); each
  * share's cursor and last opening kept in its entry. One read at a time; offline, the next minute reads them again.
+ * Never throws, a timer calls it: a registry that cannot be read is said in the log and read again the next minute.
  */
 let listening: Promise<void> | undefined;
 export function listen(): Promise<void> {
-  if (process.env.BUILDPLAN_NO_TALK) return Promise.resolve(); // the unit tests: no call to Supabase (src/talk.test.ts drives pull itself)
-  listening ??= pull(readAll().filter((e) => !e.stop && !e.stopped)).then((next) => {
+  if (talkOff()) return Promise.resolve();
+  listening ??= Promise.resolve().then(async () => {
+    const on = readAll().filter((e) => !e.stop && !e.stopped);
+    await enrol(on);
+    const next = await pull(on.filter((e) => enrolled.get(e.id)));
     if (Object.keys(next).length) edit((all) => { for (const e of all) if (next[e.id]) e.talk = next[e.id]; });
   }).catch((e) => console.error('[buildplan comments]', e)).finally(() => { listening = undefined; });
   return listening;
@@ -388,10 +423,11 @@ export async function createShare(body: Record<string, unknown>): Promise<Online
       ...(prices === true && { prices: true }), ...(picked.length > 1 && { kinds: picked }), ...(document !== undefined && { document: document as string }),
       whole: true,
     },
-    created: new Date().toISOString(),
+    created: new Date().toISOString(), admin: newKey(),
   };
   if (!shareOf(e)) throw new Error('Its board was deleted.'); // a missing board or Dashboard view says so now, before anything is kept
   edit((all) => all.push(e));
+  if (!talkOff()) await enrol([e]); // registered for comments before its id is public (the file's name, in a public repo)
   await enqueue();
   return listShares(ws, board).find((x) => x.id === e.id)!;
 }

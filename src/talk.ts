@@ -2,7 +2,8 @@
 // sealed in the browser with the link's key (src/online.ts sealJson) and kept in a small Supabase table (server/
 // comments.sql), with the share's random id and the item's opaque ref, nothing else in clear. The Buildplan that shared it
 // reads its shares' messages every minute (server/comments.ts), opens them with the keys in its registry and puts each
-// on its card as the client's. Its replies go back inside the share's own sealed file, never through Supabase: only
+// on its card as the client's. Supabase takes and gives a share's messages only with its write token, which the link
+// gives (src/online.ts writeToken) and its Buildplan registered; each message is sealed to its share, item and kind. Its replies go back inside the share's own sealed file, never through Supabase: only
 // whoever can push the shares repo can write one. "Opened" is a message too: once a visit, sealed, shown in the Share
 // dialog. Here: the messages' shapes and their checks; the calls to Supabase are in src/supabase.ts.
 import { A, O, S } from './proposal.ts';
@@ -19,6 +20,13 @@ export const TEXT_MAX = 1_000;
 export interface Row { n: number; id: string; item: string; kind: 'comment' | 'opened'; sealed: { iv: string; data: string }; at: string }
 /** What a client's comment holds once the key opens it. An opening holds the name when the browser has one. */
 export interface Said { name: string; text: string }
+/** What follows a client's name wherever a card's comment is shown or read out: the app's words, never the client's. */
+export const CLIENT_MARK = ' (client of the shared page)';
+/** A comment's author as shown: a client's (Comment.client) always with the mark, so no name typed on the page passes for anyone here. */
+export const authorOf = (m: { author: string; client?: string }) => (m.client ? `${m.author}${CLIENT_MARK}` : m.author);
+/** What a client's message is sealed to (src/online.ts sealJson's `bound`): its share, its item and its kind. */
+export const boundTo = (share: string, item: string, kind: Row['kind']) => `${share}|${item}|${kind}`;
+
 /** A reply to the client, inside the share's sealed file (src/share.ts Head): on the item `ref`, by `by`, at `at`. */
 export interface Reply { ref: string; text: string; at: string; by: string }
 

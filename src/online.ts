@@ -35,11 +35,29 @@ export const newKey = () => toBase64Url(random(32));
 export const SHARE_ID = /^[0-9a-f]{32}$/;
 
 const aes = (key: string) => crypto.subtle.importKey('raw', fromBase64Url(key) as BufferSource, 'AES-GCM', false, ['encrypt', 'decrypt']);
+const utf8 = (s: string) => new TextEncoder().encode(s);
+/** AES-GCM with `bound` as its additional data: what is sealed opens only where the same words are given again. */
+const gcm = (iv: Uint8Array, bound?: string) => ({ name: 'AES-GCM', iv: iv as BufferSource, ...(bound !== undefined && { additionalData: utf8(bound) as BufferSource }) });
+/** sha256 of a text, in hex. */
+export const sha256 = async (s: string) => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', utf8(s) as BufferSource)), (b) => b.toString(16).padStart(2, '0')).join('');
 
-/** Seal anything as JSON with `key`, a new random IV each time: a share's file, and since phase 19 a client's message (src/talk.ts). */
-export async function sealJson(o: unknown, key: string): Promise<{ iv: string; data: string }> {
+/**
+ * A share's write token (phase 19): HKDF-SHA256 of the link's key with the words "bp-write", 43 base64url characters.
+ * Anyone with the link works it out, nobody else; the key cannot be worked back from it. Supabase keeps its sha256
+ * (server/comments.sql bp_register) and takes or gives a share's messages only with it.
+ */
+export async function writeToken(key: string): Promise<string> {
+  const k = await crypto.subtle.importKey('raw', fromBase64Url(key) as BufferSource, 'HKDF', false, ['deriveBits']);
+  return toBase64Url(new Uint8Array(await crypto.subtle.deriveBits({ name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(0), info: utf8('bp-write') as BufferSource }, k, 256)));
+}
+
+/**
+ * Seal anything as JSON with `key`, a new random IV each time: a share's file, and since phase 19 a client's message
+ * (src/talk.ts). `bound`: words the seal is tied to (a message's share, item and kind): moved anywhere else, it does not open.
+ */
+export async function sealJson(o: unknown, key: string, bound?: string): Promise<{ iv: string; data: string }> {
   const iv = random(12);
-  const data = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await aes(key), new TextEncoder().encode(JSON.stringify(o)));
+  const data = await crypto.subtle.encrypt(gcm(iv, bound), await aes(key), utf8(JSON.stringify(o)) as BufferSource);
   return { iv: toBase64Url(iv), data: toBase64Url(new Uint8Array(data)) };
 }
 
@@ -49,12 +67,12 @@ export const seal = async (o: Online, key: string): Promise<SealedFile> => ({ v:
 /** A key that does not open the file (or is not a key): the page says so, apart from a file that is not there. */
 export class WrongKey extends Error {}
 
-/** Open what sealJson sealed, as JSON, unchecked. A key that does not open it (or is not a key) throws WrongKey. */
-export async function unsealJson(raw: unknown, key: string): Promise<unknown> {
+/** Open what sealJson sealed, as JSON, unchecked. A key that does not open it (or is not a key), or other `bound` words, throws WrongKey. */
+export async function unsealJson(raw: unknown, key: string, bound?: string): Promise<unknown> {
   const f = O(raw);
   if (typeof f.iv !== 'string' || typeof f.data !== 'string') throw new Error('Not a Buildplan share.');
   let plain: ArrayBuffer;
-  try { plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromBase64Url(f.iv) as BufferSource }, await aes(key), fromBase64Url(f.data) as BufferSource); } catch {
+  try { plain = await crypto.subtle.decrypt(gcm(fromBase64Url(f.iv), bound), await aes(key), fromBase64Url(f.data) as BufferSource); } catch {
     throw new WrongKey('This link\'s key does not open this share.');
   }
   return JSON.parse(new TextDecoder().decode(plain));
@@ -86,8 +104,7 @@ const undated = (s: Share, talk = true) => JSON.stringify(s.kind === 'bundle' ? 
 
 /** What a version is compared by: the share as it goes online, without its day. */
 export async function shareHash(s: Share): Promise<string> {
-  const bytes = new TextEncoder().encode(undated(s));
-  return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), (b) => b.toString(16).padStart(2, '0')).join('');
+  return sha256(undated(s));
 }
 
 // ---------- What changed: plain sentences, in the share's language ----------

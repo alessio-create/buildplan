@@ -87,8 +87,8 @@ function OnlinePage({ hash }: { hash: string }) {
     const mine = ++reads.current;
     try {
       const out: { ref: string; said: Said }[] = [];
-      for (const row of await read(id)) {
-        const said = row.kind === 'comment' ? await open(row, key) : null;
+      for (const row of await read(id, key, 0, 'comment')) { // every comment, page after page; the openings are not the page's to read
+        const said = await open(row, key, id);
         if (said) out.push({ ref: row.item, said: { at: row.at, by: said.name, text: said.text, team: false } });
       }
       if (mine === reads.current) setTalk(out); // an older read finishing late never replaces a newer one

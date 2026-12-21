@@ -38,6 +38,8 @@ function readBytes(req: Connect.IncomingMessage, res: ServerResponse, done: (byt
 // Only the app itself may use your subscription: same origin plus a header a web page
 // elsewhere cannot send without a CORS preflight, which this server never answers.
 const HEADER = 'x-buildplan';
+/** What the card's Reply to client adds to its request (src/boards.ts): the one way a comment goes to a shared page. */
+const REPLY = 'x-buildplan-reply';
 const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
 function trusted(req: Connect.IncomingMessage) {
   if (!LOOPBACK.has(req.socket.remoteAddress ?? '')) return false; // started with --host: other machines still get nothing
@@ -155,7 +157,13 @@ function workspaces(req: Connect.IncomingMessage, res: ServerResponse) {
     if (!kind) return end(405);
     // The ids from the address win over the body; applyOp reads only its op's fields and checks each of them.
     const ids = Object.fromEntries(part.flatMap((s, i) => (i % 2 ? [[ID_OF[part[i - 1]], s]] : [])));
-    return run(({ by, ...b }) => { person(b.author); return changeBoard(ws, board, { ...b, kind, ...ids } as Op, person(by)); }, m === 'POST' ? 201 : 200);
+    return run(({ by, ...b }) => {
+      person(b.author);
+      // A reply to the client goes on a public page: taken only from the card's Reply to client, which says so in a header
+      // of its own. A comment sent with "replyTo" (or the older "toClient") and without it is refused, not kept as internal.
+      if (kind === 'addComment' && ('replyTo' in b || 'toClient' in b) && req.headers[REPLY] !== '1') throw new Error('A reply to the client is sent from the card, with Reply to client.');
+      return changeBoard(ws, board, { ...b, kind, ...ids } as Op, person(by));
+    }, m === 'POST' ? 201 : 200);
   }
   if (m === 'PATCH') return run((b) => renameBoard(ws, board, b.name));
   if (m === 'DELETE') return run(() => deleteBoard(ws, board));

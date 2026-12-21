@@ -18,7 +18,7 @@ export const TALK_TEXT = {
     none: 'No comments yet. Ask a question or leave a note on this item.', name: 'Your name', write: 'Your comment', send: 'Send', sending: 'Sending',
     as: (n: string) => `As ${n}`, change: 'Change', team: 'Team', close: 'Close',
     sent: 'Sent. It reaches the team within a minute; their reply appears here.',
-    tooMany: 'Too many comments on this page in the last hour. Try again later.', busy: 'Comments are busy right now. Try again in an hour.', failed: 'Not sent: check the connection and try again.',
+    tooMany: 'Too many comments on this page in the last hour. Try again later.', busy: 'Comments are not open on this page right now. Try again later.', failed: 'Not sent: check the connection and try again.',
     sealed: 'Encrypted with this link\'s key: only people with the link and the team can read it.',
   },
   it: {
@@ -26,7 +26,7 @@ export const TALK_TEXT = {
     none: 'Ancora nessun commento. Fate una domanda o lasciate una nota su questa voce.', name: 'Il vostro nome', write: 'Il vostro commento', send: 'Invia', sending: 'Invio',
     as: (n: string) => `Come ${n}`, change: 'Cambia', team: 'Team', close: 'Chiudi',
     sent: 'Inviato. Arriva al team entro un minuto; la risposta compare qui.',
-    tooMany: 'Troppi commenti su questa pagina nell\'ultima ora. Riprovate più tardi.', busy: 'I commenti sono occupati in questo momento. Riprovate tra un\'ora.', failed: 'Non inviato: controllate la connessione e riprovate.',
+    tooMany: 'Troppi commenti su questa pagina nell\'ultima ora. Riprovate più tardi.', busy: 'I commenti non sono attivi su questa pagina in questo momento. Riprovate più tardi.', failed: 'Non inviato: controllate la connessione e riprovate.',
     sealed: 'Cifrato con la chiave di questo link: lo leggono solo chi ha il link e il team.',
   },
 } as const;

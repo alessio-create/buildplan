@@ -7,11 +7,11 @@ import type { Lang } from './plan.ts';
 import type { Contact } from './contact.ts';
 
 /** `keepalive`: the request goes on after the page is gone (a delete sent as the tab closes). */
-async function call<T>(path: string, method = 'GET', body?: unknown, keepalive = false, base = '/api/workspaces'): Promise<T> {
+async function call<T>(path: string, method = 'GET', body?: unknown, keepalive = false, base = '/api/workspaces', more: Record<string, string> = {}): Promise<T> {
   let r: Response;
   try {
     r = await fetch(`${base}${path}`, {
-      method, keepalive, headers: { 'x-buildplan': '1', ...(body ? { 'content-type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined,
+      method, keepalive, headers: { 'x-buildplan': '1', ...more, ...(body ? { 'content-type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined,
     });
   } catch { throw new Error('Buildplan on this computer did not answer. Is it still running?'); }
   // A static copy of the app (no local server) answers with its page, not JSON.
@@ -61,7 +61,8 @@ export const api = {
       delete body[ID_OF[parts[i - 1]]];
       return id;
     }).join('/');
-    return call<Board>(`/${ws}/boards/${board}/${path}`, method, body, keepalive);
+    // Reply to client says so in a header of its own: the server takes a reply to a shared page from nothing else (server/bridge.ts).
+    return call<Board>(`/${ws}/boards/${board}/${path}`, method, body, keepalive, undefined, op.kind === 'addComment' && op.replyTo ? { 'x-buildplan-reply': '1' } : {});
   },
   /** Attach a file to a card: its bytes as the body (server/bridge.ts). The board as saved. */
   upload: async (ws: string, board: string, card: string, file: File, by = readMe()) => {
