@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+The Gantt says what is done, and its hours without a switch (Alessio, 21/12: «I want to know the ones that are not done yet… instead of having the hour switch I would like to remove it»):
+
+- **A filled bar is done.** A card in a done column (Staging, Da rilasciare, In produzione and the English names) has its bar filled in its phase's colour; a card to do is an empty bar with a solid outline of that colour (5.2:1 at least on the canvas); a card in progress is filled up to the Today line and outlined after. In progress: its column is In corso (In progress, Doing, WIP), or today is within its dates and it is not done; in In corso with dates that do not hold today, half is filled. A late card that was never moved is to do.
+- **One rule**: `progressOf` in `src/plan.ts`, on the `DONE` and `NOW` column names the plan's next steps already read. No second list.
+- **The client's cards stay dashed**, done or not (the whose-card rule, `clientsOf`): a done one has a grey fill (3.1:1 on the canvas, its figure 5.3:1 on it).
+- **Hours always on the bars.** The **Hours a month** switch is gone, and the `buildplan:gantt-hours` key with it: every bar is split by month with its hours, the totals row and the month lines always show. The figure is Chalk on an outline and canvas black on a fill, and reads across the edge of a bar in progress.
+- **The blue scale is gone**: colour now says done, so the hours are text only. ≈ for a card begun with no Hours stays, as text; its tinted outline is gone. "no hours" stays beside a bar not begun with none.
+- **A legend** under the chart: Done, To do, In progress, The client's (when there are any), and what ≈ means (when one is on screen). Each bar's label for a screen reader says its state.
+- **On a phone** each card's line starts with "done" (with a tick), "in progress" or "to do", and always ends with its hours.
+- **Shares**: a Gantt share's bars carry `done` (true or false: the column's state, nothing internal), so the client sees done bars filled and the others outlined, the client's own dashed, with a Done / To do legend (Fatto / Da fare in Italian). Never in progress, hours or a column's name. A link made before has no `done`: it opens as it was, every bar filled. The plan's and the proposal's timelines are unchanged.
+- Tests: `src/progress.test.ts` (done, in progress and to do on a seeded board, the English column names, the share's flag through its link, an old link, hours worked out for every state); the p20 browser suite at 1366 and 390 without its switch and scale checks, with the states, the fill up to Today, the contrast of outlines and figures, the legend and the phone's words.
+
 How a card is written inside (Alessio, 20/12: «more descriptive, more human focused, so the user understands better»):
 
 - **A writing rule for every agent** (`WRITING` in `src/names.ts`), said by `create_card`, `update_card` and `create_cards` beside the naming rule: write for someone who missed the briefing; a first paragraph in plain words, 2 or 3 sentences, on what is missing today, what the card changes and for whom (the plan shows it to the client); a «Done when: …» / «Fatto quando: …» line with the result someone can check; then the working notes after a blank line, which the client never sees; the idea in one or two sentences; checklist items one step each, clear on their own; «To confirm: …» instead of a guess.
