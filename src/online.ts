@@ -21,8 +21,6 @@ export interface OnlineEntry {
   opened?: string;
   /** The name the page knew when it was opened, if any. */
   openedBy?: string;
-  /** Why the share takes no comments (its registration in Supabase did not go through): it is online without Comment meanwhile. */
-  talkError?: string;
 }
 
 /** How many versions "What changed" keeps, and how many sentences one version says before "and N more". */
@@ -42,16 +40,6 @@ const utf8 = (s: string) => new TextEncoder().encode(s);
 const gcm = (iv: Uint8Array, bound?: string) => ({ name: 'AES-GCM', iv: iv as BufferSource, ...(bound !== undefined && { additionalData: utf8(bound) as BufferSource }) });
 /** sha256 of a text, in hex. */
 export const sha256 = async (s: string) => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', utf8(s) as BufferSource)), (b) => b.toString(16).padStart(2, '0')).join('');
-
-/**
- * A share's write token (phase 19): HKDF-SHA256 of the link's key with the words "bp-write", 43 base64url characters.
- * Anyone with the link works it out, nobody else; the key cannot be worked back from it. Supabase keeps its sha256
- * (server/comments.sql bp_register) and takes or gives a share's messages only with it.
- */
-export async function writeToken(key: string): Promise<string> {
-  const k = await crypto.subtle.importKey('raw', fromBase64Url(key) as BufferSource, 'HKDF', false, ['deriveBits']);
-  return toBase64Url(new Uint8Array(await crypto.subtle.deriveBits({ name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(0), info: utf8('bp-write') as BufferSource }, k, 256)));
-}
 
 /**
  * Seal anything as JSON with `key`, a new random IV each time: a share's file, and since phase 19 a client's message

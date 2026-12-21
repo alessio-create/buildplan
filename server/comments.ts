@@ -1,7 +1,7 @@
 // Client comments, this computer's side (docs/plan.md, phase 19; src/talk.ts). The publisher (server/shares.ts) gives each
 // item of an online share that is a card an opaque ref (itemRef) and puts the replies to the client on its cards into
 // the sealed file (withTalk): only those that answer a comment the client wrote on THIS share. Every minute it reads its
-// shares' new messages from Supabase (pull: through the public key and bp_read with the share's write token, like the
+// shares' new messages from Supabase (pull: through the public key and bp_read, by the share's id, like the
 // viewer), opens each with the share's key, and puts a comment on the card whose ref it names, as the client's, once:
 // the message's id and its share stay on the comment, and the registry keeps a cursor and the ids of the last messages
 // read, so one the owner deleted from the card is not taken again. An opening only moves the share's "Opened by the
@@ -72,7 +72,7 @@ const OVERLAP = 50;
  * One round over `list`: each share's messages from a little before its cursor; the ones not read before (`seen`) opened
  * with its key, and its comments put onto their cards (one save per board, and only when a message is new), never one
  * whose id a card already holds. What each share's registry entry keeps next, by id, when a message was new; a share
- * left out (offline, not registered, nothing new, its board unreadable) keeps what it has and is read from there next
+ * left out (offline, nothing new, its board unreadable) keeps what it has and is read from there next
  * time. A message its key does not open, or sealed for another item, share or kind (a row copied onto another ref), is
  * passed over; one on a card that is gone, too.
  * The cursor is the row's arrival number. bp_post numbers a share's rows one at a time, in the order they commit
@@ -84,7 +84,7 @@ export async function pull(list: Shared[], from: typeof read = read): Promise<Re
   for (const e of list) {
     const was = e.talk?.after ?? 0, seen = new Set(e.talk?.seen);
     let rows: Row[];
-    try { rows = await from(e.id, e.key, Math.max(0, was - OVERLAP)); } catch { continue; } // offline, or not registered yet: the next minute
+    try { rows = await from(e.id, e.key, Math.max(0, was - OVERLAP)); } catch { continue; } // offline: the next minute
     const fresh = rows.filter((r) => !seen.has(r.id));
     if (!fresh.length) continue; // nothing new: no board saved, the entry as it is
     let opened = e.talk?.opened, openedBy = e.talk?.openedBy;

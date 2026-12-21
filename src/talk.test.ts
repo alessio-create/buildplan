@@ -105,7 +105,6 @@ test('old files load: a comment without the new marks, a share without refs or r
 });
 
 // ---------- The review of PR #33: each of these failed on ebffaf7 ----------
-const { writeToken } = await import('./online.ts');
 const { authorOf } = await import('./talk.ts');
 const { read } = await import('./supabase.ts');
 const { agentIn, agentsOn } = await import('./agents.ts');
@@ -150,7 +149,7 @@ test('review 3: a client who types an agent\'s name or the owner\'s never passes
   assert.match(text, /^ {2}Alessio, \d{4}-\d\d-\d\d \d\d:\d\d: An internal note$/m, 'a person\'s comment reads as before');
 });
 
-test('review 4: the reader pages with the cursor until a short page, one kind at a time, with the share\'s token', async () => {
+test('review 4: the reader pages with the cursor until a short page, one kind at a time, by the share\'s id alone', async () => {
   const all = Array.from({ length: 2300 }, (_, i) => ({ n: i + 1, id: `m${i}`, item: 'x'.repeat(22), kind: i % 2 ? 'opened' : 'comment', sealed: { iv: '', data: '' }, at: '' }));
   const real = globalThis.fetch, calls: Record<string, unknown>[] = [];
   globalThis.fetch = (async (_url: unknown, init: { body: string }) => {
@@ -163,10 +162,7 @@ test('review 4: the reader pages with the cursor until a short page, one kind at
     assert.equal(got.length, 1150, 'every comment, past the first thousand, none cut');
     assert.equal(got.at(-1)!.n, 2299, 'the newest too');
     assert.equal((await read(share, key, 2000)).length, 300, 'from a cursor, every kind');
-    const token = await writeToken(key);
-    assert.match(token ?? '', /^[A-Za-z0-9_-]{43}$/, 'the write token: HKDF of the link\'s key');
-    assert.ok(calls.every((c) => c.p_share === share && c.p_token === token), 'each call carries it');
-    assert.notEqual(token, await writeToken(newKey()), 'another link, another token');
+    assert.ok(calls.every((c) => c.p_share === share && !('p_token' in c)), 'each call names the share and carries no token');
   } finally { globalThis.fetch = real; }
 });
 

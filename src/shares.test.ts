@@ -564,10 +564,10 @@ test('review 8: a registry that cannot be read does not throw out of the comment
   assert.ok(Array.isArray(shares.listShares('none', 'none')), 'and with the file back the registry reads again');
 });
 
-/** The comments' side as it runs in the app, Supabase stood in for: `supa`'s calls replaced (all answer yes, nothing to read), then put back. */
+/** The comments' side as it runs in the app, Supabase stood in for: `supa`'s call replaced (nothing to read), then put back. */
 async function withSupa(fake: Partial<typeof shares.supa>, fn: () => Promise<void>) {
   const kept = { ...shares.supa }, warn = console.warn;
-  Object.assign(shares.supa, { register: async () => true, unregister: async () => true, read: async () => [], ...fake });
+  Object.assign(shares.supa, { read: async () => [], ...fake });
   delete process.env.BUILDPLAN_NO_TALK;
   console.warn = () => {};
   try { await fn(); } finally { Object.assign(shares.supa, kept); process.env.BUILDPLAN_NO_TALK = '1'; console.warn = warn; }
@@ -578,137 +578,23 @@ const talkBoard = (name: string) => {
   return { ws: w.id, board: b.id, kinds: ['board'], lang: 'en', withBoard: true };
 };
 
-test('review 2.2 and 2.3: only this install registers, with its publisher secret; a share whose registration fails goes online with comments off, says why, and is connected at a later round', async () => {
-  const at = talkBoard('Connect');
-  await withSupa({ register: async () => { throw new Error('Supabase could not be reached.'); } }, async () => {
-    const made = await shares.createShare(at);
-    const key = new URLSearchParams(made.link.split('#')[1]).get('k')!;
-    const online = async () => JSON.stringify((await unseal(JSON.parse(git(remote, 'show', `main:s/${made.id}.json`)), key)).share);
-    const row = () => shares.listShares(at.ws, at.board)[0];
-    assert.equal(made.lastError, undefined, 'online all the same');
-    assert.ok(!(await online()).includes('"ref"'), 'no item carries a ref: the page shows no Comment');
-    assert.match(row().talkError ?? '', /could not be reached/, 'the Share dialog row says why');
-    shares.supa.register = async () => false;
-    await shares.listen();
-    assert.match(row().talkError ?? '', /shares:enrol/, 'not enrolled: it says the step to take');
-    assert.ok(!(await online()).includes('"ref"'));
-    const sent: string[] = [];
-    shares.supa.register = async (_id, _key, publisher) => { sent.push(publisher); return true; };
-    await shares.updateShare(made.id);
-    assert.equal(row().talkError, undefined);
-    assert.ok((await online()).includes('"ref"'), 'registered: republished with comments on');
-    const secret = readFileSync(join(process.env.BUILDPLAN_HOME!, 'shares-publisher.key'), 'utf8').trim();
-    assert.match(secret, /^[A-Za-z0-9_-]{43}$/, '32 random bytes, made on first use, in the registry folder');
-    assert.deepEqual([...new Set(sent)], [secret], 'registration is asked with it');
-    assert.ok(!everything().includes(secret) && !(await online()).includes(secret) && !readFileSync(shares.REGISTRY, 'utf8').includes(secret), 'never in the shares repo, a shared file or beside the keys');
-    await shares.stopShare(made.id);
-  });
-});
-
-test('review 2.6 and 2.10: a stop Supabase does not confirm (unreachable, or answered false) is tried again until it answers true', async () => {
-  const at = talkBoard('Forget'), calls: string[] = [];
-  let answer: () => Promise<boolean> = async () => { throw new Error('offline'); };
-  await withSupa({ unregister: async (id) => { calls.push(id); return answer(); } }, async () => {
-    const made = await shares.createShare(at), tries = () => calls.filter((x) => x === made.id).length;
-    assert.deepEqual(await shares.stopShare(made.id), { stopped: true }, 'the link stops whatever Supabase says');
-    await shares.listen();
-    assert.equal(tries(), 2, 'asked at the stop, and again at the next minute');
-    answer = async () => false;
-    await shares.listen();
-    await shares.listen();
-    assert.equal(tries(), 4, 'false is not done: asked again');
-    answer = async () => true;
-    await shares.listen();
-    await shares.listen();
-    assert.equal(tries(), 5, 'answered true: never asked again');
-  });
-});
-
-test('review 2.8: a share stopped a moment ago is not registered again', async () => {
-  const at = talkBoard('Late'), asked: string[] = [];
-  await withSupa({ register: async () => false }, async () => {
-    const p = await shares.createShare(at), q = await shares.createShare({ ...at, kinds: ['plan'] });
-    shares.supa.register = async (id) => { // while the first is being registered, the second is stopped
-      asked.push(id);
-      if (id === p.id) writeFileSync(shares.REGISTRY, JSON.stringify((registry() as { id: string }[]).map((e) => (e.id === q.id ? { ...e, stop: true } : e))));
-      return true;
-    };
-    await shares.listen();
-    assert.ok(asked.includes(p.id) && !asked.includes(q.id), 'the registry is read again right before each registration');
-    await shares.stopShare(p.id); // the round takes the second one offline too
-    assert.ok(registry().filter((e) => e.id === p.id || e.id === q.id).every((e) => e.stopped), 'both stopped');
-  });
-});
-
-const KEY_FILE = join(process.env.BUILDPLAN_HOME, 'shares-publisher.key'), FORGET = join(process.env.BUILDPLAN_HOME, 'shares-forget.json');
-const quiet = async (fn: () => unknown) => { const warn = console.warn; console.warn = () => {}; try { return await fn(); } finally { console.warn = warn; } };
 const refsOnline = async (s: { id: string; link: string }) =>
   JSON.stringify((await unseal(JSON.parse(git(remote, 'show', `main:s/${s.id}.json`)), new URLSearchParams(s.link.split('#')[1]).get('k')!)).share).includes('"ref"');
 
-test('review 3.1: an empty or damaged publisher key is never used: a new one is made, whole', async () => {
-  for (const bad of ['', '\n', 'short', 'x'.repeat(44), `${'x'.repeat(42)}!`]) {
-    writeFileSync(KEY_FILE, bad);
-    const secret = await quiet(() => shares.publisher());
-    assert.match(String(secret), /^[A-Za-z0-9_-]{43}$/, `«${bad.slice(0, 8)}» is not handed out as the secret`);
-    assert.equal(readFileSync(KEY_FILE, 'utf8').trim(), secret, 'the file holds the new one');
-  }
-  const kept = shares.publisher();
-  assert.equal(shares.publisher(), kept, 'a whole one is kept');
-  assert.deepEqual(readdirSync(process.env.BUILDPLAN_HOME!).filter((f) => f.startsWith('shares-publisher.key.')), [], 'written beside and renamed: no half file left');
-});
-
-test('review 3.2: a share stopped while its registration is on its way is unregistered after it lands', async () => {
-  const at = talkBoard('Flight'), log: string[] = [];
-  await withSupa({ register: async () => false }, async () => {
+test('simpler design: a new share is online with comments on at once, and its comments are read; Supabase is told nothing but asked to read', async () => {
+  const at = talkBoard('Simple'), read: string[] = [];
+  await withSupa({ read: async (id) => { read.push(id); return []; } }, async () => {
     const made = await shares.createShare(at);
-    let land!: () => void;
-    const landed = new Promise<void>((r) => { land = r; });
-    shares.supa.register = async (id) => { await landed; log.push(`registered ${id}`); return true; };
-    shares.supa.unregister = async (id) => { log.push(`unregistered ${id}`); return true; };
-    const round = shares.listen(); // its registration leaves
-    assert.deepEqual(await shares.stopShare(made.id), { stopped: true }); // and the share is stopped before Supabase answers
-    land();
-    await round;
-    await shares.listen();
-    const mine = log.filter((x) => x.endsWith(made.id));
-    assert.ok(mine.includes(`registered ${made.id}`), 'the registration landed after the stop');
-    assert.equal(mine.at(-1), `unregistered ${made.id}`, 'and was taken off Supabase after it');
-    assert.ok(!readFileSync(FORGET, 'utf8').includes(made.id), 'confirmed: off the list');
-  });
-});
-
-test('review 3.3: a new share never waits on Supabase: slow, it goes online with comments off and is connected later', async () => {
-  const at = talkBoard('Slow');
-  let done!: Promise<unknown>;
-  await withSupa({ register: () => (done = new Promise((r) => setTimeout(() => r(true), 12_000))) as Promise<boolean> }, async () => {
-    const t = Date.now(), made = await shares.createShare(at), took = Date.now() - t;
-    assert.ok(took < 9_000, `made in ${took} ms while Supabase took 12 s to answer`);
     assert.equal(made.lastError, undefined, 'online');
-    assert.equal(await refsOnline(made), false, 'with comments off');
-    await done;
-    await shares.updateShare(made.id);
-    assert.equal(await refsOnline(made), true, 'once Supabase answered, the next round puts comments on');
+    assert.equal(await refsOnline(made), true, 'with comments on from its first version');
+    await shares.listen();
+    assert.ok(read.includes(made.id), 'its comments are read');
+    assert.deepEqual(Object.keys(shares.supa), ['read'], 'no registration, no unregistration: one call');
+    assert.deepEqual(readdirSync(process.env.BUILDPLAN_HOME!).filter((x) => /publisher|forget/.test(x)), [], 'no key file, no list to keep in step');
     await shares.stopShare(made.id);
-  });
-});
-
-test('review 3.4: a registration Supabase lost is asked again; refused, comments go off and the dialog says why', async () => {
-  const at = talkBoard('Lost'), { Busy } = await import('./supabase.ts'), asked: string[] = [];
-  await withSupa({}, async () => {
-    const made = await shares.createShare(at), row = () => shares.listShares(at.ws, at.board)[0];
-    assert.equal(await refsOnline(made), true);
-    shares.supa.read = async () => { throw new Busy('not registered'); }; // Supabase holds no registration of it any more
-    shares.supa.register = async (id) => { asked.push(id); return true; };
-    await shares.updateShare(made.id);
-    assert.deepEqual(asked, [made.id], 'registered again, once');
-    assert.equal(row().talkError, undefined);
-    assert.equal(await refsOnline(made), true, 'comments stay on');
-    shares.supa.register = async () => false; // and now this install is refused
-    await shares.updateShare(made.id);
-    assert.match(row().talkError ?? '', /shares:enrol/, 'the Share dialog row says why');
-    await shares.updateShare(made.id);
-    assert.equal(await refsOnline(made), false, 'republished with comments off: the page offers no Comment that would fail');
-    await shares.stopShare(made.id);
+    read.length = 0;
+    await shares.listen();
+    assert.ok(!read.includes(made.id), 'stopped: read no more');
   });
 });
 
@@ -721,32 +607,11 @@ test('review 3.5: a reply goes to a share this registry does not know (online fr
   assert.ok(!readFileSync(shares.REGISTRY, 'utf8').includes(new URLSearchParams(made.link.split('#')[1]).get('k')!), 'without its key');
 });
 
-test('review 3.6: a publisher key that cannot be read skips only the unregistrations, not the reading of comments', async () => {
-  const at = talkBoard('Broken'), read: string[] = [];
-  await withSupa({ read: async (id) => { read.push(id); return []; } }, async () => {
-    const made = await shares.createShare(at), key = readFileSync(KEY_FILE, 'utf8');
-    rmSync(KEY_FILE); mkdirSync(KEY_FILE); // neither read nor replaced
-    writeFileSync(FORGET, JSON.stringify(['a'.repeat(32)]));
-    const said = console.error;
-    console.error = () => {};
-    try { await shares.listen(); } finally { console.error = said; rmSync(KEY_FILE, { recursive: true }); writeFileSync(KEY_FILE, key); }
-    assert.ok(read.includes(made.id), 'its comments were read all the same');
-    await shares.listen();
-    assert.equal(readFileSync(FORGET, 'utf8'), '[]', 'and with the key back the unregistration goes');
-    await shares.stopShare(made.id);
-  });
-});
-
-test('review 3.7: a registration that lands after another server on this folder stopped the share is taken off again', async () => {
-  const at = talkBoard('Twice'), gone: string[] = [];
-  await withSupa({ register: async () => false, unregister: async (id) => { gone.push(id); return true; } }, async () => {
-    const made = await shares.createShare(at);
-    shares.supa.register = async () => { // the other server stops it, and unregisters it, while this one's registration is on its way
-      writeFileSync(shares.REGISTRY, JSON.stringify(registry().map((e) => (e.id === made.id ? { ...e, stopped: new Date().toISOString() } : e))));
-      return true;
-    };
-    await shares.listen();
-    assert.ok(gone.includes(made.id), 'unregistered once more, after the registration that came late');
-    assert.ok(!readFileSync(FORGET, 'utf8').includes(made.id));
-  });
+test('a share stopped twice (two clicks, or the same call again) stays stopped: not marked to stop again, no error left', async () => {
+  const at = talkBoard('Twice'), made = await shares.createShare(at);
+  assert.deepEqual(await shares.stopShare(made.id), { stopped: true });
+  assert.deepEqual(await shares.stopShare(made.id), { stopped: true }, 'asked again: the same answer');
+  const kept = JSON.parse(readFileSync(shares.REGISTRY, 'utf8')).find((e: { id: string }) => e.id === made.id);
+  assert.equal(kept.stop, undefined, 'not marked to stop again');
+  assert.equal(kept.lastError, undefined, 'and no error every minute');
 });

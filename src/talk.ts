@@ -2,8 +2,8 @@
 // sealed in the browser with the link's key (src/online.ts sealJson) and kept in a small Supabase table (server/
 // comments.sql), with the share's random id and the item's opaque ref, nothing else in clear. The Buildplan that shared it
 // reads its shares' messages every minute (server/comments.ts), opens them with the keys in its registry and puts each
-// on its card as the client's. Supabase takes and gives a share's messages only with its write token, which the link
-// gives (src/online.ts writeToken) and its Buildplan registered; each message is sealed to its share, item and kind. Its replies go back inside the share's own sealed file, never through Supabase: only
+// on its card as the client's. Supabase takes and gives a share's messages by its id alone (server/comments.sql): what
+// protects a message is its seal, to its share, item and kind, which only the link's key opens. Its replies go back inside the share's own sealed file, never through Supabase: only
 // whoever can push the shares repo can write one. "Opened" is a message too: once a visit, sealed, shown in the Share
 // dialog. Here: the messages' shapes and their checks; the calls to Supabase are in src/supabase.ts.
 import { A, O, S } from './proposal.ts';

@@ -14,12 +14,10 @@
 // as it was; after 24 hours of that it stops by itself.
 // `node server/shares.ts viewer` publishes the page that opens the links (npm run shares:viewer builds it first).
 // Since phase 19 the same loop takes the clients' comments onto the cards every minute (listen, server/comments.ts pull),
-// after telling Supabase which write token each share takes (connect), as this install's publisher: only a share
-// Supabase registered goes online with comments on, and one it no longer holds is registered again or goes on with
-// comments off. A share that stops is always taken off there too, asked until confirmed, and stays here as stopped.
-// `node server/shares.ts enrol` (npm run shares:enrol) enrols this install as a publisher, once.
-import { execFile, execSync } from 'node:child_process';
-import { createHash, randomUUID } from 'node:crypto';
+// of every share it has online. Supabase is told nothing about the shares: a message is protected by its seal alone
+// (server/comments.sql). A share that stops stays here as stopped, so a reply to it is refused.
+import { execFile } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -31,7 +29,7 @@ import { SEND, buildShare, buildViews, linkData, type ShareKind, type ViewKind }
 import { liveSearch } from '../src/dashboard.ts';
 import { HISTORY_MAX, SHARE_ID, diffShare, newKey, newShareId, seal, shareHash, unseal, type Online, type OnlineEntry } from '../src/online.ts';
 import { pull, withTalk, type Talk } from './comments.ts';
-import { Busy, SUPABASE_URL, read, register, unregister } from '../src/supabase.ts';
+import { read } from '../src/supabase.ts';
 
 export const REGISTRY = join(DIR, 'shares.json');
 export const CLONE = join(DIR, 'shares-repo');
@@ -85,10 +83,6 @@ export interface Entry {
   missingSince?: string;
   /** Since phase 19: the clients' messages read so far (the cursor) and when the client last opened the page (server/comments.ts). */
   talk?: Talk;
-  /** Supabase took its registration (connect): only then it goes online with comments on, and its messages are read. Gone when Supabase refuses it later. */
-  registered?: true;
-  /** Why its last registration did not go through, for the Share dialog ("Comments not connected: …"); tried again every minute. */
-  talkError?: string;
 }
 const readAll = (): Entry[] => (existsSync(REGISTRY) ? JSON.parse(readFileSync(REGISTRY, 'utf8')) : []);
 const writeAll = (all: Entry[]) => { mkdirSync(DIR, { recursive: true }); writeWhole(REGISTRY, JSON.stringify(all, null, 1)); };
@@ -101,7 +95,7 @@ function planOptions(e: Entry, board: Board | undefined): { lang: 'en' | 'it'; p
   return { lang: doc ? doc.lang ?? 'en' : e.options.lang, ...(prices && { prices: true as const }) };
 }
 const view = (e: Entry, board?: Board): OnlineEntry => ({
-  id: e.id, kind: e.kind, options: { ...e.options, ...(board && { prices: undefined, ...planOptions(e, board) }) }, created: e.created, lastPublished: e.lastPublished, lastError: e.lastError, link: linkOf(e), ...(e.stop && { stopping: true as const }), ...(e.talk?.opened && { opened: e.talk.opened }), ...(e.talk?.openedBy && { openedBy: e.talk.openedBy }), ...(e.talkError && { talkError: e.talkError }) });
+  id: e.id, kind: e.kind, options: { ...e.options, ...(board && { prices: undefined, ...planOptions(e, board) }) }, created: e.created, lastPublished: e.lastPublished, lastError: e.lastError, link: linkOf(e), ...(e.stop && { stopping: true as const }), ...(e.talk?.opened && { opened: e.talk.opened }), ...(e.talk?.openedBy && { openedBy: e.talk.openedBy }) });
 const localDay = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 
 /** A git message without the user:token@ of any URL in it: it goes to the registry, the app and the log. */
@@ -182,8 +176,7 @@ export function shareOf(e: Entry) {
     dashboard, dashboardFilter: e.options.whole ? undefined : liveSearch(board, e.options.filter ?? dashboard?.filter ?? {}),
   };
   const share = e.kind === 'bundle' ? buildViews(e.options.kinds ?? [], ws, board, o) : buildShare(e.kind, ws, board, o);
-  // Comments on (the items' refs, the replies) only once Supabase registered the share: without, the page shows no Comment.
-  return linkData(e.registered || talkOff() ? withTalk(share, e.id, e.key, board) : share);
+  return linkData(withTalk(share, e.id, e.key, board));
 }
 
 /**
@@ -303,7 +296,6 @@ async function round(viewer?: string) {
   if (viewer && failure) throw new Error(failure);
   if (viewer && lost) throw new Error('Another Buildplan published meanwhile: try again in a minute.');
   if (viewer) return;
-  let forgot = false;
   edit((list) => {
     for (let i = list.length - 1; i >= 0; i--) {
       const e = list[i], g = got.find((x) => x.e.id === e.id);
@@ -319,15 +311,12 @@ async function round(viewer?: string) {
       if (failure) { e.lastError = failure; continue; }
       if (!pushed) continue; // another process holds the lock or pushed first: the next round
       if (g.e.stop || g.gone) { // kept, as stopped: a reply to a comment written on it is refused from now (stoppedShares)
-        forget(e.id);
-        forgot = true;
         Object.assign(e, { stopped: at }, g.e.stop ? { key: '' } : { note: 'Its board or workspace could not be read for 24 hours, so sharing stopped by itself.' }); // Stop sharing: its key goes
         if (!g.e.stop) console.warn(`[buildplan shares] share ${e.id}: stopped, its board or workspace could not be read for 24 hours.`);
-        delete e.stop; delete e.lastError; delete e.lastHash; delete e.missingSince; delete e.talk; delete e.registered; delete e.talkError;
+        delete e.stop; delete e.lastError; delete e.lastHash; delete e.missingSince; delete e.talk;
       } else if (e.id in sent) { Object.assign(e, { lastHash: sent[e.id], lastPublished: at }); delete e.lastError; } // stopped meanwhile: deleted next round
     }
   });
-  if (forgot && !talkOff()) forgetGone().catch((e) => console.error('[buildplan comments]', e));
 }
 
 // ---------- One round at a time; when ----------
@@ -345,95 +334,22 @@ function soon(ms: number) {
   timer.unref?.();
 }
 
-/** The unit tests: no call to Supabase (src/talk.test.ts drives pull itself), and every share goes online with comments on. */
+/** The unit tests: no call to Supabase (src/talk.test.ts drives pull itself). */
 const talkOff = () => !!process.env.BUILDPLAN_NO_TALK;
 /** The calls to Supabase (src/supabase.ts): in one place, so src/shares.test.ts can stand in for it. */
-export const supa = { register, unregister, read };
+export const supa = { read };
 
-const PUBLISHER = join(DIR, 'shares-publisher.key'), SECRET = /^[A-Za-z0-9_-]{43}$/;
 /**
- * This install's publisher secret: 32 random bytes, made on first use, kept beside the registry and nowhere else (never
- * in the repo, a link, a shared file or GitHub). Supabase holds only its sha256, put there once by the database's owner
- * (npm run shares:enrol), and registers or unregisters a share only for whoever sends the secret (server/comments.sql).
- * Only ever a whole secret: a file that is empty or damaged is replaced by a new one (written beside, then renamed), which
- * Supabase does not know until `npm run shares:enrol` is run again; one that can be neither read nor replaced throws.
- */
-export function publisher(): string {
-  const kept = () => { try { return readFileSync(PUBLISHER, 'utf8').trim(); } catch { return ''; } };
-  if (!SECRET.test(kept())) {
-    if (existsSync(PUBLISHER)) console.warn('[buildplan comments] shares-publisher.key was empty or damaged: a new publisher key was made. Run "npm run shares:enrol" again.');
-    mkdirSync(DIR, { recursive: true });
-    const tmp = `${PUBLISHER}.${process.pid}.tmp`;
-    writeFileSync(tmp, newKey(), { mode: 0o600 });
-    try { renameSync(tmp, PUBLISHER); } finally { rmSync(tmp, { force: true }); }
-  }
-  const secret = kept(); // the file's, also when another process wrote it a moment ago
-  if (!SECRET.test(secret)) throw new Error('The publisher key (shares-publisher.key) could not be read or made.');
-  return secret;
-}
-
-/** The ids of stopped shares Supabase has not confirmed it unregistered: asked again every minute (forgetGone). */
-const FORGET = join(DIR, 'shares-forget.json');
-const toForget = (): string[] => { try { return JSON.parse(readFileSync(FORGET, 'utf8')); } catch { return []; } };
-
-const NOT_ENROLLED = 'this Buildplan is not enrolled as a publisher in Supabase. Run "npm run shares:enrol" once.';
-/**
- * Tell Supabase which write token each of these shares takes, so its page can send and read comments and no one without
- * the link can. Each entry is read from the registry again right before its call, and again once Supabase answered: one
- * stopped meanwhile (here, or by another server on this folder) is left out, or unregistered again.
- * Refused (this install is not enrolled) or failed: the entry is no longer `registered` and keeps why (`talkError`, shown
- * in the Share dialog), the share stays or goes online with comments off, and it is tried again the next minute. True
- * when what goes online changed: comments on, or off.
- */
-async function connect(ids: string[]): Promise<boolean> {
-  let news = false;
-  for (const id of ids) {
-    const e = readAll().find((x) => x.id === id);
-    if (!e || e.stop || e.stopped) continue;
-    let why: string | undefined;
-    try { if (!(await supa.register(id, e.key, publisher()))) why = NOT_ENROLLED; } catch (err) { why = (err as Error).message; }
-    const now = readAll().find((x) => x.id === id);
-    if (!now || now.stop || now.stopped) { forget(id); continue; } // stopped while Supabase answered: what landed there goes
-    if (why === now.talkError && !why === !!now.registered) continue; // as the registry says already
-    edit((all) => { const x = all.find((y) => y.id === id); if (!x) return; if (why) { x.talkError = why; delete x.registered; } else { x.registered = true; delete x.talkError; } });
-    if (why) console.warn(`[buildplan comments] share ${id}: comments not connected: ${why}`);
-    news ||= !why !== !!now.registered;
-  }
-  return news;
-}
-/** A share that stopped: its id is kept to unregister, whatever the registry believed (Supabase answers true for one it never had). */
-function forget(id: string) {
-  if (!talkOff()) writeWhole(FORGET, JSON.stringify([...new Set([...toForget(), id])]));
-}
-/**
- * The registrations and messages of the stopped shares leave Supabase: each id stays on the list until Supabase answers
- * true. Refused (not enrolled), offline or without a publisher key: the rest would get the same answer, so the next minute.
- */
-async function forgetGone() {
-  for (const id of toForget()) {
-    try { if (!(await supa.unregister(id, publisher()))) return; } catch { return; }
-    writeWhole(FORGET, JSON.stringify(toForget().filter((x) => x !== id)));
-  }
-}
-/**
- * Every minute: the shares this registry has online and not registered for comments yet are (connect), the stopped ones
- * unregistered (forgetGone), and the clients' messages of the registered ones put onto their cards (server/comments.ts
- * pull), each share's cursor and last opening kept in its entry. Whether a share is still registered is Supabase's to
- * say: a read it answers "not registered" has the share registered again, and refused, comments go off. One at a time;
- * offline, the next minute does it again.
+ * Every minute: the clients' messages of the shares this registry has online are put onto their cards (server/comments.ts
+ * pull), each share's cursor and last opening kept in its entry. One at a time; offline, the next minute does it again.
  * Never throws, a timer calls it: a registry that cannot be read is said in the log and read again the next minute.
  */
 let listening: Promise<void> | undefined;
 export function listen(): Promise<void> {
   if (talkOff()) return Promise.resolve();
   listening ??= (async () => {
-    const on = () => readAll().filter((e) => !e.stop && !e.stopped);
-    if (await connect(on().filter((e) => !e.registered).map((e) => e.id))) soon(0);
-    await forgetGone();
-    const lost: string[] = []; // registered here, not there any more (Supabase says, at the read): asked again, once
-    const next = await pull(on().filter((e) => e.registered), (id, ...more) => supa.read(id, ...more).catch((err) => { if (err instanceof Busy) lost.push(id); throw err; }));
+    const next = await pull(readAll().filter((e) => !e.stop && !e.stopped), supa.read);
     if (Object.keys(next).length) edit((all) => { for (const e of all) if (next[e.id]) e.talk = next[e.id]; });
-    if (await connect(lost)) soon(0);
   })().catch((e) => console.error('[buildplan comments]', e)).finally(() => { listening = undefined; });
   return listening;
 }
@@ -493,9 +409,6 @@ export async function createShare(body: Record<string, unknown>): Promise<Online
   };
   if (!shareOf(e)) throw new Error('Its board was deleted.'); // a missing board or Dashboard view says so now, before anything is kept
   edit((all) => all.push(e));
-  // Registered for comments before it goes online, when Supabase answers within 5 s; refused, offline or slower, it goes
-  // online now with comments off, and with them on at the round after Supabase said yes.
-  if (!talkOff()) await Promise.race([connect([e.id]).catch((err) => console.error('[buildplan comments]', err)), new Promise((r) => setTimeout(r, 5_000).unref())]);
   await enqueue();
   return listShares(ws, board).find((x) => x.id === e.id)!;
 }
@@ -515,8 +428,8 @@ export async function updateShare(id: string): Promise<OnlineEntry & { changed: 
 }
 /** Stop sharing: the file is left out of the next push and the entry stays as stopped, without its key. Offline, it stays marked and stops once a push works. */
 export async function stopShare(id: string): Promise<{ stopped: boolean; error?: string }> {
-  entry(id);
-  edit((all) => { const e = all.find((x) => x.id === id); if (e) e.stop = true; });
+  if (entry(id).stopped) return { stopped: true }; // stopped before: asked again, the same answer, and nothing marked
+  edit((all) => { const e = all.find((x) => x.id === id); if (e && !e.stopped) e.stop = true; });
   await enqueue();
   const left = readAll().find((x) => x.id === id && !x.stopped);
   return left ? { stopped: false, error: left.lastError } : { stopped: true };
@@ -531,19 +444,4 @@ const asked = process.argv[1]?.replace(/\\/g, '/').endsWith('server/shares.ts') 
 if (asked === 'viewer') {
   await publishViewer();
   console.log(`Viewer published: ${SHARE_BASE}`);
-}
-// npm run shares:enrol, once per install: this publisher's hash into buildplan.publishers, by one INSERT run through the
-// Supabase CLI as it is signed in on this computer (the project's owner). The secret stays in its file; no key is used.
-if (asked === 'enrol') {
-  const hash = createHash('sha256').update(publisher()).digest('hex'), project = new URL(SUPABASE_URL).hostname.split('.')[0];
-  const sql = `insert into buildplan.publishers (hash) values ('${hash}') on conflict do nothing;`;
-  const dir = mkdtempSync(join(tmpdir(), 'buildplan-enrol-')), file = join(dir, 'enrol.sql');
-  writeFileSync(file, sql);
-  try {
-    execSync(`npx supabase db query --remote=${project} --yes -f "${file}"`, { cwd: dir, stdio: ['ignore', 'ignore', 'inherit'], windowsHide: true }); // in a folder of its own: the CLI leaves its notes there
-    console.log(`Enrolled: this Buildplan is a publisher of ${project} (hash ${hash.slice(0, 8)}…). Its online shares take comments within a minute.`);
-  } catch {
-    console.error(`Not enrolled. Sign in to the Supabase CLI as the project's owner (npx supabase login) and run this again, or run this line in the project's SQL editor:\n${sql}`);
-    process.exitCode = 1;
-  } finally { rmSync(dir, { recursive: true, force: true }); }
 }

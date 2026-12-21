@@ -15,7 +15,7 @@ import { isShareLink, shareLang, shareTitle, viewInHash } from './share.ts';
 import { ONLINE_TEXT, SHARE_ID, WrongKey, unseal, type Online } from './online.ts';
 import { PLAN_TEXT, type Lang } from './plan.ts';
 import { TalkTo, readName, type Said } from './Talk.tsx';
-import { Busy, TooMany, open, read, send } from './supabase.ts';
+import { TooMany, open, read, send } from './supabase.ts';
 import './styles.css';
 
 type Problem = 'noKey' | 'wrongKey' | 'stopped' | 'offline' | 'bad';
@@ -130,7 +130,7 @@ function OnlinePage({ hash }: { hash: string }) {
     ...replies.filter((r) => r.ref === ref).map((r) => ({ at: r.at, by: r.by, text: r.text, team: true })),
   ].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
   const post = async (ref: string, name: string, text: string) => {
-    try { await send(id, key, 'comment', ref, { name, text }); await readTalk(); return '' as const; } catch (e) { return e instanceof TooMany ? 'tooMany' as const : e instanceof Busy ? 'busy' as const : 'failed' as const; }
+    try { await send(id, key, 'comment', ref, { name, text }); await readTalk(); return '' as const; } catch (e) { return e instanceof TooMany ? 'tooMany' as const : 'failed' as const; }
   };
   return (
     <TalkTo value={{ lang, thread, post }}>
