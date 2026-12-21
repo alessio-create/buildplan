@@ -186,13 +186,18 @@ export default function Kanban({ ws, board, title, open, find, onFind, onOp, onM
     };
     // Scrolling: the wheel goes up and down only (Alessio); a trackpad's sideways swipe and Shift + wheel move the board
     // sideways, over a card too (kanban.css lets them pass the columns). Nothing to do here.
-    edges();
+    // The same up and down, in each column: its list fades where more cards lie past its top or its foot.
+    const lists = [...el.querySelectorAll<HTMLElement>('.kb-cards')];
+    const ends = () => { for (const l of lists) { l.toggleAttribute('data-more-up', l.scrollTop > 1); l.toggleAttribute('data-more-down', l.scrollTop + l.clientHeight < l.scrollHeight - 1); } };
+    edges(); ends();
     el.addEventListener('scroll', edges, { passive: true });
-    const seen = new ResizeObserver(edges);
+    for (const l of lists) l.addEventListener('scroll', ends, { passive: true });
+    const seen = new ResizeObserver(() => { edges(); ends(); });
     seen.observe(el);
     for (const c of el.children) seen.observe(c);
-    return () => { el.removeEventListener('scroll', edges); seen.disconnect(); };
-  }, [columns.length, matched]);
+    for (const l of lists) { seen.observe(l); for (const c of l.children) seen.observe(c); }
+    return () => { el.removeEventListener('scroll', edges); for (const l of lists) l.removeEventListener('scroll', ends); seen.disconnect(); };
+  }, [columns.length, matched, board.cards.length]);
   /** A place among a column's shown cards as a place among all its cards (some hidden by the find bar): before the same card, or right after the last shown one. */
   const realIndex = (columnId: string, at: number, moving: string) => {
     const all = cardsIn(board, columnId).filter((c) => c.id !== moving);
