@@ -615,3 +615,35 @@ test('a share stopped twice (two clicks, or the same call again) stays stopped: 
   assert.equal(kept.stop, undefined, 'not marked to stop again');
   assert.equal(kept.lastError, undefined, 'and no error every minute');
 });
+
+test('PR #35 review, finding 4: a Gantt share online from before bars carried `done` republishes with no line in What changed; a bar done later is said', async () => {
+  const { seal } = await import('./online.ts');
+  const w = store.createWorkspace('Rossi prima');
+  const b = store.createBoard(w.id, 'Sito prima');
+  store.changeBoard(w.id, b.id, { kind: 'start', start: '2027-01-11' });
+  store.changeBoard(w.id, b.id, { kind: 'addCard', columnId: b.columns[1].id, title: 'Home', id: 'cardold001' });
+  store.changeBoard(w.id, b.id, { kind: 'card', cardId: 'cardold001', hours: 8, days: 2 });
+  const made = await shares.createShare({ ws: w.id, board: b.id, kind: 'gantt', lang: 'en', withBoard: true });
+  const key = new URLSearchParams(made.link.split('#')[1]).get('k')!;
+  const read = async () => unseal(JSON.parse(git(remote, 'show', `main:s/${made.id}.json`)), key);
+  const done = async () => { const s = (await read()).share; return s.kind === 'gantt' ? s.phases[0].bars[0].done : null; };
+  // as it was online before this version: the same file with no `done` on its bars, and the hash of that in the registry
+  const on = await read();
+  assert.ok(on.share.kind === 'gantt' && on.share.phases[0].bars[0].done === false);
+  const old = { ...on, share: { ...on.share, phases: on.share.phases.map((f) => ({ ...f, bars: f.bars.map(({ done: _, ...bar }) => bar) })) } };
+  const other = join(home, `old-${Date.now()}`);
+  git(home, 'clone', '-q', remote, other);
+  writeFileSync(join(other, 's', `${made.id}.json`), JSON.stringify(await seal(old, key)));
+  git(other, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-am', 'update');
+  git(other, 'push', '-q', 'origin', 'HEAD:main');
+  writeFileSync(shares.REGISTRY, JSON.stringify(JSON.parse(readFileSync(shares.REGISTRY, 'utf8')).map((e: { id: string; lastHash?: string }) => (e.id === made.id ? { ...e, lastHash: 'before-done' } : e))));
+  assert.equal(await done(), undefined, 'online as before');
+
+  assert.equal((await shares.updateShare(made.id)).changed, true, 'the new field goes online');
+  assert.equal(await done(), false);
+  assert.deepEqual((await read()).history.map((h) => h.changes), [[]], 'and adds no line: only "First shared", as it was');
+  store.changeBoard(w.id, b.id, { kind: 'card', cardId: 'cardold001', columnId: b.columns.find((c) => c.name === 'Staging')!.id });
+  assert.equal((await shares.updateShare(made.id)).changed, true);
+  assert.deepEqual((await read()).history.map((h) => h.changes), [['Home is done'], []]);
+  await shares.stopShare(made.id);
+});

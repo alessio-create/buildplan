@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { applyOp, newBoard, newWorkspace, type Board, type Workspace } from './model.ts';
-import { buildShare, buildViews, linkData, type BundleShare, type ViewKind } from './share.ts';
+import { buildShare, buildViews, linkData, type BundleShare, type Share, type ViewKind } from './share.ts';
 import { WrongKey, diffShare, newKey, newShareId, seal, shareHash, unseal } from './online.ts';
 
 /** A board whose every name is a SECRET word: none may show in a sealed file. */
@@ -186,4 +186,23 @@ test('what changed in a bundle: each view\'s lines after its name; a day later a
   assert.equal(await shareHash(s), await shareHash(dayAfter), 'its views\' days left out too');
   assert.deepEqual(diffShare(s, dayAfter), []);
   assert.notEqual(await shareHash(s), await shareHash(bundle(later, later.boards[0])));
+});
+
+test('PR #35 review, findings 3 and 4: a Gantt bar that becomes done is said; a share from before `done` says nothing of it', () => {
+  const { ws, b } = seeded();
+  const staging = (x: Board) => x.columns.find((c) => c.name === 'Staging')!.id;
+  const done = after(ws, (x) => applyOp(x, { kind: 'card', cardId: 'card0001', columnId: staging(x) }));
+  const was = share('gantt', ws, b), now = share('gantt', done, done.boards[0]);
+  assert.deepEqual(diffShare(was, now), ['SECRETCARD Login is done']);
+  assert.deepEqual(diffShare(now, was), ['Other details updated'], 'back to not done: no sentence of its own');
+  // a share published before bars carried `done`: the field appearing is not a change, alone or beside a real one
+  const old = <T extends Share>(s: T): T => (s.kind === 'gantt' ? { ...s, phases: s.phases.map((f) => ({ ...f, bars: f.bars.map(({ done: _, ...bar }) => bar) })) } : s);
+  assert.deepEqual(diffShare(old(was), was), []);
+  assert.deepEqual(diffShare(old(was), now), [], 'done already when the field came: not said either');
+  const longer = after(ws, (x) => applyOp(x, { kind: 'card', cardId: 'card0003', days: 5 }));
+  assert.deepEqual(diffShare(old(was), share('gantt', longer, longer.boards[0])), ['Testi del cliente: 11 Jan to 15 Jan, was 11 Jan to 12 Jan']);
+  // in a bundle too
+  const views = (w: Workspace, o = false) => { const s = linkData(buildViews(['gantt', 'board'], w, w.boards[0], opts(w.boards[0]))); return o && s.kind === 'bundle' ? { ...s, views: s.views.map(old) } : s; };
+  assert.deepEqual(diffShare(views(ws, true), views(ws)), []);
+  assert.ok(diffShare(views(ws), views(done)).includes('Timeline · SECRETCARD Login is done'));
 });

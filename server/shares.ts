@@ -252,9 +252,10 @@ async function round(viewer?: string) {
         if (e.stop || gone) { drop.push(path); continue; }
         if (!share || (!work && was)) continue; // cannot be read now, or as it is online: left as it is
         const prev = was ? await unseal(JSON.parse(await git('cat-file', 'blob', `${tip}:${path}`)), e.key).catch(() => null) : null;
+        // Nothing to say (a Gantt from before `done`, sent again with it): no line, since an empty one reads "First shared".
         const changes = prev ? diffShare(prev.share, share) : [];
         // Only a reply to the client or the items' refs changed (phase 19): no new version in "What changed".
-        const history: Online['history'] = prev ? (changes.length ? [{ at, changes }, ...prev.history] : prev.history) : [{ at, changes: [] }];
+        const history: Online['history'] = !prev ? [{ at, changes }] : changes.length ? [{ at, changes }, ...prev.history] : prev.history;
         write(path, JSON.stringify(await seal({ share, history: history.slice(0, HISTORY_MAX) }, e.key)));
         sent[e.id] = hash!;
       }

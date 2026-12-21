@@ -31,12 +31,13 @@
 .gantt .gt-name:hover { background: var(--hover); }
 .gantt .gt-dates { display: none; }
 .gantt .gt-track { position: relative; height: 28px; }
+/* The bar holds its parts (.gt-seg, below): --c the phase's colour toward white, 5.2:1 at least on the canvas for the
+   outline (3:1 needed) and under the canvas-black figures of a filled part (4.5:1 needed). */
 .gantt .gt-bar {
-  position: absolute; top: 5px; bottom: 5px; min-width: 8px; padding: 0; border: 0; border-radius: 5px; cursor: pointer;
-  background: color-mix(in oklab, var(--a) 85%, white);
+  position: absolute; top: 5px; bottom: 5px; min-width: 8px; padding: 0; border: 0; border-radius: 5px; cursor: pointer; background: transparent;
+  --c: color-mix(in oklab, var(--a) 85%, white);
 }
-.gantt .gt-bar:hover { filter: brightness(1.08); }
-.gantt .gt-bar.yours { background: transparent; border: 1.5px dashed var(--muted); }
+.gantt .gt-bar:hover { filter: brightness(1.1); }
 .gantt .gt-bar.dragging { outline: 1px solid var(--text); outline-offset: 2px; }
 /* The right end: a 10px grip, wider to the touch, the column cursor that says "drag sideways". */
 .gantt .gt-handle { position: absolute; top: -4px; bottom: -4px; right: -5px; width: 12px; cursor: ew-resize; touch-action: none; }
@@ -47,8 +48,11 @@
   background: var(--text); color: var(--bg); font: 600 11px/18px 'JetBrains Mono Variable', ui-monospace, monospace;
 }
 .gantt .gt-legend { display: flex; gap: 16px; margin: 14px 0 0 276px; font-size: 12.5px; color: var(--muted); }
-.gantt .gt-legend i { display: inline-block; width: 18px; height: 10px; margin-right: 6px; border-radius: 3px; background: var(--muted); }
-.gantt .gt-legend i.yours { background: transparent; border: 1.5px dashed var(--muted); }
+.gantt .gt-legend { flex-wrap: wrap; }
+.gantt .gt-legend i { display: inline-block; box-sizing: border-box; width: 18px; height: 10px; margin-right: 6px; border: 1.5px solid var(--muted); border-radius: 3px; vertical-align: -1px; }
+.gantt .gt-legend i.done { background: var(--muted); }
+.gantt .gt-legend i.doing { background: linear-gradient(to right, var(--muted) 50%, transparent 50%); }
+.gantt .gt-legend i.yours { border-style: dashed; }
 
 /* A phone: no chart squeezed to 300px, but each card with its dates in words. */
 @media (max-width: 640px) {
@@ -58,6 +62,10 @@
   .gantt .gt-phase { gap: 2px; padding-top: 10px; }
   .gantt .gt-name { height: auto; padding: 0; font-size: 14px; font-weight: 600; white-space: normal; }
   .gantt .gt-dates { display: block; font: 500 11.5px 'JetBrains Mono Variable', ui-monospace, monospace; color: var(--muted); }
+  /* done, to do, in progress in words, before the dates: done in the text ink, with a tick */
+  .gantt .gt-state { font-weight: 600; }
+  .gantt .gt-state.done, .gantt .gt-state.doing { color: var(--text); }
+  .gantt .gt-state.done::before { content: '✓ '; }
   .gantt .gt-legend { display: none; }
 }
 .gt-nodays .gt-nodays-n { display: inline-flex; align-items: center; gap: 6px; }
@@ -65,22 +73,25 @@
 .gt-nodays .gt-nodays-words { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 @media (max-width: 720px) { .gt-nodays .gt-nodays-words { position: static; width: auto; height: auto; overflow: visible; clip-path: none; margin-left: -2px; } }
 
-/* Hours (phase 20): the switch in the chart's top left corner; each bar split by month, the fill one blue by how many
-   hours (--h, GanttView HEAT), ≈ hours a tinted outline; month lines under the tracks; the totals a month at the foot. */
-.gantt .gt-hours-on { display: inline-flex; align-items: center; gap: 8px; justify-self: start; height: 26px; padding-left: 16px; font-size: 12.5px; color: var(--muted); cursor: pointer; }
-.gantt .gt-hours-on:has(:checked), .gantt .gt-hours-on:hover { color: var(--text); }
+/* Hours (phase 20), on every bar: each bar a part per calendar month with its hours there; month lines under the tracks;
+   the totals a month at the foot. Colour says what is done: a part is an outline in the phase's colour (to do), with a
+   fill (.gt-fill) over what is done, the whole of it or up to today; the same figure sits in both, Chalk on the canvas
+   and canvas black on the fill, so it reads across the edge. The client's: dashed Ink Muted, the fill a grey. */
 .gantt .gt-month { position: absolute; top: 0; bottom: 0; width: 0; border-left: 1px solid var(--line-strong); }
-.gantt .gt-bar.split { background: transparent; }
-.gantt .gt-bar.split:hover { filter: brightness(1.1); }
 .gantt .gt-seg {
-  position: absolute; top: 0; bottom: 0; display: flex; align-items: center; min-width: 4px; padding: 0 6px; overflow: hidden; border-radius: 4px;
-  background: var(--h); color: var(--bg); container-type: inline-size;
+  position: absolute; top: 0; bottom: 0; box-sizing: border-box; display: flex; align-items: center; min-width: 4px; overflow: hidden;
+  border: 1.5px solid var(--c); border-radius: 4px; color: var(--text); container-type: inline-size;
 }
-/* an approximation: one fixed tone whatever its hours, the legend's, set apart from the scale and from the white focus ring */
-.gantt .gt-seg.approx { background: color-mix(in oklab, #519ced 28%, var(--bg)); box-shadow: inset 0 0 0 1.5px #519ced; color: var(--text); }
+/* the room around the figure is the figure's, not the part's: a part of one day is as wide as its day (4px at least) */
+.gantt .gt-seg > b { padding: 0 5px; }
+/* inside the part's border, which is its colour: the figure at the same 5px as the one under it */
+.gantt .gt-fill { position: absolute; top: 0; bottom: 0; left: 0; box-sizing: border-box; display: flex; align-items: center; padding-left: 5px; overflow: hidden; background: var(--c); color: var(--bg); font-style: normal; }
+/* the client's: #8a8a8a dashed (5.6:1); done, its fill 70% of it on the canvas (3.1:1 on the canvas, Chalk 5.3:1 on it) */
+.gantt .gt-bar.yours .gt-seg { border: 1.5px dashed var(--muted); }
+.gantt .gt-bar.yours .gt-fill { background: color-mix(in oklab, var(--muted) 70%, var(--bg)); color: var(--text); }
 .gantt .gt-seg b { font: 600 11px/1 'JetBrains Mono Variable', ui-monospace, monospace; white-space: nowrap; }
-/* a month too short for its figure keeps only its colour: the figure is in its title and the bar's label */
-@container (max-width: 30px) { .gantt .gt-seg b { visibility: hidden; } }
+/* a month too short for its figure keeps only its outline or fill: the figure is in its title and the bar's label */
+@container (max-width: 40px) { .gantt .gt-seg b { visibility: hidden; } }
 /* beside the bar, as the drag readout is: a short bar has no room inside */
 .gantt .gt-nohours { position: absolute; left: calc(100% + 8px); top: 50%; transform: translateY(-50%); white-space: nowrap; font: 500 11px/1 'JetBrains Mono Variable', ui-monospace, monospace; color: var(--muted); }
 .gantt .gt-totals { min-height: 40px; margin-top: 10px; border-top: 1px solid var(--line); }
@@ -91,14 +102,8 @@
   border-left: 1px solid var(--line-strong); font: 600 12px/1 'JetBrains Mono Variable', ui-monospace, monospace; color: var(--text);
 }
 .gantt .gt-total small { font-weight: 500; font-size: 11px; color: var(--muted); }
-.gantt .gt-heat { flex-wrap: wrap; align-items: center; }
-.gantt .gt-heat .gt-steps { display: inline-flex; align-items: center; gap: 2px; }
-.gantt .gt-heat .gt-steps i { width: 16px; margin: 0; border-radius: 2px; }
-.gantt .gt-heat .gt-steps small { margin: 0 6px; font: 500 11px 'JetBrains Mono Variable', ui-monospace, monospace; }
-.gantt .gt-legend i.approx { background: color-mix(in oklab, #519ced 28%, var(--bg)); box-shadow: inset 0 0 0 1.5px #519ced; }
 @media (max-width: 640px) {
   .gantt .gt-totals { padding-top: 10px; }
   .gantt .gt-totals-name { padding: 0; font-size: 12px; }
-  .gantt .gt-axisrow { padding: 8px 0 4px; }
-  .gantt .gt-hours-on { padding-left: 0; }
+  .gantt .gt-axisrow { display: none; }
 }

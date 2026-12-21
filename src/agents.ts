@@ -70,7 +70,10 @@ export function agentsOn(card: { activity?: { by: string; at: string; agent?: st
 export function signsAsAgent(name: unknown): boolean {
   if (typeof name !== 'string') return false;
   const n = name.trim().replace(/\s+/g, ' ').toLowerCase();
-  return Object.values(AGENTS).some((a) => a.name.toLowerCase() === n) || /·\s*agent$/.test(n);
+  // An agent's name alone, or with something tacked on ("Codex (ChatGPT)", "Claude - bot"): an agent signs through the MCP
+  // server, which knows it and gives its mark; a name typed into the app's API would show no mark at all.
+  const tail = /^\s*[([{·:|/-]/;
+  return Object.values(AGENTS).some((a) => { const k = a.name.toLowerCase(); return n === k || (n.startsWith(k) && tail.test(n.slice(k.length))); }) || /·\s*agent$/.test(n);
 }
 
 /** One MCP client that connected to this computer's Buildplan, kept in ~/.buildplan/agents.json (server/store.ts seeAgent). */

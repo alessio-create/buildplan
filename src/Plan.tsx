@@ -22,7 +22,7 @@ const DAY = 86400000;
 const dayN = (iso: string) => Date.parse(`${iso}T00:00:00Z`) / DAY;
 const short = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
 
-type Bar = { title: string; start: string; last: string; yours: boolean; ref?: string };
+type Bar = { title: string; start: string; last: string; yours: boolean; done?: boolean; ref?: string }; // done: only a Gantt share's bars say it
 /**
  * A timeline: a label and a bar per row on one scale, in groups (a phase's name and dot over its bars; a group with no
  * name: its bars alone, in its colour). The proposal's, the Gantt share's and the plan's (one row per phase).
@@ -39,7 +39,8 @@ export function Gantt({ groups, lang, asks }: { groups: { name?: string; color?:
   const step = Math.ceil(mondays.length / 7);
   const ticks = mondays.filter((_, i) => i % step === 0).filter((n) => (n - from) / span < 0.92);
   const any = (yours: boolean) => rows.some((t) => t.yours === yours);
-  const T = lang === 'it' ? { ours: 'Lavoro nostro', yours: 'A cura vostra' } : { ours: 'Our work', yours: 'Your activities' };
+  const T = lang === 'it' ? { ours: 'Lavoro nostro', yours: 'A cura vostra', done: 'Fatto', todo: 'Da fare' } : { ours: 'Our work', yours: 'Your activities', done: 'Done', todo: 'To do' };
+  const states = rows.some((t) => t.done !== undefined); // a Gantt shared since the bars say what is done: filled done, outlined to do
   return (
     <div className={`pp-gantt${asks ? ' asks' : ''}`}>
       <div className="pp-g-row pp-g-axisrow"><span /><div className="pp-g-axis">
@@ -58,8 +59,8 @@ export function Gantt({ groups, lang, asks }: { groups: { name?: string; color?:
           {g.bars.map((t, j) => (
             <div key={j} className="pp-g-row">
               <span title={t.title}>{t.title}</span>
-              <div className="pp-g-track" title={`${dayText(t.start, lang)} - ${dayText(t.last, lang)}`}>
-                <i className={`pp-g-bar${t.yours ? ' yours' : ''}`} style={{ left: at(dayN(t.start)), width: `${((dayN(t.last) + 1 - dayN(t.start)) / span) * 100}%` }} />
+              <div className="pp-g-track" title={`${dayText(t.start, lang)} - ${dayText(t.last, lang)}${t.done === undefined ? '' : `, ${t.done ? T.done : T.todo}`}`}>
+                <i className={`pp-g-bar${t.yours ? ' yours' : ''}${t.done === false ? ' todo' : t.done ? ' done' : ''}`} style={{ left: at(dayN(t.start)), width: `${((dayN(t.last) + 1 - dayN(t.start)) / span) * 100}%` }} />
               </div>
               {asks && <Ask icon end about={{ lang, view: asks, item: t.title, start: t.start, last: t.last }} />}
               {asks && <Talk icon item={t.ref} title={t.title} />}
@@ -67,7 +68,9 @@ export function Gantt({ groups, lang, asks }: { groups: { name?: string; color?:
           ))}
         </div>
       ))}
-      {any(true) && (
+      {states ? (
+        <p className="pp-g-legend"><span><i />{T.done}</span><span><i className="todo" />{T.todo}</span>{any(true) && <span><i className="yours" />{T.yours}</span>}</p>
+      ) : any(true) && (
         <p className="pp-g-legend">{any(false) && <span><i />{T.ours}</span>}<span><i className="yours" />{T.yours}</span></p>
       )}
     </div>
