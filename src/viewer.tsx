@@ -3,14 +3,19 @@
 //   here with the key (which never leaves this browser), checked by its kind's sanitizer, and shown with "What changed";
 // - #share=, and the older #proposal= and #plan=: a share carried whole in the link (SharePage);
 // - a share of several views opens on its first tab, or on the one after &v= (the client's last pick, kept in the address);
-// - anything else: a line saying what this page is. Nothing else is read, and nothing is sent anywhere.
-import { StrictMode, useCallback, useEffect, useState } from 'react';
+// - anything else: a line saying what this page is.
+// Since phase 19 an online share also reads its comments from Supabase and lets the client comment on an item (src/Talk.tsx),
+// and says once a visit that it was opened; all of it sealed here with the link's key (src/supabase.ts). Nothing else is
+// sent anywhere, and a snapshot link sends nothing at all.
+import { StrictMode, useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { FileText, RotateCw } from 'lucide-react';
 import { SharePage, Shared, withView } from './Proposal.tsx';
 import { isShareLink, shareLang, shareTitle, viewInHash } from './share.ts';
 import { ONLINE_TEXT, SHARE_ID, WrongKey, unseal, type Online } from './online.ts';
 import { PLAN_TEXT, type Lang } from './plan.ts';
+import { TalkTo, readName, type Said } from './Talk.tsx';
+import { Busy, TooMany, open, read, send } from './supabase.ts';
 import './styles.css';
 
 type Problem = 'noKey' | 'wrongKey' | 'stopped' | 'offline' | 'bad';
@@ -74,14 +79,39 @@ function OnlinePage({ hash }: { hash: string }) {
   const id = q.get('s') ?? '', key = q.get('k') ?? '';
   const [got, setGot] = useState<Online | Problem | null>(null);
   // Once shown, a share stays on screen when a later read fails (offline for a moment); only a stop takes it away.
-  const read = useCallback(() => load(id, key).then((r) => setGot((was) => (typeof r === 'string' && r !== 'stopped' && was && typeof was !== 'string' ? was : r))), [id, key]);
-  useEffect(() => {
-    read();
-    const again = () => { if (document.visibilityState === 'visible') read(); };
-    document.addEventListener('visibilitychange', again);
-    return () => document.removeEventListener('visibilitychange', again);
-  }, [read]);
+  const reread = useCallback(() => load(id, key).then((r) => setGot((was) => (typeof r === 'string' && r !== 'stopped' && was && typeof was !== 'string' ? was : r))), [id, key]);
+  // The clients' comments on this share, opened here; one its key does not open is left out. Offline: as they were.
+  const [talk, setTalk] = useState<{ ref: string; said: Said }[]>([]);
+  const reads = useRef(0);
+  const readTalk = useCallback(async () => {
+    const mine = ++reads.current;
+    try {
+      const out: { ref: string; said: Said }[] = [];
+      for (const row of await read(id)) {
+        const said = row.kind === 'comment' ? await open(row, key) : null;
+        if (said) out.push({ ref: row.item, said: { at: row.at, by: said.name, text: said.text, team: false } });
+      }
+      if (mine === reads.current) setTalk(out); // an older read finishing late never replaces a newer one
+    } catch { /* offline */ }
+  }, [id, key]);
   const s = got && typeof got !== 'string' ? got.share : null;
+  useEffect(() => {
+    reread();
+    const again = () => { if (document.visibilityState === 'visible') { reread(); if (s) readTalk(); } };
+    document.addEventListener('visibilitychange', again);
+    // A reply or a new comment shows within a minute while the page is open.
+    const t = setInterval(again, 60_000);
+    return () => { document.removeEventListener('visibilitychange', again); clearInterval(t); };
+  }, [reread, readTalk, !!s]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Once the share opens: its comments, and "opened" once a visit (this tab), sealed.
+  useEffect(() => {
+    if (!s) return;
+    readTalk();
+    const seen = `buildplan:opened:${id}`;
+    try { if (sessionStorage.getItem(seen)) return; sessionStorage.setItem(seen, '1'); } catch { return; }
+    const name = readName();
+    send(id, key, 'opened', '', name ? { name } : {}).catch(() => { /* only a record: never in the client's way */ });
+  }, [!!s]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!s) return;
     document.documentElement.lang = shareLang(s);
@@ -90,11 +120,20 @@ function OnlinePage({ hash }: { hash: string }) {
   if (!got) return null;
   if (typeof got === 'string') {
     const T = ONLINE_TEXT[browserLang()];
-    return <Message text={got === 'bad' ? PLAN_TEXT[browserLang()].bad : T[got]} onRetry={got === 'offline' || got === 'stopped' ? read : undefined} retry={T.retry} />;
+    return <Message text={got === 'bad' ? PLAN_TEXT[browserLang()].bad : T[got]} onRetry={got === 'offline' || got === 'stopped' ? reread : undefined} retry={T.retry} />;
   }
   const lang = shareLang(got.share), T = ONLINE_TEXT[lang];
   const at = got.history[0]?.at;
+  const replies = got.share.replies ?? [];
+  const thread = (ref: string): Said[] => [
+    ...talk.filter((x) => x.ref === ref).map((x) => x.said),
+    ...replies.filter((r) => r.ref === ref).map((r) => ({ at: r.at, by: r.by, text: r.text, team: true })),
+  ].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+  const post = async (ref: string, name: string, text: string) => {
+    try { await send(id, key, 'comment', ref, { name, text }); await readTalk(); return '' as const; } catch (e) { return e instanceof TooMany ? 'tooMany' as const : e instanceof Busy ? 'busy' as const : 'failed' as const; }
+  };
   return (
+    <TalkTo value={{ lang, thread, post }}>
     <div className="pp-page">
       <Shared s={got.share} open={viewInHash(hash)} onPick={(k) => history.replaceState(null, '', withView(location.hash, k))}
         stamp={at && <>{T.updated} <time dateTime={at}>{when(at, lang)}</time></>}
@@ -102,6 +141,7 @@ function OnlinePage({ hash }: { hash: string }) {
         <Changes history={got.history} lang={lang} />
       </Shared>
     </div>
+    </TalkTo>
   );
 }
 

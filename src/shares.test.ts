@@ -25,6 +25,7 @@ git(seed, 'push', '-q', 'origin', 'HEAD:main');
 
 process.env.BUILDPLAN_HOME = join(home, 'bp');
 process.env.BUILDPLAN_SHARES_REPO = remote;
+process.env.BUILDPLAN_NO_TALK = '1';
 const store = await import('../server/store.ts');
 const shares = await import('../server/shares.ts');
 const { unseal } = await import('./online.ts');
@@ -495,5 +496,31 @@ test('phase 18: a change of the workspace\'s contact publishes a new version car
   store.contactWorkspace(w.id, null);
   assert.equal((await shares.updateShare(made.id)).changed, true);
   assert.equal((await read()).contact, undefined, 'cleared: no button on the page');
+  await shares.stopShare(made.id);
+});
+
+test('phase 19: only a Reply to client goes online, in the sealed file, on its item\'s ref; it adds no version to What changed', async () => {
+  const w = store.createWorkspace('Talk Rossi');
+  const b = store.createBoard(w.id, 'Talk board');
+  store.changeBoard(w.id, b.id, { kind: 'addCard', columnId: b.columns[1].id, title: 'Talk card', id: 'cardtalk01' });
+  store.changeBoard(w.id, b.id, { kind: 'card', cardId: 'cardtalk01', hours: 8 });
+  const made = await shares.createShare({ ws: w.id, board: b.id, kinds: ['plan', 'board', 'gantt'], lang: 'en', withBoard: true });
+  const key = new URLSearchParams(made.link.split('#')[1]).get('k')!;
+  const file = () => git(remote, 'show', `main:s/${made.id}.json`);
+  const read = async () => unseal(JSON.parse(file()), key);
+  const { itemRef } = await import('../server/comments.ts');
+  const ref = itemRef(key, 'cardtalk01');
+  const first = await read();
+  assert.ok(first.share.kind === 'bundle' && first.share.views.every((v) => JSON.stringify(v).includes(ref)), 'the card carries its ref in every view');
+  assert.ok(!JSON.stringify(first.share).includes('cardtalk01'), 'never the card id');
+  store.changeBoard(w.id, b.id, { kind: 'addComment', cardId: 'cardtalk01', author: 'Alessio', text: 'INTERNALNOTE not for the client' });
+  assert.equal((await shares.updateShare(made.id)).changed, false, 'an internal comment changes nothing online');
+  store.changeBoard(w.id, b.id, { kind: 'addComment', cardId: 'cardtalk01', author: 'Alessio', text: 'Yes, by Friday.', toClient: true });
+  assert.equal((await shares.updateShare(made.id)).changed, true, 'a reply to the client: a new version');
+  const now = await read();
+  assert.deepEqual(now.share.replies?.map((r) => [r.ref, r.text, r.by]), [[ref, 'Yes, by Friday.', 'Alessio']]);
+  assert.ok(!JSON.stringify(now).includes('INTERNALNOTE'), 'the internal comment never goes');
+  assert.deepEqual(now.history, first.history, 'no "What changed" line for a reply');
+  assert.ok(!file().includes('Friday'), 'sealed: the reply is not readable in the repo');
   await shares.stopShare(made.id);
 });

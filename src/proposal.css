@@ -234,7 +234,8 @@
 .pp-ask-menu a { display: inline-flex; align-items: center; height: 36px; padding: 0 14px; border-radius: 7px; color: #ececec; font: 600 14px/1 'Inter Variable', system-ui, sans-serif; text-decoration: none; white-space: nowrap; }
 .pp-ask-menu a:hover { background: #2b2b2b; }
 /* Where it sits: under a plan activity, at a phase's or a milestone's end, in a board card's corner, at a timeline row's end. */
-.pd-act > .pp-ask { align-self: flex-start; margin: 2px 0 0 -8px; }
+.pp-item-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; align-self: flex-start; margin: 2px 0 0 -8px; }
+.pp-item-acts:empty { display: none; }
 .pd-phase-head { display: flex; align-items: center; gap: 8px; padding-bottom: 10px; border-bottom: 1px solid var(--pp-line); break-after: avoid; }
 .pd-phase .pd-phase-head h3 { flex: 1; min-width: 0; padding-bottom: 0; border-bottom: 0; }
 .pd-miles li { grid-template-columns: 180px minmax(0, 1fr) auto auto; }
@@ -243,6 +244,55 @@
 .pp-card:has(> .pp-ask) > span:first-child { padding-right: 26px; }
 .pp-gantt.asks .pp-g-row { grid-template-columns: minmax(0, 34%) minmax(0, 1fr) 28px; }
 .pp-g-phase .pp-ask { margin: -6px 0 -6px auto; }
+
+/* Comment (src/Talk.tsx), only on an online share: beside Ask for a change, as quiet; the count stands out once there is a
+   thread. Its dialog: the thread, then the box. Never on paper. */
+.pp-talk {
+  -webkit-tap-highlight-color: transparent; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 28px; min-height: 28px; padding: 0 8px;
+  border: 0; border-radius: 7px; background: none; color: var(--pp-muted, #9a9a9a); font: 550 13px/1 'Inter Variable', system-ui, sans-serif; cursor: pointer; white-space: nowrap;
+}
+@media (hover: hover) { .pp-talk:hover { color: var(--pp-text, #ececec); background: var(--pp-raise, #1f1f1f); } }
+.pp-talk:focus-visible { outline: 2px solid #e6e6e6; outline-offset: 1px; }
+.pp-talk.has { color: var(--pp-text, #ececec); }
+.pp-talk.icon { padding: 0 6px; gap: 4px; font-size: 12px; }
+.pp-card > .pp-talk { align-self: flex-end; margin: -4px -4px -4px 0; }
+.pp-gantt.asks:has(.pp-talk) .pp-g-row { grid-template-columns: minmax(0, 34%) minmax(0, 1fr) 28px minmax(28px, auto); }
+.pp-g-row > .pp-talk { grid-column: 4; grid-row: 1; }
+.pp-talk-box {
+  width: min(560px, calc(100vw - 24px)); max-height: min(720px, calc(100dvh - 24px)); padding: 0; border: 1px solid #3a3a3a; border-radius: 14px;
+  background: #161616; color: #ececec; box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+}
+.pp-talk-box::backdrop { background: rgba(0, 0, 0, 0.6); }
+.pp-talk-in { display: flex; flex-direction: column; gap: 14px; padding: 18px 20px 20px; font: 400 14px/1.45 'Inter Variable', system-ui, sans-serif; }
+.pp-talk-in > header { display: flex; align-items: flex-start; gap: 12px; }
+.pp-talk-in h2 { flex: 1; min-width: 0; margin: 0; font-size: 16px; font-weight: 650; line-height: 1.3; overflow-wrap: anywhere; }
+.pp-talk-x { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; margin: -6px -8px 0 0; border: 0; border-radius: 8px; background: none; color: #9a9a9a; cursor: pointer; }
+.pp-talk-x:hover { background: #262626; color: #ececec; }
+.pp-thread { display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.pp-thread li { padding: 10px 12px; border: 1px solid #2e2e2e; border-radius: 10px; background: #1d1d1d; }
+.pp-thread li.team { border-color: #4a4a4a; background: #232323; }
+.pp-said-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin: 0 0 4px; font-size: 13px; }
+.pp-said-head time { color: #9a9a9a; font-size: 12px; }
+.pp-team { padding: 2px 6px; border-radius: 5px; background: #ececec; color: #0f0f0f; font-size: 11px; font-weight: 650; }
+.pp-said-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.pp-thread-none { margin: 0; color: #9a9a9a; }
+.pp-talk-form { display: flex; flex-direction: column; gap: 10px; padding-top: 14px; border-top: 1px solid #2e2e2e; }
+.pp-field { display: flex; flex-direction: column; gap: 5px; font-size: 13px; color: #b5b5b5; }
+.pp-field :is(input, textarea) {
+  width: 100%; box-sizing: border-box; padding: 9px 11px; border: 1px solid #3a3a3a; border-radius: 9px; background: #0f0f0f; color: #ececec;
+  font: 400 15px/1.4 'Inter Variable', system-ui, sans-serif; resize: vertical;
+}
+.pp-field :is(input, textarea):focus-visible { outline: 2px solid #e6e6e6; outline-offset: 1px; border-color: transparent; }
+.pp-as { margin: 0; font-size: 13px; color: #b5b5b5; }
+.pp-as button { margin-left: 4px; padding: 0; border: 0; background: none; color: #ececec; font: inherit; text-decoration: underline; cursor: pointer; }
+.pp-talk-foot { display: flex; align-items: center; gap: 14px; }
+.pp-talk-foot small { flex: 1; color: #8a8a8a; font-size: 12px; line-height: 1.4; }
+.pp-talk-send { flex: none; height: 40px; padding: 0 18px; border: 0; border-radius: 10px; background: #ececec; color: #0f0f0f; font: 650 14px/1 'Inter Variable', system-ui, sans-serif; cursor: pointer; }
+.pp-talk-send:hover { background: #fff; }
+.pp-talk-send:disabled { opacity: 0.45; cursor: default; }
+.pp-talk-send:focus-visible { outline: 2px solid #e6e6e6; outline-offset: 2px; }
+.pp-talk-said { margin: 0; font-size: 13px; color: #b5b5b5; }
+.pp-talk-said.bad { color: #f2a3a3; }
 @media (max-width: 600px) {
   .pp-cover { padding: 18px; }
   .pp-cover-meta { flex-direction: column; gap: 1px; }
@@ -251,6 +301,11 @@
   .pp-gantt.asks .pp-g-row { grid-template-columns: minmax(0, 1fr) 28px; }
   .pp-gantt.asks .pp-g-row > :is(.pp-g-track, .pp-g-axis) { grid-column: 1 / -1; }
   .pp-gantt.asks .pp-g-row > .pp-ask { grid-column: 2; grid-row: 1; }
+  .pp-gantt.asks:has(.pp-talk) .pp-g-row { grid-template-columns: minmax(0, 1fr) 28px minmax(28px, auto); }
+  .pp-g-row > .pp-talk { grid-column: 3; }
+  .pp-talk-foot { flex-direction: column; align-items: stretch; }
+  .pp-talk.icon { min-height: 36px; min-width: 36px; }
+  .pp-talk-in { padding: 16px; }
   /* A phase's and a milestone's ask as the icon alone, so their names and dates keep the row (the words stay in its label). */
   :is(.pd-miles li, .pd-phase-head) > .pp-ask > summary, :is(.pd-miles li, .pd-phase-head) > a.pp-ask { justify-content: center; width: 28px; padding: 0; }
   :is(.pd-miles li, .pd-phase-head) > .pp-ask > summary > span, :is(.pd-miles li, .pd-phase-head) > a.pp-ask > span { display: none; }
@@ -280,7 +335,7 @@
   .pb-tabs { display: none; }
   .pp-cover { margin: 0 0 28px; padding: 0 0 12px; border-bottom-color: #d9d9d9; background: #fff; color: #111; font-size: 11pt; }
   .pp-cover-meta, .pp-cover-meta time { color: #555; }
-  .pp-cover-acts, .pp-ask { display: none !important; }
+  .pp-cover-acts, .pp-ask, .pp-talk, .pp-item-acts { display: none !important; }
   .pp-gantt.asks .pp-g-row { grid-template-columns: minmax(0, 34%) minmax(0, 1fr); }
   .pb .pb-views > * { display: block; } /* every view of a bundle, each from a new page, in order */
   .pb .pb-views > * + * { break-before: page; }

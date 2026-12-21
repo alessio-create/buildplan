@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+Phase 19 of [docs/plan.md](docs/plan.md), client comments come back to the card, encrypted (Alessio, 18/12: «both»; 19/12: «Do A», a schema of its own in the free Supabase project academy-demo):
+
+- **Comment** on each item of an online share that is a card (a plan's activity, a board's card, a Gantt's bar), beside Ask for a change, with the count; a dialog with the thread and a box, the name asked once and kept in the browser; English or Italian as the share (`src/Talk.tsx`). Never on a snapshot link, a downloaded page or paper.
+- Sealed in the browser with the link's key (`sealJson` in `src/online.ts`) and sent to Supabase with the public key (`src/supabase.ts`): the share's id, an opaque item ref (`itemRef`, sha256 of key and card id), the kind, ciphertext. Schema `buildplan`, not exposed; RLS on, no policy, no grant; two SECURITY DEFINER functions, `bp_post` (checked and capped) and `bp_read` (one share, after a cursor) (`server/comments.sql`). The viewer's policy allows exactly that project.
+- **On the card within a minute** (`server/comments.ts pull`, run every minute and on Update now): «Name · client», `Comment.client` = the message id, never imported twice (that id and a cursor, `talk` in the registry), never editable, deletable. "Opened by the client · 10:42" in the Share dialog (`OnlineEntry.opened`).
+- **Reply to client** on a client's comment: `addComment` with `toClient`, marked "Sent to the client"; only those go out, inside the share's sealed file (`replies`), on the item's ref; an agent cannot send one; no line in What changed. Every other comment stays inside Buildplan.
+- Tests: `src/talk.test.ts` (seal and open, refs through every sanitizer and never a card id, import once, only explicit replies, a client's comment not editable, old files), `src/shares.test.ts` (a reply published sealed, internal comments never, no new version line). A p19 browser run against the real `buildplan` schema with test data and a local shares repo, plus the p13 and p18 suites.
+- **After the merge**: `npm run shares:viewer`, so the live shares site has the Comment button and the policy that lets it reach Supabase.
+
 How a card is written inside (Alessio, 20/12: «more descriptive, more human focused, so the user understands better»):
 
 - **A writing rule for every agent** (`WRITING` in `src/names.ts`), said by `create_card`, `update_card` and `create_cards` beside the naming rule: write for someone who missed the briefing; a first paragraph in plain words, 2 or 3 sentences, on what is missing today, what the card changes and for whom (the plan shows it to the client); a «Done when: …» / «Fatto quando: …» line with the result someone can check; then the working notes after a blank line, which the client never sees; the idea in one or two sentences; checklist items one step each, clear on their own; «To confirm: …» instead of a guess.

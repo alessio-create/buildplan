@@ -75,8 +75,12 @@ export interface ChecklistItem { id: Id; text: string; done: boolean; due?: stri
  * `agent`: the agent that wrote it, set only by the MCP server (applyLogged); none for a person or an older comment. An
  * AgentId when this Buildplan wrote it, any short word when a newer one did: read it through agents.ts agentIn. Only that
  * agent may edit or delete it, never the app.
+ * Since phase 19 (src/talk.ts): `client`, a comment the client wrote on the shared page, the id of its message (what
+ * keeps it from being taken twice), put here only by the server (server/comments.ts), never edited by anyone; `toClient`,
+ * a reply sent to the client, only by an explicit Reply to client (addComment's toClient): it goes on the shared page.
+ * Any other comment stays inside Buildplan.
  */
-export interface Comment { id: Id; author: string; text: string; at: string; edited?: string; agent?: string }
+export interface Comment { id: Id; author: string; text: string; at: string; edited?: string; agent?: string; client?: string; toClient?: true }
 /**
  * A file on a card: its name, its type (mime; an image type only when the bytes are one), its size in bytes, when and by
  * whom, and `agent` when an agent attached it (as Comment.agent): only those may an agent remove (server/tools.ts).
@@ -285,7 +289,7 @@ const checklistOk = (c: unknown) => isObj(c) && isId(c.id) && str(c.title) && op
   && arr(c.items, (i) => isObj(i) && isId(i.id) && str(i.text) && typeof i.done === 'boolean' && opt(i.due, day) && opt(i.who, str));
 const cardOk = (c: unknown) => isObj(c) && isId(c.id) && isId(c.columnId) && num(c.order) && str(c.title) && str(c.description) && opt(c.idea, str)
   && arr(c.labelIds, isId) && opt(c.due, day) && opt(c.hours, num) && opt(c.days, num) && arr(c.dependsOn, isId) && opt(c.who, str)
-  && arr(c.checklists, checklistOk) && arr(c.comments, (m) => isObj(m) && isId(m.id) && str(m.author) && str(m.text) && str(m.at) && opt(m.edited, str) && opt(m.agent, agentWord))
+  && arr(c.checklists, checklistOk) && arr(c.comments, (m) => isObj(m) && isId(m.id) && str(m.author) && str(m.text) && str(m.at) && opt(m.edited, str) && opt(m.agent, agentWord) && opt(m.client, str) && opt(m.toClient, (x) => x === true))
   && str(c.createdAt) && opt(c.activity, (a) => arr(a, (x) => isObj(x) && isId(x.id) && str(x.at) && str(x.by) && str(x.text) && opt(x.agent, agentWord)))
   && opt(c.attachments, (a) => arr(a, (x) => isObj(x) && isId(x.id) && str(x.name) && str(x.type) && num(x.size) && str(x.at) && str(x.by) && opt(x.agent, agentWord)))
   && opt(c.cover, isId) && opt(c.archived, str) && opt(c.num, count);
@@ -360,7 +364,8 @@ export type Op =
   | { kind: 'deleteItem'; cardId: Id; checklistId: Id; itemId: Id }
   /** The item becomes a card (`id`) in the same column, right under its card, with its text, who and due; it leaves the checklist. */
   | { kind: 'itemToCard'; cardId: Id; checklistId: Id; itemId: Id; id?: Id }
-  | { kind: 'addComment'; cardId: Id; author: string; text: string; id?: Id }
+  /** `toClient`: Reply to client, the comment goes on the card's online shares (phase 19). */
+  | { kind: 'addComment'; cardId: Id; author: string; text: string; id?: Id; toClient?: boolean }
   /** A comment's new text: only its author edits it. */
   | { kind: 'comment'; cardId: Id; commentId: Id; author: string; text: string }
   | { kind: 'deleteComment'; cardId: Id; commentId: Id }
@@ -846,12 +851,13 @@ export function applyOp(b: Board, op: Op): void {
     case 'addComment': {
       const card = find(b.cards, op.cardId, 'card');
       const author = words(op.author, NAME_MAX, 'A name');
-      card.comments.push({ id: freshId(b, op.id), author, text: words(op.text, COMMENT_MAX, 'A comment'), at: new Date().toISOString() });
+      card.comments.push({ id: freshId(b, op.id), author, text: words(op.text, COMMENT_MAX, 'A comment'), at: new Date().toISOString(), ...(op.toClient === true && { toClient: true as const }) });
       break;
     }
     case 'comment': {
       const comment = find(find(b.cards, op.cardId, 'card').comments, op.commentId, 'comment');
       const text = words(op.text, COMMENT_MAX, 'A comment');
+      if (comment.client) throw new Error('The client wrote this comment: it stays as the client wrote it.');
       if (op.author !== comment.author) throw new Error('Only its author can edit a comment.');
       if (text !== comment.text) { comment.text = text; comment.edited = new Date().toISOString(); }
       break;
@@ -1107,6 +1113,7 @@ export function describe(op: Op, before: Board): string | null {
 export function applyLogged(b: Board, op: Op, by: string, agent?: AgentId): void {
   if (agent !== undefined && !isAgent(agent)) throw new Error('Not an agent Buildplan knows.');
   if (op.kind === 'batch') { const ops = batchOps(op); allOrNothing(b, (copy) => { for (const o of ops) applyLogged(copy, o, by, agent); }); return; }
+  if (op.kind === 'addComment' && op.toClient && agent) throw new Error('Only a person replies to the client: an agent\'s comment stays inside Buildplan.');
   if (op.kind === 'comment' || op.kind === 'deleteComment') {
     const m = b.cards.find((c) => c.id === op.cardId)?.comments.find((x) => x.id === op.commentId);
     if (m?.agent && m.agent !== agent) throw new Error(`${m.author} wrote this comment: an agent's comment stays as the agent wrote it.`);
