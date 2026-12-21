@@ -7,7 +7,7 @@ import { spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { AGENT_IDS, agentIn, agentOf, agentsOn, connectHow } from './agents.ts';
+import { AGENT_IDS, agentIn, agentOf, agentsOn, connectHow, signsAsAgent } from './agents.ts';
 import { applyLogged, checkWorkspace, newBoard, newWorkspace } from './model.ts';
 import { buildShare } from './share.ts';
 
@@ -284,4 +284,9 @@ test('the app cannot edit or delete an agent\'s comment; a person\'s own stays t
   store.changeBoard(w.id, b.id, { kind: 'comment', cardId: 'cmts0001', commentId: 'cmtm0001', author: 'Alessio', text: 'Mine, edited' }, 'Alessio');
   store.changeBoard(w.id, b.id, { kind: 'deleteComment', cardId: 'cmts0001', commentId: 'cmtm0001' }, 'Alessio');
   assert.deepEqual(store.readWorkspace(w.id)!.boards[0].cards[0].comments.map((m) => m.text), ['Codex was here.']);
+});
+
+test('an agent name with something tacked on is still an agent signing: «Codex (ChatGPT)» goes through MCP, people pass', () => {
+  for (const n of ['Codex (ChatGPT)', 'claude - bot', 'Gemini: cli', 'Codex · OpenAI']) assert.equal(signsAsAgent(n), true, n);
+  for (const n of ['Claudia', 'Claude Rossi', 'Alessio', 'Codexa']) assert.equal(signsAsAgent(n), false, n);
 });

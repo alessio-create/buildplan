@@ -35,7 +35,12 @@
 .kanban .kb-cards {
   display: flex; flex-direction: column; gap: 8px; min-height: 0; padding: 6px 4px 4px; overflow-y: auto; overscroll-behavior: auto contain; /* sideways scrolling passes on to the board */
   scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent;
+  /* Where more cards lie past the list's top or foot it fades out (Kanban.tsx sets data-more-up / data-more-down). */
+  --fade-u: 0px; --fade-d: 0px;
+  mask-image: linear-gradient(to bottom, transparent, #000 var(--fade-u), #000 calc(100% - var(--fade-d)), transparent);
 }
+.kanban .kb-cards[data-more-up] { --fade-u: 28px; }
+.kanban .kb-cards[data-more-down] { --fade-d: 40px; }
 
 /* A card: fixed width, the title bold on three lines at most, never wider than the card. */
 .kanban .kb-card {

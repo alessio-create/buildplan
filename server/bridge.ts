@@ -92,7 +92,7 @@ function trusted(req: Connect.IncomingMessage) {
  */
 /** The app's requests are a person's: a `by`, author or x-by only an agent signs with is refused (agents.ts signsAsAgent). */
 function person<T>(name: T): T {
-  if (signsAsAgent(name)) throw new Error(`«${String(name).trim()}» is an agent's name: a change made in the app is signed by a person. Use your own name.`);
+  if (signsAsAgent(name)) throw new Error(`«${String(name).trim()}» is an agent's name: a change made in the app is signed by a person. Use your own name; an agent writes through Buildplan's MCP server, which gives it its mark.`);
   return name;
 }
 
