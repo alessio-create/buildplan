@@ -134,8 +134,8 @@ interface OnlineShare {
   lastHash?: string;          // sha256 of the share as last published, its date left out
   lastPublished?: string;     // ISO time of the last push that went through
   lastError?: string;         // why the last try failed (offline, the board is gone); retried every minute
-  stop?: true;                // Stop sharing asked: the file is left out of the next push, then the entry goes
-  stopped?: string; note?: string;   // stopped by itself (its board or workspace deleted): when and why; never online again
+  stop?: true;                // Stop sharing asked: the file is left out of the next push, then the entry stays as `stopped`, its key emptied
+  stopped?: string; note?: string;   // stopped, when: by Stop sharing, or by itself (its board or workspace deleted; `note` says why); never online again, and no Reply to client on its comments
 }
 
 // s/<id>.json in the shares repo, all anyone can see:
@@ -149,9 +149,10 @@ interface SealedFile { v: 1; iv: string; data: string }   // base64url; data = A
 // the share (a bundle: the bundle) `replies?: { ref, text, at, by }[]`, the comments made with Reply to client.
 // The registry entry keeps `talk?: { after: number; seen?: string[]; opened?: string }`: the comments' cursor, the ids of the
 // last messages read (at most 50: one deleted on the card stays deleted) and the client's last opening; `registered`, once
-// Supabase took its registration (only then it goes online with refs), and `talkError`, why not. Beside the registry:
-// shares-publisher.key, this install's publisher secret (32 random bytes, never online), and shares-forget.json, the ids
-// of stopped shares still to unregister.
+// Supabase took its registration (only then it goes online with refs; gone again when a read finds it lost and the new
+// registration is refused), and `talkError`, why not. Beside the registry:
+// shares-publisher.key, this install's publisher secret (32 random bytes, never online; an empty or damaged file is replaced,
+// never used), and shares-forget.json, the ids of stopped shares still to unregister (every stop puts its id there).
 
 // Client comments, Supabase project hjdldzfayzsqqxchnmzm, schema buildplan (server/comments.sql), all anyone sees:
 interface Message { n: number; id: string /* uuid */; share_id: string; item_ref: string /* '' for an opening */; kind: "comment" | "opened"; sealed: { iv: string; data: string }; at: string }

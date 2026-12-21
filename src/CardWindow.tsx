@@ -520,9 +520,9 @@ function Activity({ ws, board, card, focusAt, onOp, onAskDelete }: { ws: string;
   const [replyTo, setReplyTo] = useState<string | null>(null); // the client's comment being answered (Reply to client)
   const toClient = replyTo !== null && card.comments.some((m) => m.id === replyTo);
   const fromClient = card.comments.some((m) => m.client && m.share);
-  const [live, setLive] = useState<ReadonlySet<string>>(new Set()); // the board's shares online now
+  const [gone, setGone] = useState<ReadonlySet<string>>(); // the board's shares stopped on this computer; unknown yet, no reply offered
   useEffect(() => {
-    if (fromClient) online.list(ws, board.id).then((l) => setLive(new Set(l.filter((e) => !e.stopping).map((e) => e.id))), () => { /* offline: no reply offered */ });
+    if (fromClient) online.stopped(ws, board.id).then((l) => setGone(new Set(l)), () => { /* offline: no reply offered */ });
   }, [ws, board.id, fromClient]);
   const box = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
@@ -625,7 +625,7 @@ function Activity({ ws, board, card, focusAt, onOp, onAskDelete }: { ws: string;
                     {m.toClient && <span className="cw-chip" title="Shown to the client on the shared page">Sent to the client</span>}
                     {m.client && (
                       <span className="cw-c-actions">
-                        {m.share && live.has(m.share) && <button type="button" className="ghost small cw-reply" onClick={() => { setReplyTo(m.id); focusLater('.cw-compose .cw-comment'); }}>Reply to client</button>}
+                        {m.share && gone && !gone.has(m.share) && <button type="button" className="ghost small cw-reply" onClick={() => { setReplyTo(m.id); focusLater('.cw-compose .cw-comment'); }}>Reply to client</button>}
                         <button type="button" className="ghost small"
                           onClick={() => onAskDelete({ kind: 'comment', card: card.id, comment: m.id, name: `“${m.text.length > 60 ? `${m.text.slice(0, 60)}…` : m.text}”` })}>Delete</button>
                       </span>

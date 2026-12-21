@@ -40,7 +40,7 @@ export async function read(share: string, key: string, after = 0, kind?: Row['ki
   const token = await writeToken(key), out: Row[] = [];
   for (;;) {
     const r = await call('bp_read', { p_share: share, p_token: token, p_after: after, p_kind: kind ?? null, p_limit: PAGE });
-    if (!r.ok) throw new Error(`Comments could not be read (${r.status}).`);
+    if (!r.ok) throw (await r.text()).includes('not registered') ? new Busy('not registered') : new Error(`Comments could not be read (${r.status}).`);
     const page: unknown = await r.json();
     if (!Array.isArray(page)) throw new Error('Comments could not be read.');
     out.push(...page as Row[]);

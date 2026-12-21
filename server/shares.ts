@@ -15,7 +15,8 @@
 // `node server/shares.ts viewer` publishes the page that opens the links (npm run shares:viewer builds it first).
 // Since phase 19 the same loop takes the clients' comments onto the cards every minute (listen, server/comments.ts pull),
 // after telling Supabase which write token each share takes (connect), as this install's publisher: only a share
-// Supabase registered goes online with comments on. A share that stops is taken off there too, asked until confirmed.
+// Supabase registered goes online with comments on, and one it no longer holds is registered again or goes on with
+// comments off. A share that stops is always taken off there too, asked until confirmed, and stays here as stopped.
 // `node server/shares.ts enrol` (npm run shares:enrol) enrols this install as a publisher, once.
 import { execFile, execSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
@@ -30,7 +31,7 @@ import { SEND, buildShare, buildViews, linkData, type ShareKind, type ViewKind }
 import { liveSearch } from '../src/dashboard.ts';
 import { HISTORY_MAX, SHARE_ID, diffShare, newKey, newShareId, seal, shareHash, unseal, type Online, type OnlineEntry } from '../src/online.ts';
 import { pull, withTalk, type Talk } from './comments.ts';
-import { SUPABASE_URL, read, register, unregister } from '../src/supabase.ts';
+import { Busy, SUPABASE_URL, read, register, unregister } from '../src/supabase.ts';
 
 export const REGISTRY = join(DIR, 'shares.json');
 export const CLONE = join(DIR, 'shares-repo');
@@ -78,13 +79,13 @@ export interface Entry {
    */
   options: { lang: 'en' | 'it'; withBoard: boolean; dashboard?: string; prices?: boolean; kinds?: ViewKind[]; document?: string; whole?: true; filter?: View['filter'] };
   created: string; lastHash?: string; lastPublished?: string; lastError?: string; stop?: true;
-  /** Stopped by itself (its board or workspace missing for 24 hours): when, and why. Kept for the record; never online again. */
+  /** Stopped, when: by Stop sharing (its key is dropped), or by itself (its board or workspace missing for 24 hours; `note` says why). Kept for the record; never online again. */
   stopped?: string; note?: string;
   /** Since when its board or workspace cannot be read (a sync placeholder, a restore, an undo): online as it was meanwhile. */
   missingSince?: string;
   /** Since phase 19: the clients' messages read so far (the cursor) and when the client last opened the page (server/comments.ts). */
   talk?: Talk;
-  /** Supabase took its registration (connect): only then it goes online with comments on, and its messages are read. */
+  /** Supabase took its registration (connect): only then it goes online with comments on, and its messages are read. Gone when Supabase refuses it later. */
   registered?: true;
   /** Why its last registration did not go through, for the Share dialog ("Comments not connected: …"); tried again every minute. */
   talkError?: string;
@@ -317,16 +318,16 @@ async function round(viewer?: string) {
       if (!g.work && !(e.id in sent)) { delete e.lastError; continue; } // nothing to send: it is as online
       if (failure) { e.lastError = failure; continue; }
       if (!pushed) continue; // another process holds the lock or pushed first: the next round
-      if (g.e.stop || g.gone) forgot = forget(e) || forgot;
-      if (g.e.stop) list.splice(i, 1);
-      else if (g.gone) {
-        Object.assign(e, { stopped: at, note: 'Its board or workspace could not be read for 24 hours, so sharing stopped by itself.' });
-        console.warn(`[buildplan shares] share ${e.id}: stopped, its board or workspace could not be read for 24 hours.`);
-        delete e.lastError; delete e.lastHash; delete e.missingSince;
+      if (g.e.stop || g.gone) { // kept, as stopped: a reply to a comment written on it is refused from now (stoppedShares)
+        forget(e.id);
+        forgot = true;
+        Object.assign(e, { stopped: at }, g.e.stop ? { key: '' } : { note: 'Its board or workspace could not be read for 24 hours, so sharing stopped by itself.' }); // Stop sharing: its key goes
+        if (!g.e.stop) console.warn(`[buildplan shares] share ${e.id}: stopped, its board or workspace could not be read for 24 hours.`);
+        delete e.stop; delete e.lastError; delete e.lastHash; delete e.missingSince; delete e.talk; delete e.registered; delete e.talkError;
       } else if (e.id in sent) { Object.assign(e, { lastHash: sent[e.id], lastPublished: at }); delete e.lastError; } // stopped meanwhile: deleted next round
     }
   });
-  if (forgot) inTurn(forgetGone).catch((e) => console.error('[buildplan comments]', e));
+  if (forgot && !talkOff()) forgetGone().catch((e) => console.error('[buildplan comments]', e));
 }
 
 // ---------- One round at a time; when ----------
@@ -349,88 +350,91 @@ const talkOff = () => !!process.env.BUILDPLAN_NO_TALK;
 /** The calls to Supabase (src/supabase.ts): in one place, so src/shares.test.ts can stand in for it. */
 export const supa = { register, unregister, read };
 
-const PUBLISHER = join(DIR, 'shares-publisher.key');
+const PUBLISHER = join(DIR, 'shares-publisher.key'), SECRET = /^[A-Za-z0-9_-]{43}$/;
 /**
  * This install's publisher secret: 32 random bytes, made on first use, kept beside the registry and nowhere else (never
  * in the repo, a link, a shared file or GitHub). Supabase holds only its sha256, put there once by the database's owner
  * (npm run shares:enrol), and registers or unregisters a share only for whoever sends the secret (server/comments.sql).
+ * Only ever a whole secret: a file that is empty or damaged is replaced by a new one (written beside, then renamed), which
+ * Supabase does not know until `npm run shares:enrol` is run again; one that can be neither read nor replaced throws.
  */
 export function publisher(): string {
-  if (!existsSync(PUBLISHER)) {
+  const kept = () => { try { return readFileSync(PUBLISHER, 'utf8').trim(); } catch { return ''; } };
+  if (!SECRET.test(kept())) {
+    if (existsSync(PUBLISHER)) console.warn('[buildplan comments] shares-publisher.key was empty or damaged: a new publisher key was made. Run "npm run shares:enrol" again.');
     mkdirSync(DIR, { recursive: true });
-    try { writeFileSync(PUBLISHER, newKey(), { flag: 'wx', mode: 0o600 }); } catch { /* another process made it meanwhile */ }
+    const tmp = `${PUBLISHER}.${process.pid}.tmp`;
+    writeFileSync(tmp, newKey(), { mode: 0o600 });
+    try { renameSync(tmp, PUBLISHER); } finally { rmSync(tmp, { force: true }); }
   }
-  return readFileSync(PUBLISHER, 'utf8').trim();
+  const secret = kept(); // the file's, also when another process wrote it a moment ago
+  if (!SECRET.test(secret)) throw new Error('The publisher key (shares-publisher.key) could not be read or made.');
+  return secret;
 }
 
 /** The ids of stopped shares Supabase has not confirmed it unregistered: asked again every minute (forgetGone). */
 const FORGET = join(DIR, 'shares-forget.json');
 const toForget = (): string[] => { try { return JSON.parse(readFileSync(FORGET, 'utf8')); } catch { return []; } };
 
-/**
- * One job on Supabase's registrations at a time, in the order asked: the unregistration of a share that stopped never
- * overtakes a registration still on its way.
- */
-let turn: Promise<unknown> = Promise.resolve();
-const inTurn = <T>(fn: () => Promise<T>): Promise<T> => { const p = turn.then(fn); turn = p.catch(() => {}); return p; };
-
-/** The shares this process registered: each once a run, which also puts back a registration Supabase lost. */
-const connected = new Set<string>();
 const NOT_ENROLLED = 'this Buildplan is not enrolled as a publisher in Supabase. Run "npm run shares:enrol" once.';
 /**
  * Tell Supabase which write token each of these shares takes, so its page can send and read comments and no one without
- * the link can. Each entry is read from the registry again right before its call: one stopped a moment ago is left out.
- * Refused (this install is not enrolled) or offline: the entry keeps why (`talkError`, shown in the Share dialog), the
- * share stays or goes online with comments off, and it is tried again the next minute. True when a share became
- * registered: its next version goes online with comments on.
+ * the link can. Each entry is read from the registry again right before its call, and again once Supabase answered: one
+ * stopped meanwhile (here, or by another server on this folder) is left out, or unregistered again.
+ * Refused (this install is not enrolled) or failed: the entry is no longer `registered` and keeps why (`talkError`, shown
+ * in the Share dialog), the share stays or goes online with comments off, and it is tried again the next minute. True
+ * when what goes online changed: comments on, or off.
  */
 async function connect(ids: string[]): Promise<boolean> {
   let news = false;
   for (const id of ids) {
-    if (connected.has(id)) continue;
     const e = readAll().find((x) => x.id === id);
     if (!e || e.stop || e.stopped) continue;
     let why: string | undefined;
-    try { if (await supa.register(id, e.key, publisher())) connected.add(id); else why = NOT_ENROLLED; } catch (err) { why = (err as Error).message; }
-    if (why === e.talkError && (why || e.registered)) continue; // as the registry says already
-    edit((all) => { const x = all.find((y) => y.id === id); if (!x) return; if (why) x.talkError = why; else { x.registered = true; delete x.talkError; } });
+    try { if (!(await supa.register(id, e.key, publisher()))) why = NOT_ENROLLED; } catch (err) { why = (err as Error).message; }
+    const now = readAll().find((x) => x.id === id);
+    if (!now || now.stop || now.stopped) { forget(id); continue; } // stopped while Supabase answered: what landed there goes
+    if (why === now.talkError && !why === !!now.registered) continue; // as the registry says already
+    edit((all) => { const x = all.find((y) => y.id === id); if (!x) return; if (why) { x.talkError = why; delete x.registered; } else { x.registered = true; delete x.talkError; } });
     if (why) console.warn(`[buildplan comments] share ${id}: comments not connected: ${why}`);
-    else if (!e.registered) news = true;
+    news ||= !why !== !!now.registered;
   }
   return news;
 }
-/** A share that stopped: when Supabase holds its registration, its id is kept to unregister. True when it was. */
-function forget(e: Entry): boolean {
-  connected.delete(e.id);
-  if (!e.registered) return false;
-  writeWhole(FORGET, JSON.stringify([...new Set([...toForget(), e.id])]));
-  return true;
+/** A share that stopped: its id is kept to unregister, whatever the registry believed (Supabase answers true for one it never had). */
+function forget(id: string) {
+  if (!talkOff()) writeWhole(FORGET, JSON.stringify([...new Set([...toForget(), id])]));
 }
-/** The registrations and messages of the stopped shares leave Supabase: each id stays on the list until Supabase answers true. */
+/**
+ * The registrations and messages of the stopped shares leave Supabase: each id stays on the list until Supabase answers
+ * true. Refused (not enrolled), offline or without a publisher key: the rest would get the same answer, so the next minute.
+ */
 async function forgetGone() {
   for (const id of toForget()) {
-    if (await supa.unregister(id, publisher()).catch(() => false)) writeWhole(FORGET, JSON.stringify(toForget().filter((x) => x !== id)));
+    try { if (!(await supa.unregister(id, publisher()))) return; } catch { return; }
+    writeWhole(FORGET, JSON.stringify(toForget().filter((x) => x !== id)));
   }
 }
-/** Whether share `id` is online from this registry: a reply to a comment written on it has a page to go to. */
-export const shareOnline = (id: string) => readAll().some((e) => e.id === id && !e.stop && !e.stopped);
-
 /**
- * Every minute: the shares this registry has online registered for comments (connect), the stopped ones unregistered
- * (forgetGone), and the clients' messages of the registered ones put onto their cards (server/comments.ts pull), each
- * share's cursor and last opening kept in its entry. One at a time; offline, the next minute does it again.
+ * Every minute: the shares this registry has online and not registered for comments yet are (connect), the stopped ones
+ * unregistered (forgetGone), and the clients' messages of the registered ones put onto their cards (server/comments.ts
+ * pull), each share's cursor and last opening kept in its entry. Whether a share is still registered is Supabase's to
+ * say: a read it answers "not registered" has the share registered again, and refused, comments go off. One at a time;
+ * offline, the next minute does it again.
  * Never throws, a timer calls it: a registry that cannot be read is said in the log and read again the next minute.
  */
 let listening: Promise<void> | undefined;
 export function listen(): Promise<void> {
   if (talkOff()) return Promise.resolve();
-  listening ??= inTurn(async () => {
+  listening ??= (async () => {
     const on = () => readAll().filter((e) => !e.stop && !e.stopped);
-    if (await connect(on().map((e) => e.id))) soon(0);
+    if (await connect(on().filter((e) => !e.registered).map((e) => e.id))) soon(0);
     await forgetGone();
-    const next = await pull(on().filter((e) => e.registered), supa.read);
+    const lost: string[] = []; // registered here, not there any more (Supabase says, at the read): asked again, once
+    const next = await pull(on().filter((e) => e.registered), (id, ...more) => supa.read(id, ...more).catch((err) => { if (err instanceof Busy) lost.push(id); throw err; }));
     if (Object.keys(next).length) edit((all) => { for (const e of all) if (next[e.id]) e.talk = next[e.id]; });
-  }).catch((e) => console.error('[buildplan comments]', e)).finally(() => { listening = undefined; });
+    if (await connect(lost)) soon(0);
+  })().catch((e) => console.error('[buildplan comments]', e)).finally(() => { listening = undefined; });
   return listening;
 }
 
@@ -449,6 +453,13 @@ export function startPublisher() {
 }
 
 // ---------- What the app asks (server/bridge.ts /api/shares) ----------
+
+/**
+ * The ids of this board's shares stopped here: a reply to a comment written on one has no page to go to, so the card
+ * offers none and the server refuses it. A share this registry does not hold is online from another computer or home,
+ * whose Buildplan sends the reply.
+ */
+export const stoppedShares = (ws: string, board: string) => readAll().filter((e) => e.ws === ws && e.board === board && (e.stop || e.stopped)).map((e) => e.id);
 
 /** This board's online shares, for the Share dialog. */
 export function listShares(ws: string, board: string): OnlineEntry[] {
@@ -482,7 +493,9 @@ export async function createShare(body: Record<string, unknown>): Promise<Online
   };
   if (!shareOf(e)) throw new Error('Its board was deleted.'); // a missing board or Dashboard view says so now, before anything is kept
   edit((all) => all.push(e));
-  if (!talkOff()) await inTurn(() => connect([e.id])); // registered for comments before it goes online; refused or offline, it goes online with comments off
+  // Registered for comments before it goes online, when Supabase answers within 5 s; refused, offline or slower, it goes
+  // online now with comments off, and with them on at the round after Supabase said yes.
+  if (!talkOff()) await Promise.race([connect([e.id]).catch((err) => console.error('[buildplan comments]', err)), new Promise((r) => setTimeout(r, 5_000).unref())]);
   await enqueue();
   return listShares(ws, board).find((x) => x.id === e.id)!;
 }
@@ -500,12 +513,12 @@ export async function updateShare(id: string): Promise<OnlineEntry & { changed: 
   const e = entry(id);
   return { ...(listShares(e.ws, e.board).find((x) => x.id === id) ?? view(e)), changed: e.lastPublished !== before };
 }
-/** Stop sharing: the file is left out of the next push and the entry goes. Offline, it stays marked and goes once a push works. */
+/** Stop sharing: the file is left out of the next push and the entry stays as stopped, without its key. Offline, it stays marked and stops once a push works. */
 export async function stopShare(id: string): Promise<{ stopped: boolean; error?: string }> {
   entry(id);
   edit((all) => { const e = all.find((x) => x.id === id); if (e) e.stop = true; });
   await enqueue();
-  const left = readAll().find((x) => x.id === id);
+  const left = readAll().find((x) => x.id === id && !x.stopped);
   return left ? { stopped: false, error: left.lastError } : { stopped: true };
 }
 

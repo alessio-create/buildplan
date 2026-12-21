@@ -49,8 +49,15 @@ create table if not exists buildplan.shares (
   token_hash text not null check (token_hash ~ '^[0-9a-f]{64}$'), -- sha256 of the write token anyone with the link works out
   registered_at timestamptz not null default now()                -- when a publisher last registered it
 );
--- As it was while anyone could register: a secret per share to stop it, and a date to let a registration lapse.
-alter table buildplan.shares drop column if exists admin_hash, drop column if exists renewed_at;
+-- As it was while anyone could register: a secret per share to stop it, and a date to let a registration lapse. What was
+-- registered then goes with them, messages included: no publisher stands behind it. Once: with the column gone, applying
+-- this file again deletes nothing, and each install registers its shares again at its next minute.
+do $$ begin
+  if exists (select 1 from information_schema.columns where table_schema = 'buildplan' and table_name = 'shares' and column_name = 'admin_hash') then
+    truncate buildplan.shares, buildplan.messages;
+    alter table buildplan.shares drop column admin_hash, drop column if exists renewed_at;
+  end if;
+end $$;
 alter table buildplan.shares enable row level security;
 revoke all on buildplan.shares from public, anon, authenticated;
 
@@ -58,6 +65,10 @@ create table if not exists buildplan.publishers (
   hash text primary key check (hash ~ '^[0-9a-f]{64}$'),          -- sha256 of a Buildplan install's publisher secret; the secret never leaves its computer but to be checked here
   added_at timestamptz not null default now()
 );
+-- Never the hash of nothing: an install whose key file is empty is no publisher (bp_register and bp_unregister refuse '' too).
+delete from buildplan.publishers where hash = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855';
+alter table buildplan.publishers drop constraint if exists publishers_not_empty;
+alter table buildplan.publishers add constraint publishers_not_empty check (hash <> 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855');
 alter table buildplan.publishers enable row level security;
 revoke all on buildplan.publishers from public, anon, authenticated;
 
@@ -71,7 +82,8 @@ drop function if exists public.bp_unregister(text, text);
 create function public.bp_register(p_publisher text, p_share text, p_token_hash text)
 returns boolean language plpgsql security definer set search_path = '' as $$
 begin
-  if not exists (select 1 from buildplan.publishers p where p.hash = encode(sha256(convert_to(coalesce(p_publisher, ''), 'UTF8')), 'hex')) then
+  if p_publisher is null or length(p_publisher) < 43 -- a secret is 43 characters: null or '' is nobody's, whatever buildplan.publishers holds
+      or not exists (select 1 from buildplan.publishers p where p.hash = encode(sha256(convert_to(p_publisher, 'UTF8')), 'hex')) then
     return false; -- not a publisher: nothing stored, whatever the id
   end if;
   perform pg_advisory_xact_lock(hashtextextended('bp:' || coalesce(p_share, ''), 0)); -- one writer at a time on a share
@@ -83,7 +95,8 @@ end $$;
 create function public.bp_unregister(p_publisher text, p_share text)
 returns boolean language plpgsql security definer set search_path = '' as $$
 begin
-  if not exists (select 1 from buildplan.publishers p where p.hash = encode(sha256(convert_to(coalesce(p_publisher, ''), 'UTF8')), 'hex')) then
+  if p_publisher is null or length(p_publisher) < 43
+      or not exists (select 1 from buildplan.publishers p where p.hash = encode(sha256(convert_to(p_publisher, 'UTF8')), 'hex')) then
     return false;
   end if;
   perform pg_advisory_xact_lock(hashtextextended('bp:' || coalesce(p_share, ''), 0)); -- after any post already running on it

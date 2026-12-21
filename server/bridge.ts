@@ -8,7 +8,7 @@ import {
 } from './store.ts';
 import { FILE_MAX, ID, ID_OF, ROUTES, allCards, isImage, type Op } from '../src/model.ts';
 import { signsAsAgent } from '../src/agents.ts';
-import { createShare, listShares, shareOnline, startPublisher, stopShare, updateShare } from './shares.ts';
+import { createShare, listShares, startPublisher, stopShare, stoppedShares, updateShare } from './shares.ts';
 
 const MAX_BODY = 1_000_000;
 
@@ -165,10 +165,11 @@ function workspaces(req: Connect.IncomingMessage, res: ServerResponse) {
       // a program on this computer, which can send it as it can edit the files. Local programs own the machine.
       if (kind === 'addComment' && ('replyTo' in b || 'toClient' in b)) {
         if (req.headers[REPLY] !== '1') throw new Error('A reply to the client is sent from the card, with Reply to client.');
-        // Its page must still be online: a reply to a comment written on a share stopped since would reach nobody.
+        // Its page must still be online: a reply to a comment written on a share stopped here would reach nobody. A share
+        // this computer's registry does not hold is another computer's: its Buildplan sends the reply.
         const on = readWorkspace(ws)?.boards.find((x) => x.id === board);
         const from = on && allCards(on).find((c) => c.id === ids.cardId)?.comments.find((c) => c.id === b.replyTo)?.share;
-        if (from && !shareOnline(from)) throw new Error('That shared page is no longer online: a reply would reach nobody.');
+        if (from && stoppedShares(ws, board).includes(from)) throw new Error('That shared page is no longer online: a reply would reach nobody.');
       }
       return changeBoard(ws, board, { ...b, kind, ...ids } as Op, person(by));
     }, m === 'POST' ? 201 : 200);
@@ -180,7 +181,7 @@ function workspaces(req: Connect.IncomingMessage, res: ServerResponse) {
 
 /**
  * Online shares (server/shares.ts), this board's in the Share dialog:
- *   GET    /api/shares?ws=<id>&board=<id>   the board's online shares, each with its link
+ *   GET    /api/shares?ws=<id>&board=<id>   the board's online shares, each with its link; with &stopped, the ids of the ones stopped here
  *   POST   /api/shares { ws, board, kinds (or kind), lang, prices?, dashboard?, document? }   a new one, published at once
  *   POST   /api/shares/<id>                 Update now      DELETE /api/shares/<id>   Stop sharing
  * The ones that push answer once the push is done or has failed (the error is in the answer, and it is tried again).
@@ -195,7 +196,7 @@ function shares(req: Connect.IncomingMessage, res: ServerResponse) {
   if (!id && req.method === 'GET') {
     const q = new URLSearchParams(query);
     const ws = q.get('ws') ?? '', board = q.get('board') ?? '';
-    return ID.test(ws) && ID.test(board) ? end(200, listShares(ws, board)) : end(400, { error: 'Not a workspace or board id.' });
+    return ID.test(ws) && ID.test(board) ? end(200, q.has('stopped') ? stoppedShares(ws, board) : listShares(ws, board)) : end(400, { error: 'Not a workspace or board id.' });
   }
   if (!id && req.method === 'POST') {
     return readBody(req, res, (text) => {
