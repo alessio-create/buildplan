@@ -9,8 +9,9 @@
 // other kinds are drawn here.
 import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode, type Ref } from 'react';
 import { Ask, AskFrom } from './Ask.tsx';
+import { Talk } from './Talk.tsx';
 import { ASK_TEXT } from './contact.ts';
-import { ChartGantt, ChartPie, Check, Columns3, Copy, Download, ExternalLink, FileText, Globe, Link2, RefreshCw, X } from 'lucide-react';
+import { ChartGantt, ChartPie, Check, Columns3, Copy, Download, ExternalLink, Eye, FileText, Globe, Link2, RefreshCw, X } from 'lucide-react';
 import { StartDate, asModal } from './Bar.tsx';
 import { api, online } from './boards.ts';
 import type { OnlineEntry } from './online.ts';
@@ -33,7 +34,7 @@ const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const dueDay = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-type Column = { name: string; color: string; cards: { title: string; labels: { name: string; color: string }[]; due?: string; done?: number; items?: number }[] };
+type Column = { name: string; color: string; cards: { title: string; labels: { name: string; color: string }[]; due?: string; done?: number; items?: number; ref?: string }[] };
 /**
  * A board read-only: its columns side by side, each card with its labels (and in a board share its due date and checklist
  * count, and Ask for a change: `ask`).
@@ -54,6 +55,7 @@ function Columns({ cols, ask }: { cols: Column[]; ask?: boolean }) {
                 <p className="pp-card-meta">{k.due && <span>Due {dueDay(k.due)}</span>}{k.items ? <span>{k.done} of {k.items} steps done</span> : null}</p>
               )}
               {ask && <Ask icon end about={{ lang: 'en', view: 'Board', item: k.title, due: k.due }} />}
+              {ask && <Talk icon item={k.ref} title={k.title} />}
             </div>
           ))}
         </div>
@@ -433,7 +435,7 @@ function OnlineShares({ ws, board, kinds, lang, prices, dashboard, doc, ready, h
   });
   return (
     <>
-      <p className="share-access"><Globe size={15} aria-hidden="true" /><span>Anyone with the link can open it. It follows the board while Buildplan is running on this computer.</span></p>
+      <p className="share-access"><Globe size={15} aria-hidden="true" /><span>Anyone with the link can open it. It follows the board while Buildplan is running on this computer. Online, the client can comment on each card; only what you send with Reply to client goes back.</span></p>
       <button className="ghost share-online" disabled={!ready || !!busy || twin} onClick={create}>
         <Globe size={15} /> {busy === 'new' ? 'Putting it online…' : twin ? `This ${names(kinds)} is online: see below` : `Share the ${names(kinds)} online`}
       </button>
@@ -450,6 +452,11 @@ function OnlineShares({ ws, board, kinds, lang, prices, dashboard, doc, ready, h
                       : e.lastPublished ? `Updated ${sameDay(e.lastPublished) ? new Date(e.lastPublished).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : stamp(e.lastPublished)}` : 'Not online yet'}
                   {' · '}shared {stamp(e.created)}
                 </small>
+                {e.opened && (
+                  <small className="share-opened">
+                    <Eye size={13} aria-hidden="true" /> Opened by {e.openedBy ?? 'the client'} · {sameDay(e.opened) ? new Date(e.opened).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : stamp(e.opened)}
+                  </small>
+                )}
               </div>
               {e.id === fresh && <input className="share-link" readOnly value={e.link} aria-label="The link" onFocus={(x) => x.currentTarget.select()} />}
               {asking === e.id ? (

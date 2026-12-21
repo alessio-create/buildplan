@@ -81,7 +81,7 @@ test('the Gantt: bars and dates by phase (a card with hours and no days from its
 
 test('the board: every column, its cards\' titles, labels (phase first), due dates and checklist counts, nothing else', () => {
   const { ws, b, opts } = seeded();
-  const s = buildShare('board', ws, b, opts) as BoardShare;
+  const s = linkData(buildShare('board', ws, b, opts)) as BoardShare; // as it leaves: the card ids it is built with dropped (phase 19)
   assert.equal(s.columns.length, b.columns.length, 'empty columns too: the board as it is');
   const reqs = s.columns[1].cards[0];
   assert.deepEqual(reqs, { title: 'Requisiti', labels: [{ name: 'Analisi', color: '#0ea5e9' }, { name: 'Alta', color: b.labels.find((l) => l.name === 'Alta')!.color }], due: '2027-01-12', done: 1, items: 2 });

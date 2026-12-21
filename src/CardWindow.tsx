@@ -8,7 +8,7 @@
 // the activity line the server wrote for it.
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import {
-  Archive, ArchiveRestore, ArrowDown, ArrowDownWideNarrow, ArrowLeft, ArrowRight, ArrowUp, ArrowUpDown, ArrowUpNarrowWide, CalendarDays, Clock, Copy, Ellipsis, GripVertical, Link2,
+  Archive, ArchiveRestore, ArrowDown, ArrowDownWideNarrow, ArrowLeft, ArrowRight, ArrowUp, ArrowUpDown, ArrowUpNarrowWide, CalendarDays, Clock, Copy, Ellipsis, Globe, GripVertical, Link2,
   ListChecks, MessageSquare, Paperclip, Pencil, Plus, SquareArrowOutUpRight, Tag, Trash2, UserRound, X,
 } from 'lucide-react';
 import { asModal } from './Bar.tsx';
@@ -16,9 +16,10 @@ import { NameField, type Doomed } from './BoardMenu.tsx';
 import { Rich } from './Chat.tsx';
 import { AgentMark } from './agentMarks.tsx';
 import { AGENTS, agentIn, type AgentId } from './agents.ts';
+import { authorOf } from './talk.ts';
 import Labels from './Labels.tsx';
 import { Pick } from './Pick.tsx';
-import { fileUrl, readMe, saveMe, showFile } from './boards.ts';
+import { fileUrl, online, readMe, saveMe, showFile } from './boards.ts';
 import {
   cardRef, cardsIn, daysOf, isImage, isLate, labelsOf, newId, today, waitsFor,
   type Activity as ActivityLine, type Attachment, type Board, type Card, type Checklist, type Comment, type Op,
@@ -503,14 +504,26 @@ type Entry = { at: string; id: string; comment?: Comment; change?: ActivityLine 
  * thin line, «who what · when» (the full date on hover); comments in it as boxes with their author, time and, for one's own,
  * Edit and Delete (an agent's stays as it wrote it). Oldest first with the comment box at the foot, as Kan; newest first
  * puts the box on top. The order is kept in this browser; "Comments only" hides the changes.
+ * Since phase 19 a client's comment from a shared page (Comment.client) is marked Client, its name always followed by the
+ * client's mark (never an agent's mark, whatever name was typed), and stays as written; Reply to client turns the box into
+ * a reply to that comment, which goes on the shared page it was written on (replyTo): offered only while that share is
+ * among the board's online ones, since a reply to a page stopped since would reach nobody (the server refuses it too).
+ * Any other comment stays in Buildplan.
  */
-function Activity({ board, card, focusAt, onOp, onAskDelete }: { board: Board; card: Card; focusAt: number; onOp: (op: Op) => void; onAskDelete: (what: Doomed) => void }) {
+function Activity({ ws, board, card, focusAt, onOp, onAskDelete }: { ws: string; board: Board; card: Card; focusAt: number; onOp: (op: Op) => void; onAskDelete: (what: Doomed) => void }) {
   const [me, setMe] = useState(readMe);
   const [renamingMe, setRenamingMe] = useState(false);
   const [text, setText] = useState('');
   const [only, setOnly] = useState(false);
   const [newest, setNewest] = useState(() => localStorage.getItem(ORDER_KEY) === 'newest');
   const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
+  const [replyTo, setReplyTo] = useState<string | null>(null); // the client's comment being answered (Reply to client)
+  const toClient = replyTo !== null && card.comments.some((m) => m.id === replyTo);
+  const fromClient = card.comments.some((m) => m.client && m.share);
+  const [gone, setGone] = useState<ReadonlySet<string>>(); // the board's shares stopped on this computer; unknown yet, no reply offered
+  useEffect(() => {
+    if (fromClient) online.stopped(ws, board.id).then((l) => setGone(new Set(l)), () => { /* offline: no reply offered */ });
+  }, [ws, board.id, fromClient]);
   const box = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
     if (!focusAt) return;
@@ -519,8 +532,8 @@ function Activity({ board, card, focusAt, onOp, onAskDelete }: { board: Board; c
   }, [focusAt]);
   const send = () => {
     if (!text.trim()) return;
-    onOp({ kind: 'addComment', cardId: card.id, author: me, text: text.trim(), id: newId() });
-    setText('');
+    onOp({ kind: 'addComment', cardId: card.id, author: me, text: text.trim(), id: newId(), ...(toClient && { replyTo }) });
+    setText(''); setReplyTo(null);
   };
   const saveEdit = () => {
     if (!editing) return;
@@ -541,8 +554,14 @@ function Activity({ board, card, focusAt, onOp, onAskDelete }: { board: Board; c
   if (newest) entries.reverse();
 
   const composer = (
-    <div className="cw-compose" onClick={(e) => { if (e.target === e.currentTarget) box.current?.focus(); }}>
-      <textarea ref={box} className="cw-comment" rows={2} maxLength={5000} value={text} placeholder="Add comment…" aria-label="New comment"
+    <div className={`cw-compose${toClient ? ' to-client' : ''}`} onClick={(e) => { if (e.target === e.currentTarget) box.current?.focus(); }}>
+      {toClient && (
+        <p className="cw-to-client">
+          <Globe size={13} aria-hidden="true" /><span>Reply to the client: it goes on the shared page</span>
+          <button type="button" className="ghost small" onClick={() => { setReplyTo(null); box.current?.focus(); }}>Cancel</button>
+        </p>
+      )}
+      <textarea ref={box} className="cw-comment" rows={2} maxLength={5000} value={text} placeholder={toClient ? 'Reply to the client…' : 'Add comment…'} aria-label={toClient ? 'Reply to the client' : 'New comment'}
         aria-keyshortcuts="Control+Enter" onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => {
           if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); send(); }
@@ -557,7 +576,7 @@ function Activity({ board, card, focusAt, onOp, onAskDelete }: { board: Board; c
           : <button type="button" className="cw-me" title="Change your name on comments and changes" onClick={() => setRenamingMe(true)}>{me}</button>}
         <span className="spacer" />
         <kbd className="cw-kbd">Ctrl Enter</kbd>
-        <button type="button" className="send cw-send" aria-label="Comment" title="Comment (Ctrl+Enter)" disabled={!text.trim()} onClick={send}><ArrowUp size={16} /></button>
+        <button type="button" className="send cw-send" aria-label={toClient ? 'Send to the client' : 'Comment'} title={toClient ? 'Send to the client (Ctrl+Enter)' : 'Comment (Ctrl+Enter)'} disabled={!text.trim()} onClick={send}><ArrowUp size={16} /></button>
       </div>
     </div>
   );
@@ -592,16 +611,25 @@ function Activity({ board, card, focusAt, onOp, onAskDelete }: { board: Board; c
               );
             }
             const m = e.comment;
-            const ag = agentIn(m.author, m.agent);
-            const mine = !ag && m.author === me;
+            const ag = m.client ? undefined : agentIn(m.author, m.agent); // a client's comment is never an agent's, whatever name was typed
+            const mine = !ag && !m.client && m.author === me;
             const open = editing?.id === m.id;
             return (
               <li key={m.id} className="cw-c" data-comment={m.id}>
                 <Face name={m.author} agent={ag} />
                 <div className="cw-c-box">
                   <div className="cw-c-head">
-                    <b>{m.author}</b><span aria-hidden="true">·</span><When at={m.at} />
+                    <b>{authorOf(m)}</b><span aria-hidden="true">·</span><When at={m.at} />
                     {m.edited && <span className="cw-edited" title={`Edited ${new Date(m.edited).toLocaleString('en-GB')}`}>edited</span>}
+                    {m.client && <span className="cw-chip client" title="Written by the client on the shared page">Client</span>}
+                    {m.toClient && <span className="cw-chip" title="Shown to the client on the shared page">Sent to the client</span>}
+                    {m.client && (
+                      <span className="cw-c-actions">
+                        {m.share && gone && !gone.has(m.share) && <button type="button" className="ghost small cw-reply" onClick={() => { setReplyTo(m.id); focusLater('.cw-compose .cw-comment'); }}>Reply to client</button>}
+                        <button type="button" className="ghost small"
+                          onClick={() => onAskDelete({ kind: 'comment', card: card.id, comment: m.id, name: `“${m.text.length > 60 ? `${m.text.slice(0, 60)}…` : m.text}”` })}>Delete</button>
+                      </span>
+                    )}
                     {mine && !open && (
                       <span className="cw-c-actions">
                         <button type="button" className="ghost small cw-c-edit" onClick={() => setEditing({ id: m.id, text: m.text })}>Edit</button>
@@ -715,7 +743,7 @@ export default function CardWindow({ ws, board, card, perDay, commentAt, onOp, o
 
             <Checklists board={board} card={card} onOp={onOp} onAskDelete={onAskDelete} />
 
-            <Activity board={board} card={card} focusAt={commentAt} onOp={onOp} onAskDelete={onAskDelete} />
+            <Activity ws={ws} board={board} card={card} focusAt={commentAt} onOp={onOp} onAskDelete={onAskDelete} />
           </div>
 
           <aside className="cw-side" aria-label="Properties">

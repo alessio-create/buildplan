@@ -9,6 +9,7 @@
 import { useState, type CSSProperties, type KeyboardEvent, type Ref } from 'react';
 import { Plus } from 'lucide-react';
 import { Ask } from './Ask.tsx';
+import { Talk } from './Talk.tsx';
 import { ASK_TEXT } from './contact.ts';
 import { StartDate, ViewTip, deliveryMeta } from './Bar.tsx';
 import { ABOUT_MAX, applyOp, today, type Board, type Op, type View, type WorkspaceInfo } from './model.ts';
@@ -21,7 +22,7 @@ const DAY = 86400000;
 const dayN = (iso: string) => Date.parse(`${iso}T00:00:00Z`) / DAY;
 const short = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
 
-type Bar = { title: string; start: string; last: string; yours: boolean; done?: boolean }; // done: only a Gantt share's bars say it
+type Bar = { title: string; start: string; last: string; yours: boolean; done?: boolean; ref?: string }; // done: only a Gantt share's bars say it
 /**
  * A timeline: a label and a bar per row on one scale, in groups (a phase's name and dot over its bars; a group with no
  * name: its bars alone, in its colour). The proposal's, the Gantt share's and the plan's (one row per phase).
@@ -62,6 +63,7 @@ export function Gantt({ groups, lang, asks }: { groups: { name?: string; color?:
                 <i className={`pp-g-bar${t.yours ? ' yours' : ''}${t.done === false ? ' todo' : t.done ? ' done' : ''}`} style={{ left: at(dayN(t.start)), width: `${((dayN(t.last) + 1 - dayN(t.start)) / span) * 100}%` }} />
               </div>
               {asks && <Ask icon end about={{ lang, view: asks, item: t.title, start: t.start, last: t.last }} />}
+              {asks && <Talk icon item={t.ref} title={t.title} />}
             </div>
           ))}
         </div>
@@ -180,7 +182,12 @@ export function PlanView({ p, ref, edit }: { p: Plan; ref?: Ref<HTMLElement>; ed
         {a.steps.length > 0 && (
           <div className="pd-steps"><span>{T.steps}</span><ul>{a.steps.map((s, j) => <li key={j}>{s}</li>)}</ul></div>
         )}
-        {!edit && <Ask about={{ lang: p.lang, view: T.eyebrow, item: a.title, start: a.start, last: a.last }} />}
+        {!edit && (
+          <div className="pp-item-acts">
+            <Ask about={{ lang: p.lang, view: T.eyebrow, item: a.title, start: a.start, last: a.last }} />
+            <Talk item={a.ref} title={a.title} />
+          </div>
+        )}
       </li>
     );
   };

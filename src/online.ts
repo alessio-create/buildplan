@@ -17,6 +17,10 @@ export interface OnlineEntry {
   /** `options.lang` and `prices`: the plan's as it goes now, its Document view's (`document`) when it follows one. */
   id: string; kind: ShareKind; options: { lang: Lang; withBoard: boolean; dashboard?: string; prices?: boolean; kinds?: ViewKind[]; document?: string };
   created: string; lastPublished?: string; lastError?: string; link: string; stopping?: true;
+  /** Since phase 19: when the client last opened the page (src/talk.ts), as the publisher last read it. */
+  opened?: string;
+  /** The name the page knew when it was opened, if any. */
+  openedBy?: string;
 }
 
 /** How many versions "What changed" keeps, and how many sentences one version says before "and N more". */
@@ -31,26 +35,43 @@ export const newKey = () => toBase64Url(random(32));
 export const SHARE_ID = /^[0-9a-f]{32}$/;
 
 const aes = (key: string) => crypto.subtle.importKey('raw', fromBase64Url(key) as BufferSource, 'AES-GCM', false, ['encrypt', 'decrypt']);
+const utf8 = (s: string) => new TextEncoder().encode(s);
+/** AES-GCM with `bound` as its additional data: what is sealed opens only where the same words are given again. */
+const gcm = (iv: Uint8Array, bound?: string) => ({ name: 'AES-GCM', iv: iv as BufferSource, ...(bound !== undefined && { additionalData: utf8(bound) as BufferSource }) });
+/** sha256 of a text, in hex. */
+export const sha256 = async (s: string) => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', utf8(s) as BufferSource)), (b) => b.toString(16).padStart(2, '0')).join('');
 
-/** Seal what goes online with `key`: a new random IV each time. */
-export async function seal(o: Online, key: string): Promise<SealedFile> {
+/**
+ * Seal anything as JSON with `key`, a new random IV each time: a share's file, and since phase 19 a client's message
+ * (src/talk.ts). `bound`: words the seal is tied to (a message's share, item and kind): moved anywhere else, it does not open.
+ */
+export async function sealJson(o: unknown, key: string, bound?: string): Promise<{ iv: string; data: string }> {
   const iv = random(12);
-  const data = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await aes(key), new TextEncoder().encode(JSON.stringify(o)));
-  return { v: 1, iv: toBase64Url(iv), data: toBase64Url(new Uint8Array(data)) };
+  const data = await crypto.subtle.encrypt(gcm(iv, bound), await aes(key), utf8(JSON.stringify(o)) as BufferSource);
+  return { iv: toBase64Url(iv), data: toBase64Url(new Uint8Array(data)) };
 }
+
+/** Seal what goes online with `key`. */
+export const seal = async (o: Online, key: string): Promise<SealedFile> => ({ v: 1, ...await sealJson(o, key) });
 
 /** A key that does not open the file (or is not a key): the page says so, apart from a file that is not there. */
 export class WrongKey extends Error {}
 
-/** Open a sealed file with `key`, then check it as a link is checked: anyone can put a file where a link points. */
-export async function unseal(raw: unknown, key: string): Promise<Online> {
+/** Open what sealJson sealed, as JSON, unchecked. A key that does not open it (or is not a key), or other `bound` words, throws WrongKey. */
+export async function unsealJson(raw: unknown, key: string, bound?: string): Promise<unknown> {
   const f = O(raw);
-  if (f.v !== 1 || typeof f.iv !== 'string' || typeof f.data !== 'string') throw new Error('Not a Buildplan share.');
+  if (typeof f.iv !== 'string' || typeof f.data !== 'string') throw new Error('Not a Buildplan share.');
   let plain: ArrayBuffer;
-  try { plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromBase64Url(f.iv) as BufferSource }, await aes(key), fromBase64Url(f.data) as BufferSource); } catch {
+  try { plain = await crypto.subtle.decrypt(gcm(fromBase64Url(f.iv), bound), await aes(key), fromBase64Url(f.data) as BufferSource); } catch {
     throw new WrongKey('This link\'s key does not open this share.');
   }
-  const o = O(JSON.parse(new TextDecoder().decode(plain)));
+  return JSON.parse(new TextDecoder().decode(plain));
+}
+
+/** Open a sealed file with `key`, then check it as a link is checked: anyone can put a file where a link points. */
+export async function unseal(raw: unknown, key: string): Promise<Online> {
+  if (O(raw).v !== 1) throw new Error('Not a Buildplan share.');
+  const o = O(await unsealJson(raw, key));
   return {
     share: checkShare(o.share),
     history: A(o.history).slice(0, HISTORY_MAX).map((x) => { const h = O(x); return { at: S(h.at, 40), changes: A(h.changes).slice(0, CHANGES_MAX + 1).map((c) => S(c, 300)) }; }),
@@ -63,13 +84,17 @@ export async function unseal(raw: unknown, key: string): Promise<Online> {
  * ponytail: so the online next steps can be a few days behind on a board left as it is; computing them in the viewer needs the columns in the share.
  */
 const dayless = (v: Share): Share => (v.kind === 'plan' ? { ...linkData(v), date: '', next: v.next.filter((n) => n.now) } : { ...linkData(v), date: '' });
-/** A share as it goes online without what moves with the date alone, a bundle's views too: what versions are compared by. */
-const undated = (s: Share) => JSON.stringify(s.kind === 'bundle' ? { ...dayless(s), views: s.views.map(dayless) } : dayless(s));
+/**
+ * A share as it goes online without what moves with the date alone, a bundle's views too: what versions are compared by.
+ * `talk: false`: without the item refs and the replies to the client too (phase 19, src/talk.ts), which change what is
+ * sent but are no change of the work to tell in "What changed".
+ */
+const undated = (s: Share, talk = true) => JSON.stringify(s.kind === 'bundle' ? { ...dayless(s), views: s.views.map(dayless) } : dayless(s),
+  talk ? undefined : (k, v) => (k === 'ref' || k === 'replies' ? undefined : v));
 
 /** What a version is compared by: the share as it goes online, without its day. */
 export async function shareHash(s: Share): Promise<string> {
-  const bytes = new TextEncoder().encode(undated(s));
-  return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), (b) => b.toString(16).padStart(2, '0')).join('');
+  return sha256(undated(s));
 }
 
 // ---------- What changed: plain sentences, in the share's language ----------
@@ -143,7 +168,7 @@ function comparable(was: Share, now: Share): Share {
   return { ...now, phases: now.phases.map((f) => ({ ...f, bars: f.bars.map(({ done: _, ...b }) => b) })) };
 }
 /** Whether the two differ in what goes online, the day and a `done` that only came with a newer Buildplan apart. */
-const differ = (was: Share, now: Share) => undated(was) !== undated(comparable(was, now));
+const differ = (was: Share, now: Share) => undated(was, false) !== undated(comparable(was, now), false); // replies and refs aside (phase 19)
 
 /**
  * What changed from `was` to `now`, the same share later, in plain sentences in `now`'s language: the start and the

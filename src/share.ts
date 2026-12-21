@@ -11,6 +11,7 @@ import { A, C, D, N, O, S, boardSchedule, checkProposal, clientsOf, noDash, pack
 import { checkPlan, phasesOf, plan, progressOf, type Lang, type Plan } from './plan.ts';
 import { autoTitle, tileData } from './dashboard.ts';
 import { shareContact, type ShareContact } from './contact.ts';
+import { checkReplies, refOf, type Reply } from './talk.ts';
 
 export type ShareKind = Share['kind'];
 /** The kind of one view: what a bundle holds. */
@@ -20,16 +21,18 @@ export const SEND = ['plan', 'board', 'gantt', 'dashboard'] as const satisfies V
 
 /**
  * What every shared page starts with: whose, what, made when (YYYY-MM-DD); since phase 18 how the client reaches the
- * workspace's owner (src/contact.ts), on every kind and the bundle, none when the workspace has no contact.
+ * workspace's owner (src/contact.ts), on every kind and the bundle, none when the workspace has no contact. Since phase
+ * 19 an online share's replies to the client (src/talk.ts), on the share itself (a bundle's, not its views').
  */
-interface Head { v: 1; client: string; board: string; date: string; contact?: ShareContact }
+interface Head { v: 1; client: string; board: string; date: string; contact?: ShareContact; replies?: Reply[] }
 
 /** The Gantt: the cards with days as bars, by phase in the order the work happens. No hours, no people. */
 export interface GanttShare extends Head {
   kind: 'gantt';
   start: string;               // when the work starts
   end?: string;                // the last working day of the last bar
-  phases: { name: string; color?: string; bars: { title: string; start: string; last: string; days: number; yours: boolean; done?: boolean }[] }[]; // done: its column is a done one (plan.ts progressOf); none in a link from before
+  /** `id`: the card's, only while built (linkData drops it); `ref`: an online share's opaque ref for comments (src/talk.ts). */
+  phases: { name: string; color?: string; bars: { title: string; start: string; last: string; days: number; yours: boolean; done?: boolean; id?: string; ref?: string }[] }[]; // done: its column is a done one (plan.ts progressOf); none in a link from before
   /** How many cards have no days: not drawn. */
   undated: number;
 }
@@ -37,7 +40,7 @@ export interface GanttShare extends Head {
 /** The Kanban: columns with their cards' titles, labels, due dates and checklist counts. Nothing else of a card. */
 export interface BoardShare extends Head {
   kind: 'board';
-  columns: { name: string; color: string; cards: { title: string; labels: { name: string; color: string }[]; due?: string; done?: number; items?: number }[] }[];
+  columns: { name: string; color: string; cards: { title: string; labels: { name: string; color: string }[]; due?: string; done?: number; items?: number; id?: string; ref?: string }[] }[];
 }
 
 /**
@@ -102,7 +105,7 @@ function viewOf(kind: ViewKind, ws: Workspace, board: Board, o: ShareOptions): V
         kind, ...head, start: o.start, ...(rows.length > 0 && { end: rows.reduce((a, r) => (r.last > a ? r.last : a), rows[0].last) }),
         phases: groups.map((g) => ({
           name: g.label ? noDash(g.label.name) : groups.length > 1 ? 'No phase' : 'Activities', ...(g.label && { color: g.label.color }),
-          bars: g.cards.map((c) => ({ title: noDash(c.title), start: when.get(c.id)!.start, last: when.get(c.id)!.last, days: when.get(c.id)!.days, yours: isClients(c), done: progress(c, when.get(c.id)!, o.today) === 'done' })),
+          bars: g.cards.map((c) => ({ id: c.id, title: noDash(c.title), start: when.get(c.id)!.start, last: when.get(c.id)!.last, days: when.get(c.id)!.days, yours: isClients(c), done: progress(c, when.get(c.id)!, o.today) === 'done' })),
         })),
         undated: cards.filter((c) => daysOf(c, hoursADay(ws)) === undefined).length,
       };
@@ -114,7 +117,7 @@ function viewOf(kind: ViewKind, ws: Workspace, board: Board, o: ShareOptions): V
         cards: cardsIn(board, col.id).map((c) => {
           const items = c.checklists.flatMap((l) => l.items);
           return {
-            title: noDash(c.title), labels: labelsOf(board, c.labelIds).map((l) => ({ name: noDash(l.name), color: l.color })),
+            id: c.id, title: noDash(c.title), labels: labelsOf(board, c.labelIds).map((l) => ({ name: noDash(l.name), color: l.color })),
             ...(c.due && { due: c.due }), ...(items.length > 0 && { done: items.filter((i) => i.done).length, items: items.length }),
           };
         }),
@@ -147,12 +150,14 @@ function viewOf(kind: ViewKind, ws: Workspace, board: Board, o: ShareOptions): V
 
 // ---------- The link: #share=<the share, packed>; the older #proposal= and #plan= still open ----------
 
-/** The share as it leaves this computer, in a link or online: a proposal without its covers (images make a link too long), a plan without ids. */
+/** The share as it leaves this computer, in a link or online: a proposal without its covers (images make a link too long), no card ids. */
 export function linkData<T extends Share>(s: T): T;
 export function linkData(s: Share): Share {
   if (s.kind === 'bundle') return { ...s, views: s.views.map((v) => linkData(v)) };
   if (s.kind === 'proposal') return { ...s, columns: s.columns?.map((c) => ({ ...c, cards: c.cards.map(({ cover: _, ...k }) => k) })) };
   if (s.kind === 'plan') return { ...s, phases: s.phases.map(({ labelId: _, ...f }) => ({ ...f, activities: f.activities.map(({ id: _, ...a }) => a) })), yours: s.yours.map(({ id: _, ...a }) => a) };
+  if (s.kind === 'gantt') return { ...s, phases: s.phases.map((f) => ({ ...f, bars: f.bars.map(({ id: _, ...b }) => b) })) };
+  if (s.kind === 'board') return { ...s, columns: s.columns.map((c) => ({ ...c, cards: c.cards.map(({ id: _, ...k }) => k) })) };
   return s;
 }
 /** The share as the text after #share=. */
@@ -171,7 +176,7 @@ export function checkGantt(raw: unknown): GanttShare {
       const color = typeof o.color === 'string' && /^#[0-9a-f]{3,8}$/i.test(o.color) ? o.color : undefined;
       return {
         name: S(o.name, 200), ...(color && { color }),
-        bars: A(o.bars).map((y) => { const b = O(y); return { title: S(b.title, 500), start: D(b.start), last: D(b.last), days: N(b.days), yours: b.yours === true, ...(typeof b.done === 'boolean' && { done: b.done }) }; })
+        bars: A(o.bars).map((y) => { const b = O(y); return { title: S(b.title, 500), start: D(b.start), last: D(b.last), days: N(b.days), yours: b.yours === true, ...(typeof b.done === 'boolean' && { done: b.done }), ...refOf(b) }; })
           .filter((b) => b.start && b.last && b.start <= b.last),
       };
     }),
@@ -191,7 +196,7 @@ export function checkBoard(raw: unknown): BoardShare {
         cards: A(o.cards).map((y) => {
           const k = O(y);
           const items = N(k.items), done = Math.min(N(k.done), items);
-          return { title: S(k.title, 500), labels: A(k.labels).map(label), ...(D(k.due) && { due: D(k.due) }), ...(items > 0 && { done, items }) };
+          return { title: S(k.title, 500), labels: A(k.labels).map(label), ...(D(k.due) && { due: D(k.due) }), ...(items > 0 && { done, items }), ...refOf(k) };
         }),
       };
     }),
@@ -233,11 +238,11 @@ export function checkBundle(raw: unknown): BundleShare {
   return { kind: 'bundle', ...head(r), views };
 }
 
-/** One sanitizer per kind: only its fields, of the right type, come through; then the contact, checked again (src/contact.ts). */
+/** One sanitizer per kind: only its fields, of the right type, come through; then the contact and the replies, checked again. */
 const KIND: Record<ShareKind, (raw: unknown) => Share> = { plan: checkPlan, proposal: checkProposal, gantt: checkGantt, board: checkBoard, dashboard: checkDashboard, bundle: checkBundle };
 const CHECK = Object.fromEntries(Object.entries(KIND).map(([k, check]) => [k, (raw: unknown) => {
-  const s = check(raw), contact = shareContact(O(raw).contact);
-  return contact ? { ...s, contact } : s;
+  const s = check(raw), contact = shareContact(O(raw).contact), replies = checkReplies(O(raw).replies);
+  return { ...s, ...(contact && { contact }), ...(replies.length > 0 && { replies }) };
 }])) as typeof KIND;
 /** A share from an online file (src/online.ts), checked by the sanitizer of the kind it says. */
 export function checkShare(raw: unknown): Share {

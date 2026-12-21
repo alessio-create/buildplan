@@ -25,6 +25,7 @@ git(seed, 'push', '-q', 'origin', 'HEAD:main');
 
 process.env.BUILDPLAN_HOME = join(home, 'bp');
 process.env.BUILDPLAN_SHARES_REPO = remote;
+process.env.BUILDPLAN_NO_TALK = '1';
 const store = await import('../server/store.ts');
 const shares = await import('../server/shares.ts');
 const { unseal } = await import('./online.ts');
@@ -496,6 +497,123 @@ test('phase 18: a change of the workspace\'s contact publishes a new version car
   assert.equal((await shares.updateShare(made.id)).changed, true);
   assert.equal((await read()).contact, undefined, 'cleared: no button on the page');
   await shares.stopShare(made.id);
+});
+
+test('phase 19: only a Reply to client goes online, in the sealed file, on its item\'s ref; it adds no version to What changed', async () => {
+  const w = store.createWorkspace('Talk Rossi');
+  const b = store.createBoard(w.id, 'Talk board');
+  store.changeBoard(w.id, b.id, { kind: 'addCard', columnId: b.columns[1].id, title: 'Talk card', id: 'cardtalk01' });
+  store.changeBoard(w.id, b.id, { kind: 'card', cardId: 'cardtalk01', hours: 8 });
+  const made = await shares.createShare({ ws: w.id, board: b.id, kinds: ['plan', 'board', 'gantt'], lang: 'en', withBoard: true });
+  const key = new URLSearchParams(made.link.split('#')[1]).get('k')!;
+  const file = () => git(remote, 'show', `main:s/${made.id}.json`);
+  const read = async () => unseal(JSON.parse(file()), key);
+  const { itemRef, pull } = await import('../server/comments.ts');
+  const { sealJson } = await import('./online.ts');
+  const ref = itemRef(key, 'cardtalk01');
+  // The client's comment, as the publisher takes it from Supabase: a reply answers one of these.
+  const row = { n: 1, id: crypto.randomUUID(), item: ref, kind: 'comment' as const, sealed: await sealJson({ name: 'Mario', text: 'When?' }, key, `${made.id}|${ref}|comment`), at: new Date().toISOString() };
+  await pull([{ id: made.id, key, ws: w.id, board: b.id }], async () => [row]);
+  const asked = store.readWorkspace(w.id)!.boards[0].cards[0].comments.find((m) => m.client)!;
+  assert.equal((await shares.updateShare(made.id)).changed, false, 'the client\'s own comment changes nothing online');
+  const first = await read();
+  assert.ok(first.share.kind === 'bundle' && first.share.views.every((v) => JSON.stringify(v).includes(ref)), 'the card carries its ref in every view');
+  assert.ok(!JSON.stringify(first.share).includes('cardtalk01'), 'never the card id');
+  store.changeBoard(w.id, b.id, { kind: 'addComment', cardId: 'cardtalk01', author: 'Alessio', text: 'INTERNALNOTE not for the client' });
+  assert.equal((await shares.updateShare(made.id)).changed, false, 'an internal comment changes nothing online');
+  store.changeBoard(w.id, b.id, { kind: 'addComment', cardId: 'cardtalk01', author: 'Alessio', text: 'Yes, by Friday.', replyTo: asked.id });
+  assert.equal((await shares.updateShare(made.id)).changed, true, 'a reply to the client: a new version');
+  const now = await read();
+  assert.deepEqual(now.share.replies?.map((r) => [r.ref, r.text, r.by]), [[ref, 'Yes, by Friday.', 'Alessio']]);
+  assert.ok(!JSON.stringify(now).includes('INTERNALNOTE'), 'the internal comment never goes');
+  assert.deepEqual(now.history, first.history, 'no "What changed" line for a reply');
+  assert.ok(!file().includes('Friday'), 'sealed: the reply is not readable in the repo');
+  await shares.stopShare(made.id);
+});
+
+test('review 6: a reply to the client goes only to the share the client wrote on, not to another share of the same card', async () => {
+  const w = store.createWorkspace('Reply Rossi');
+  const b = store.createBoard(w.id, 'Reply board');
+  store.changeBoard(w.id, b.id, { kind: 'addCard', columnId: b.columns[1].id, title: 'Reply card', id: 'cardreply1' });
+  const a = await shares.createShare({ ws: w.id, board: b.id, kinds: ['plan', 'board', 'gantt'], lang: 'en', withBoard: true });
+  const other = await shares.createShare({ ws: w.id, board: b.id, kinds: ['board'], lang: 'en', withBoard: true });
+  const keyOf = (link: string) => new URLSearchParams(link.split('#')[1]).get('k')!;
+  const replies = async (s: { id: string; link: string }) => (await unseal(JSON.parse(git(remote, 'show', `main:s/${s.id}.json`)), keyOf(s.link))).share.replies?.map((r) => r.text);
+  const { itemRef, pull } = await import('../server/comments.ts');
+  const { sealJson } = await import('./online.ts');
+  const key = keyOf(a.link), ref = itemRef(key, 'cardreply1');
+  const row = { n: 1, id: crypto.randomUUID(), item: ref, kind: 'comment' as const, sealed: await sealJson({ name: 'Mario', text: 'When?' }, key, `${a.id}|${ref}|comment`), at: new Date().toISOString() };
+  await pull([{ id: a.id, key, ws: w.id, board: b.id }], async () => [row]);
+  const asked = store.readWorkspace(w.id)!.boards[0].cards[0].comments.find((m) => m.client)!;
+  store.changeBoard(w.id, b.id, { kind: 'addComment', cardId: 'cardreply1', author: 'Alessio', text: 'By Friday.', replyTo: asked.id });
+  await shares.updateShare(a.id); await shares.updateShare(other.id);
+  assert.deepEqual(await replies(a), ['By Friday.'], 'on the share it answers');
+  assert.equal(await replies(other), undefined, 'not on the other share, though it shows the same card');
+  await shares.stopShare(a.id); await shares.stopShare(other.id);
+});
+
+test('review 8: a registry that cannot be read does not throw out of the comments\' timer', async () => {
+  const kept = existsSync(shares.REGISTRY) ? readFileSync(shares.REGISTRY, 'utf8') : '[]';
+  writeFileSync(shares.REGISTRY, '{ not json');
+  delete process.env.BUILDPLAN_NO_TALK; // the timer as it runs in the app; the registry is read before anything is sent
+  const said = console.error;
+  console.error = () => {};
+  try { await assert.doesNotReject(async () => { await shares.listen(); }, 'logged, tried again the next minute'); } finally {
+    console.error = said; process.env.BUILDPLAN_NO_TALK = '1'; writeFileSync(shares.REGISTRY, kept);
+  }
+  assert.ok(Array.isArray(shares.listShares('none', 'none')), 'and with the file back the registry reads again');
+});
+
+/** The comments' side as it runs in the app, Supabase stood in for: `supa`'s call replaced (nothing to read), then put back. */
+async function withSupa(fake: Partial<typeof shares.supa>, fn: () => Promise<void>) {
+  const kept = { ...shares.supa }, warn = console.warn;
+  Object.assign(shares.supa, { read: async () => [], ...fake });
+  delete process.env.BUILDPLAN_NO_TALK;
+  console.warn = () => {};
+  try { await fn(); } finally { Object.assign(shares.supa, kept); process.env.BUILDPLAN_NO_TALK = '1'; console.warn = warn; }
+}
+const talkBoard = (name: string) => {
+  const w = store.createWorkspace(`${name} Rossi`), b = store.createBoard(w.id, `${name} board`);
+  store.changeBoard(w.id, b.id, { kind: 'addCard', columnId: b.columns[1].id, title: `${name} card` });
+  return { ws: w.id, board: b.id, kinds: ['board'], lang: 'en', withBoard: true };
+};
+
+const refsOnline = async (s: { id: string; link: string }) =>
+  JSON.stringify((await unseal(JSON.parse(git(remote, 'show', `main:s/${s.id}.json`)), new URLSearchParams(s.link.split('#')[1]).get('k')!)).share).includes('"ref"');
+
+test('simpler design: a new share is online with comments on at once, and its comments are read; Supabase is told nothing but asked to read', async () => {
+  const at = talkBoard('Simple'), read: string[] = [];
+  await withSupa({ read: async (id) => { read.push(id); return []; } }, async () => {
+    const made = await shares.createShare(at);
+    assert.equal(made.lastError, undefined, 'online');
+    assert.equal(await refsOnline(made), true, 'with comments on from its first version');
+    await shares.listen();
+    assert.ok(read.includes(made.id), 'its comments are read');
+    assert.deepEqual(Object.keys(shares.supa), ['read'], 'no registration, no unregistration: one call');
+    assert.deepEqual(readdirSync(process.env.BUILDPLAN_HOME!).filter((x) => /publisher|forget/.test(x)), [], 'no key file, no list to keep in step');
+    await shares.stopShare(made.id);
+    read.length = 0;
+    await shares.listen();
+    assert.ok(!read.includes(made.id), 'stopped: read no more');
+  });
+});
+
+test('review 3.5: a reply goes to a share this registry does not know (online from another computer), not to one it stopped', async () => {
+  const at = talkBoard('Reply'), made = await shares.createShare(at);
+  assert.deepEqual(shares.stoppedShares(at.ws, at.board), [], 'online, or not ours (its own publisher sends the reply): not refused');
+  await shares.stopShare(made.id);
+  assert.deepEqual(shares.stoppedShares(at.ws, at.board), [made.id], 'stopped here: the registry still knows, and the reply is refused');
+  assert.deepEqual(shares.listShares(at.ws, at.board), [], 'not in the Share dialog');
+  assert.ok(!readFileSync(shares.REGISTRY, 'utf8').includes(new URLSearchParams(made.link.split('#')[1]).get('k')!), 'without its key');
+});
+
+test('a share stopped twice (two clicks, or the same call again) stays stopped: not marked to stop again, no error left', async () => {
+  const at = talkBoard('Twice'), made = await shares.createShare(at);
+  assert.deepEqual(await shares.stopShare(made.id), { stopped: true });
+  assert.deepEqual(await shares.stopShare(made.id), { stopped: true }, 'asked again: the same answer');
+  const kept = JSON.parse(readFileSync(shares.REGISTRY, 'utf8')).find((e: { id: string }) => e.id === made.id);
+  assert.equal(kept.stop, undefined, 'not marked to stop again');
+  assert.equal(kept.lastError, undefined, 'and no error every minute');
 });
 
 test('PR #35 review, finding 4: a Gantt share online from before bars carried `done` republishes with no line in What changed; a bar done later is said', async () => {

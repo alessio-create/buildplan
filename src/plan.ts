@@ -12,11 +12,12 @@
 import { applyOp, cardsIn, daysOf, hoursADay, newId, type Board, type Card, type Label, type Op } from './model.ts';
 import { A, D, N, O, S, boardSchedule, byDay, clientsOf, isBilled, longDate, noDash, short, split, startOf } from './proposal.ts';
 import type { ShareContact } from './contact.ts';
+import { refOf, type Reply } from './talk.ts';
 
 export type Lang = 'en' | 'it';
 
 /** One activity: a card. `id` only in the app (to edit it), never in what is shared. */
-export interface PlanActivity { id?: string; title: string; text: string; steps: string[]; days?: number; start?: string; last?: string; who?: string }
+export interface PlanActivity { id?: string; ref?: string; title: string; text: string; steps: string[]; days?: number; start?: string; last?: string; who?: string }
 export interface Plan {
   kind: 'plan';                // one of the shares (src/share.ts Share)
   v: 1;
@@ -47,6 +48,8 @@ export interface Plan {
   next: { title: string; start?: string; last?: string; now?: true; late?: true }[];
   /** How the client reaches the workspace's owner: set by src/share.ts buildShare, never by plan(). */
   contact?: ShareContact;
+  /** Since phase 19, on an online share only: the replies to the client (src/talk.ts). */
+  replies?: Reply[];
   /** Every card with an idea, in any column, by phase as `phases` orders them: why each activity is there. None: no section. */
   ideas?: { name: string; color?: string; items: { title: string; idea: string }[] }[];
   /** Only with the Document's Prices on: hours and euro by phase, the total and the payments. */
@@ -247,7 +250,7 @@ const act = (x: unknown): PlanActivity => {
   const start = D(o.start), last = D(o.last), days = N(o.days);
   return {
     title: S(o.title, 500), text: S(o.text, 2000), steps: A(o.steps).map((t) => S(t, 500)),
-    ...(days > 0 && { days }), ...(start && last && start <= last && { start, last }), ...(S(o.who, 120) && { who: S(o.who, 120) }),
+    ...(days > 0 && { days }), ...(start && last && start <= last && { start, last }), ...(S(o.who, 120) && { who: S(o.who, 120) }), ...refOf(o),
   };
 };
 /** A plan from a link, checked: anyone can write a link, so only the fields above, of the right kind, come through. */

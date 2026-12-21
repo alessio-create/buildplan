@@ -57,9 +57,9 @@ export function agentIn(name: string, agent?: string): AgentId | undefined {
   return undefined;
 }
 
-/** The agents that worked on a card, from its activity and comments, the most recent first. */
-export function agentsOn(card: { activity?: { by: string; at: string; agent?: string }[]; comments: { author: string; at: string; agent?: string }[] }): AgentId[] {
-  const all = [...(card.activity ?? []).map((a) => ({ at: a.at, id: agentIn(a.by, a.agent) })), ...card.comments.map((m) => ({ at: m.at, id: agentIn(m.author, m.agent) }))];
+/** The agents that worked on a card, from its activity and comments, the most recent first. A client's comment (phase 19) is never an agent's. */
+export function agentsOn(card: { activity?: { by: string; at: string; agent?: string }[]; comments: { author: string; at: string; agent?: string; client?: string }[] }): AgentId[] {
+  const all = [...(card.activity ?? []).map((a) => ({ at: a.at, id: agentIn(a.by, a.agent) })), ...card.comments.map((m) => ({ at: m.at, id: m.client ? undefined : agentIn(m.author, m.agent) }))];
   return [...new Set(all.sort((x, y) => y.at.localeCompare(x.at)).flatMap((x) => (x.id ? [x.id] : [])))];
 }
 

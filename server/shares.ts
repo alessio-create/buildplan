@@ -13,6 +13,9 @@
 // kept as the share's error and tried again a minute later. A share whose board or workspace cannot be read stays online
 // as it was; after 24 hours of that it stops by itself.
 // `node server/shares.ts viewer` publishes the page that opens the links (npm run shares:viewer builds it first).
+// Since phase 19 the same loop takes the clients' comments onto the cards every minute (listen, server/comments.ts pull),
+// of every share it has online. Supabase is told nothing about the shares: a message is protected by its seal alone
+// (server/comments.sql). A share that stops stays here as stopped, so a reply to it is refused.
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
@@ -25,6 +28,8 @@ import { SHARE_BASE, startOf } from '../src/proposal.ts';
 import { SEND, buildShare, buildViews, linkData, type ShareKind, type ViewKind } from '../src/share.ts';
 import { liveSearch } from '../src/dashboard.ts';
 import { HISTORY_MAX, SHARE_ID, diffShare, newKey, newShareId, seal, shareHash, unseal, type Online, type OnlineEntry } from '../src/online.ts';
+import { pull, withTalk, type Talk } from './comments.ts';
+import { read } from '../src/supabase.ts';
 
 export const REGISTRY = join(DIR, 'shares.json');
 export const CLONE = join(DIR, 'shares-repo');
@@ -72,10 +77,12 @@ export interface Entry {
    */
   options: { lang: 'en' | 'it'; withBoard: boolean; dashboard?: string; prices?: boolean; kinds?: ViewKind[]; document?: string; whole?: true; filter?: View['filter'] };
   created: string; lastHash?: string; lastPublished?: string; lastError?: string; stop?: true;
-  /** Stopped by itself (its board or workspace missing for 24 hours): when, and why. Kept for the record; never online again. */
+  /** Stopped, when: by Stop sharing (its key is dropped), or by itself (its board or workspace missing for 24 hours; `note` says why). Kept for the record; never online again. */
   stopped?: string; note?: string;
   /** Since when its board or workspace cannot be read (a sync placeholder, a restore, an undo): online as it was meanwhile. */
   missingSince?: string;
+  /** Since phase 19: the clients' messages read so far (the cursor) and when the client last opened the page (server/comments.ts). */
+  talk?: Talk;
 }
 const readAll = (): Entry[] => (existsSync(REGISTRY) ? JSON.parse(readFileSync(REGISTRY, 'utf8')) : []);
 const writeAll = (all: Entry[]) => { mkdirSync(DIR, { recursive: true }); writeWhole(REGISTRY, JSON.stringify(all, null, 1)); };
@@ -88,7 +95,7 @@ function planOptions(e: Entry, board: Board | undefined): { lang: 'en' | 'it'; p
   return { lang: doc ? doc.lang ?? 'en' : e.options.lang, ...(prices && { prices: true as const }) };
 }
 const view = (e: Entry, board?: Board): OnlineEntry => ({
-  id: e.id, kind: e.kind, options: { ...e.options, ...(board && { prices: undefined, ...planOptions(e, board) }) }, created: e.created, lastPublished: e.lastPublished, lastError: e.lastError, link: linkOf(e), ...(e.stop && { stopping: true as const }) });
+  id: e.id, kind: e.kind, options: { ...e.options, ...(board && { prices: undefined, ...planOptions(e, board) }) }, created: e.created, lastPublished: e.lastPublished, lastError: e.lastError, link: linkOf(e), ...(e.stop && { stopping: true as const }), ...(e.talk?.opened && { opened: e.talk.opened }), ...(e.talk?.openedBy && { openedBy: e.talk.openedBy }) });
 const localDay = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 
 /** A git message without the user:token@ of any URL in it: it goes to the registry, the app and the log. */
@@ -168,7 +175,8 @@ export function shareOf(e: Entry) {
     today, start: startOf(board, today), lang: plan.lang, withBoard: e.options.withBoard, prices: plan.prices === true,
     dashboard, dashboardFilter: e.options.whole ? undefined : liveSearch(board, e.options.filter ?? dashboard?.filter ?? {}),
   };
-  return linkData(e.kind === 'bundle' ? buildViews(e.options.kinds ?? [], ws, board, o) : buildShare(e.kind, ws, board, o));
+  const share = e.kind === 'bundle' ? buildViews(e.options.kinds ?? [], ws, board, o) : buildShare(e.kind, ws, board, o);
+  return linkData(withTalk(share, e.id, e.key, board));
 }
 
 /**
@@ -246,6 +254,7 @@ async function round(viewer?: string) {
         const prev = was ? await unseal(JSON.parse(await git('cat-file', 'blob', `${tip}:${path}`)), e.key).catch(() => null) : null;
         // Nothing to say (a Gantt from before `done`, sent again with it): no line, since an empty one reads "First shared".
         const changes = prev ? diffShare(prev.share, share) : [];
+        // Only a reply to the client or the items' refs changed (phase 19): no new version in "What changed".
         const history: Online['history'] = !prev ? [{ at, changes }] : changes.length ? [{ at, changes }, ...prev.history] : prev.history;
         write(path, JSON.stringify(await seal({ share, history: history.slice(0, HISTORY_MAX) }, e.key)));
         sent[e.id] = hash!;
@@ -302,11 +311,10 @@ async function round(viewer?: string) {
       if (!g.work && !(e.id in sent)) { delete e.lastError; continue; } // nothing to send: it is as online
       if (failure) { e.lastError = failure; continue; }
       if (!pushed) continue; // another process holds the lock or pushed first: the next round
-      if (g.e.stop) list.splice(i, 1);
-      else if (g.gone) {
-        Object.assign(e, { stopped: at, note: 'Its board or workspace could not be read for 24 hours, so sharing stopped by itself.' });
-        console.warn(`[buildplan shares] share ${e.id}: stopped, its board or workspace could not be read for 24 hours.`);
-        delete e.lastError; delete e.lastHash; delete e.missingSince;
+      if (g.e.stop || g.gone) { // kept, as stopped: a reply to a comment written on it is refused from now (stoppedShares)
+        Object.assign(e, { stopped: at }, g.e.stop ? { key: '' } : { note: 'Its board or workspace could not be read for 24 hours, so sharing stopped by itself.' }); // Stop sharing: its key goes
+        if (!g.e.stop) console.warn(`[buildplan shares] share ${e.id}: stopped, its board or workspace could not be read for 24 hours.`);
+        delete e.stop; delete e.lastError; delete e.lastHash; delete e.missingSince; delete e.talk;
       } else if (e.id in sent) { Object.assign(e, { lastHash: sent[e.id], lastPublished: at }); delete e.lastError; } // stopped meanwhile: deleted next round
     }
   });
@@ -327,19 +335,48 @@ function soon(ms: number) {
   timer.unref?.();
 }
 
+/** The unit tests: no call to Supabase (src/talk.test.ts drives pull itself). */
+const talkOff = () => !!process.env.BUILDPLAN_NO_TALK;
+/** The calls to Supabase (src/supabase.ts): in one place, so src/shares.test.ts can stand in for it. */
+export const supa = { read };
+
+/**
+ * Every minute: the clients' messages of the shares this registry has online are put onto their cards (server/comments.ts
+ * pull), each share's cursor and last opening kept in its entry. One at a time; offline, the next minute does it again.
+ * Never throws, a timer calls it: a registry that cannot be read is said in the log and read again the next minute.
+ */
+let listening: Promise<void> | undefined;
+export function listen(): Promise<void> {
+  if (talkOff()) return Promise.resolve();
+  listening ??= (async () => {
+    const next = await pull(readAll().filter((e) => !e.stop && !e.stopped), supa.read);
+    if (Object.keys(next).length) edit((all) => { for (const e of all) if (next[e.id]) e.talk = next[e.id]; });
+  })().catch((e) => console.error('[buildplan comments]', e)).finally(() => { listening = undefined; });
+  return listening;
+}
+
 let started = false;
-/** Start following the boards: a round every minute, and 3 s after the workspace files change (read every 5 s). */
+/** Start following the boards: a round every minute, and 3 s after the workspace files change (read every 5 s); the clients' messages every minute. */
 export function startPublisher() {
   if (started) return;
   started = true;
   try { adopt(); } catch (e) { console.error(`Buildplan: online shares from before phase 16 not adopted: ${(e as Error).message}`); }
   let rev = revision();
   setInterval(() => soon(0), 60_000).unref();
+  setInterval(listen, 60_000).unref();
+  setTimeout(listen, 5_000).unref();
   setInterval(() => { const r = revision(); if (r !== rev) { rev = r; soon(3_000); } }, 5_000).unref();
   soon(0);
 }
 
 // ---------- What the app asks (server/bridge.ts /api/shares) ----------
+
+/**
+ * The ids of this board's shares stopped here: a reply to a comment written on one has no page to go to, so the card
+ * offers none and the server refuses it. A share this registry does not hold is online from another computer or home,
+ * whose Buildplan sends the reply.
+ */
+export const stoppedShares = (ws: string, board: string) => readAll().filter((e) => e.ws === ws && e.board === board && (e.stop || e.stopped)).map((e) => e.id);
 
 /** This board's online shares, for the Share dialog. */
 export function listShares(ws: string, board: string): OnlineEntry[] {
@@ -382,19 +419,20 @@ const entry = (id: string) => {
   if (!e) throw Object.assign(new Error('No online share with that id.'), { status: 404 });
   return e;
 };
-/** Update now: a round at once. `changed`: whether it sent a new version. */
+/** Update now: the clients' comments read and a round, at once. `changed`: whether it sent a new version. */
 export async function updateShare(id: string): Promise<OnlineEntry & { changed: boolean }> {
   const before = entry(id).lastPublished;
+  await listen();
   await enqueue();
   const e = entry(id);
   return { ...(listShares(e.ws, e.board).find((x) => x.id === id) ?? view(e)), changed: e.lastPublished !== before };
 }
-/** Stop sharing: the file is left out of the next push and the entry goes. Offline, it stays marked and goes once a push works. */
+/** Stop sharing: the file is left out of the next push and the entry stays as stopped, without its key. Offline, it stays marked and stops once a push works. */
 export async function stopShare(id: string): Promise<{ stopped: boolean; error?: string }> {
-  entry(id);
-  edit((all) => { const e = all.find((x) => x.id === id); if (e) e.stop = true; });
+  if (entry(id).stopped) return { stopped: true }; // stopped before: asked again, the same answer, and nothing marked
+  edit((all) => { const e = all.find((x) => x.id === id); if (e && !e.stopped) e.stop = true; });
   await enqueue();
-  const left = readAll().find((x) => x.id === id);
+  const left = readAll().find((x) => x.id === id && !x.stopped);
   return left ? { stopped: false, error: left.lastError } : { stopped: true };
 }
 
@@ -403,7 +441,8 @@ export async function stopShare(id: string): Promise<{ stopped: boolean; error?:
 /** Publish the built viewer (dist-viewer, `vite build --mode viewer`), its page as index.html: a round like any other. */
 export const publishViewer = (from = BUILT) => enqueue(resolve(from)); // a full path: git runs in the bare repo, not here
 
-if (process.argv[1]?.replace(/\\/g, '/').endsWith('server/shares.ts') && process.argv[2] === 'viewer') {
+const asked = process.argv[1]?.replace(/\\/g, '/').endsWith('server/shares.ts') ? process.argv[2] : undefined;
+if (asked === 'viewer') {
   await publishViewer();
   console.log(`Viewer published: ${SHARE_BASE}`);
 }

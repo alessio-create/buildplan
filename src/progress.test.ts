@@ -66,7 +66,7 @@ test('the Gantt share says done per bar, never in progress, hours or the column;
   const json = JSON.stringify(g);
   assert.ok(!/"(hours|state|column)":|In produzione|Staging|In corso/.test(json), 'no hours, no column names');
   const back = await decodeShare(`#share=${await encodeShare(g)}`) as GanttShare;
-  assert.deepEqual(back, g, 'through its link: the same, done with it');
+  assert.deepEqual(back, linkData(g), 'through its link: the same, done with it');
   // a link made before: its bars have no done; they keep none (drawn filled, as they were), and nothing is refused
   const old = linkData(g) as unknown as { phases: { bars: { done?: boolean }[] }[] };
   for (const p of old.phases) for (const x of p.bars) delete x.done;
