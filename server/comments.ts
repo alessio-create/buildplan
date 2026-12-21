@@ -82,10 +82,12 @@ const OVERLAP = 50;
 export async function pull(list: Shared[], from: typeof read = read): Promise<Record<string, Talk>> {
   const next: Record<string, Talk> = {};
   for (const e of list) {
+    // A message is known by its seal (the IV, random at each sealing), not by its row: the same sealed comment stored
+    // again by someone without the link is the same message, on the card and among the ones the owner deleted.
     const was = e.talk?.after ?? 0, seen = new Set(e.talk?.seen);
     let rows: Row[];
     try { rows = await from(e.id, e.key, Math.max(0, was - OVERLAP)); } catch { continue; } // offline: the next minute
-    const fresh = rows.filter((r) => !seen.has(r.id));
+    const fresh = rows.filter((r) => !seen.has(r.sealed.iv));
     if (!fresh.length) continue; // nothing new: no board saved, the entry as it is
     let opened = e.talk?.opened, openedBy = e.talk?.openedBy;
     const got: { row: Row; said: { name: string; text: string } }[] = [];
@@ -100,15 +102,16 @@ export async function pull(list: Shared[], from: typeof read = read): Promise<Re
         editBoard(e.ws, e.board, (b) => {
           for (const { row, said } of got) {
             const card = allCards(b).find((c) => itemRef(e.key, c.id) === row.item);
-            if (card && !card.comments.some((m) => m.client === row.id)) {
-              card.comments.push({ id: newId(), author: clientName(b, said.name), text: said.text, at: new Date(row.at).toISOString(), client: row.id, share: e.id });
+            if (!card) console.warn(`[buildplan comments] share ${e.id}: a client's comment names a card that is not on the board any more: dropped.`);
+            else if (!card.comments.some((m) => m.client === row.sealed.iv)) {
+              card.comments.push({ id: newId(), author: clientName(b, said.name), text: said.text, at: new Date(row.at).toISOString(), client: row.sealed.iv, share: e.id });
             }
           }
         });
       } catch (err) { console.warn(`[buildplan comments] share ${e.id}: not saved, tried again next minute: ${(err as Error).message}`); continue; }
     }
     const after = Math.max(was, rows.at(-1)!.n);
-    next[e.id] = { after, seen: rows.filter((r) => r.n > after - OVERLAP).map((r) => r.id), ...(opened && { opened }), ...(openedBy && { openedBy }) };
+    next[e.id] = { after, seen: rows.filter((r) => r.n > after - OVERLAP).map((r) => r.sealed.iv), ...(opened && { opened }), ...(openedBy && { openedBy }) };
   }
   return next;
 }

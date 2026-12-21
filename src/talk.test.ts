@@ -70,7 +70,7 @@ test('import: each comment onto its card once, as the client\'s; read again, or 
   assert.equal(next[share].opened, new Date(rows[0].at).toISOString());
   const got = card().comments;
   assert.equal(got.length, 1, 'one: not the one on no card, not the forged one');
-  assert.deepEqual({ author: got[0].author, text: got[0].text, client: got[0].client }, { author: 'Mario', text: 'Looks good', client: rows[1].id });
+  assert.deepEqual({ author: got[0].author, text: got[0].text, client: got[0].client }, { author: 'Mario', text: 'Looks good', client: rows[1].sealed.iv });
   await pull([{ ...entry, talk: next[share] }], from);
   await pull([entry], from); // the cursor lost: every row read again
   assert.equal(card().comments.length, 1, 'never twice');
@@ -199,7 +199,7 @@ test('review 2.1 and 2.4: a client comment the owner deleted stays deleted; a re
   const gone = await row('comment', ref, { name: 'Mario', text: 'DELETED by the owner' }), kept = await row('comment', ref, { name: 'Mario', text: 'KEPT on the card' });
   const from = reader(() => [gone, kept]);
   const first = await pull([entry], from);
-  const mine = card().comments.find((m) => m.client === gone.id)!;
+  const mine = card().comments.find((m) => m.client === gone.sealed.iv)!;
   store.changeBoard(ws.id, board.id, { kind: 'deleteComment', cardId: 'cardlogin1', commentId: mine.id });
   const file = join(process.env.BUILDPLAN_HOME!, 'workspaces', `${ws.id}.json`), then = new Date(Date.UTC(2026, 0, 1));
   utimesSync(file, then, then);
@@ -213,4 +213,18 @@ test('review 2.1 and 2.4: a client comment the owner deleted stays deleted; a re
   utimesSync(file, then, then);
   assert.deepEqual(await pull([{ ...entry, talk: big[share] }], reader(() => many)), {});
   assert.equal(statSync(file).mtimeMs, then.getTime());
+});
+
+test('a client\'s sealed comment stored again by someone without the link (the same seal, a new row) is not a second comment; deleted by the owner, it does not come back', async () => {
+  const ref = itemRef(key, 'cardlogin1');
+  const real = await row('comment', ref, { name: 'Mario', text: 'Approved once' });
+  const again: Row = { ...real, n: ++n, id: crypto.randomUUID(), at: new Date(Date.UTC(2027, 0, 5)).toISOString() };
+  const first = await pull([entry], async () => [real]);
+  await pull([{ ...entry, talk: first[share] }], async () => [real, again]);
+  await pull([entry], async () => [again]); // the first row gone from Supabase since, the cursor lost
+  assert.equal(card().comments.filter((m) => m.text === 'Approved once').length, 1, 'once on the card');
+  const mine = card().comments.find((m) => m.text === 'Approved once')!;
+  store.changeBoard(ws.id, board.id, { kind: 'deleteComment', cardId: 'cardlogin1', commentId: mine.id });
+  await pull([{ ...entry, talk: first[share] }], async () => [real, again]);
+  assert.ok(!card().comments.some((m) => m.text === 'Approved once'), 'deleted: the copy does not bring it back');
 });

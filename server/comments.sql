@@ -14,9 +14,10 @@
 -- What protects a message is its seal: only the link's key opens it, and one sealed with another key, or for another
 -- share, item or kind, is passed over by every reader. What this leaves open: whoever has the project's public key (it is
 -- in the page) can store junk under any id until a cap is reached, and comments are then refused, on that share (200) or
--- on all of them (20,000), until the junk is 90 days old or the owner deletes it:
+-- on all of them (20,000), until the junk is a week old (a full share) or 90 days old, or the owner deletes it:
 --   delete from buildplan.messages where share_id = '<id>';
--- Junk is never read as a comment and never reaches a card. A share that stops leaves its rows here until they are 90
+-- Junk is never read as a comment and never reaches a card. Also open: a share's ids are public (the shares repo), so
+-- anyone can see WHEN its rows arrived and how many, never what they say. A share that stops leaves its rows here until they are 90
 -- days old: sealed, and its key is nowhere but in the link its client holds.
 
 begin;
@@ -40,6 +41,9 @@ create table if not exists buildplan.messages (
 );
 create index if not exists messages_share on buildplan.messages (share_id, n);
 create index if not exists messages_at on buildplan.messages (at);
+-- A seal is taken once per share: the same sealed message sent again (anyone can read a share's rows and post them back)
+-- is refused, so a client's comment cannot be multiplied by someone without the link.
+create unique index if not exists messages_seal on buildplan.messages (share_id, (sealed ->> 'iv'));
 alter table buildplan.messages enable row level security;
 revoke all on buildplan.messages from public, anon, authenticated;
 
@@ -66,14 +70,16 @@ begin
   if (select count(*) from buildplan.messages) >= 20000 then
     raise exception 'too many messages' using errcode = 'P0001';
   end if;
-  -- Per share: 30 an hour per kind; 200 rows in all.
+  -- Per share: 30 an hour per kind; 200 rows in all, the oldest making room once they are a week old.
   if (select count(*) from buildplan.messages m where m.share_id = p_share and m.kind = p_kind and m.at > now() - interval '1 hour') >= 30 then
     raise exception 'too many messages' using errcode = 'P0001';
   end if;
   select count(*) - 199 into over from buildplan.messages m where m.share_id = p_share;
-  if over > 0 then -- full: its oldest openings make room (they only ever move "Opened by"); comments are never dropped
+  if over > 0 then -- full: its oldest openings make room (they only ever move "Opened by"), and its comments older than a
+    -- week, on their cards since long; a newer comment is never dropped, so a flood cannot push out one still to be read
     delete from buildplan.messages m where m.n in
-      (select o.n from buildplan.messages o where o.share_id = p_share and o.kind = 'opened' order by o.n limit over);
+      (select o.n from buildplan.messages o where o.share_id = p_share and (o.kind = 'opened' or o.at < now() - interval '7 days')
+        order by (o.kind = 'opened') desc, o.n limit over);
     if (select count(*) from buildplan.messages m where m.share_id = p_share) >= 200 then
       raise exception 'too many messages' using errcode = 'P0001';
     end if;
