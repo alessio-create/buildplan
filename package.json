@@ -1,6 +1,6 @@
 {
   "name": "buildplan",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Boards for building software for a client, from the requirements document to delivery, with Claude. Runs on your computer.",
   "private": true,
   "type": "module",

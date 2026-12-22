@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 0.2.1 (22/12/2026)
+
+In short: [docs/release-0.2.1.md](docs/release-0.2.1.md).
+
+- **Claude's last line is never lost:** Claude Code sends its answer as one JSON event a line; when the last one came with no line break after it, the chat dropped the answer and said Claude Code ended without one. The reader (`eventReader` in `src/chatText.ts`) now also reads what is left when the stream closes. (#37)
 - **The Gantt no longer runs past its end:** the "no hours" of a bar near the last date goes before the bar (inside it when the bar is long), so it is never cut, and no date is written where its words would not fit: the chart no longer scrolls sideways into empty space. (#39)
 - **The Gantt is exact to the day:** the gap between two months sits on the month line; a one-day bar is one day wide; over ten weeks the dates on top are the first of each month, on their lines; the grip shows inside the bar, not over its edge. Dragging counts from where the bar was grabbed: a tiny move no longer adds a day. (#39)
 
@@ -11,7 +16,7 @@ The client's pages in Italian or English (Alessio, 22/12: «make the shared page
 - **The language a page opens in**: what the client picked last, else the plan's language its owner chose, else the browser's (`useShareLang`). A board, a Gantt or a Dashboard alone opens in Italian on an Italian browser.
 - The Gantt, the board and the Dashboard were English only: every sentence of theirs is now in `SHARE_TEXT` (`src/share.ts`), English and Italian.
 - Only the words Buildplan wrote change (`shareIn`, `planIn` in `src/plan.ts`): the group of cards with no phase, the payments' lines, the description it writes when the board has none, a tile with no title of its own, the slices with no label or date. What a person wrote stays as written. The old proposal stays Italian only.
-- **Share dialog**: its language switch is there for every view, not only the plan, and the PDF and the downloaded page follow it.
+- **Share dialog**: its language switch is there for every view, not only the plan, and the PDF and the downloaded page follow it. (#38)
 
 ## 0.2.0 (21/12/2026)
 

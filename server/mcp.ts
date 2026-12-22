@@ -10,7 +10,7 @@ import { TOOLS, callTool, type Caller } from './tools.ts';
 import { seeAgent } from './store.ts';
 import { agentOf } from '../src/agents.ts';
 
-const server = new McpServer({ name: 'buildplan', version: '0.2.0' });
+const server = new McpServer({ name: 'buildplan', version: '0.2.1' });
 // The in-app chat (server/claude.ts) starts this server through Claude Code with BUILDPLAN_CHAT=1: its changes are
 // Claude's, and it is no client the person connected, so it is not noted in agents.json.
 const chat = process.env.BUILDPLAN_CHAT === '1';
