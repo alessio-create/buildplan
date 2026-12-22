@@ -10,7 +10,7 @@
 import { StrictMode, useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { FileText, RotateCw } from 'lucide-react';
-import { SharePage, Shared, withView } from './Proposal.tsx';
+import { SharePage, Shared, useShareLang, withView } from './Proposal.tsx';
 import { isShareLink, shareLang, shareTitle, viewInHash } from './share.ts';
 import { ONLINE_TEXT, SHARE_ID, WrongKey, unseal, type Online } from './online.ts';
 import { PLAN_TEXT, type Lang } from './plan.ts';
@@ -112,17 +112,19 @@ function OnlinePage({ hash }: { hash: string }) {
     const name = readName();
     send(id, key, 'opened', '', name ? { name } : {}).catch(() => { /* only a record: never in the client's way */ });
   }, [!!s]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The language the page is said in: the client's switch, else the owner's pick, else the browser's (useShareLang).
+  const [said, setSaid] = useShareLang(s);
   useEffect(() => {
     if (!s) return;
-    document.documentElement.lang = shareLang(s);
-    document.title = shareTitle(s);
-  }, [s]);
+    document.documentElement.lang = said ?? shareLang(s);
+    document.title = shareTitle(s, said);
+  }, [s, said]);
   if (!got) return null;
   if (typeof got === 'string') {
     const T = ONLINE_TEXT[browserLang()];
     return <Message text={got === 'bad' ? PLAN_TEXT[browserLang()].bad : T[got]} onRetry={got === 'offline' || got === 'stopped' ? reread : undefined} retry={T.retry} />;
   }
-  const lang = shareLang(got.share), T = ONLINE_TEXT[lang];
+  const lang = said ?? shareLang(got.share), T = ONLINE_TEXT[lang];
   const at = got.history[0]?.at;
   const replies = got.share.replies ?? [];
   const thread = (ref: string): Said[] => [
@@ -135,7 +137,7 @@ function OnlinePage({ hash }: { hash: string }) {
   return (
     <TalkTo value={{ lang, thread, post }}>
     <div className="pp-page">
-      <Shared s={got.share} open={viewInHash(hash)} onPick={(k) => history.replaceState(null, '', withView(location.hash, k))}
+      <Shared s={got.share} lang={said} onLang={setSaid} open={viewInHash(hash)} onPick={(k) => history.replaceState(null, '', withView(location.hash, k))}
         stamp={at && <>{T.updated} <time dateTime={at}>{when(at, lang)}</time></>}
         actions={<button className="pp-print" onClick={() => window.print()}><FileText size={15} /> {PLAN_TEXT[lang].print}</button>}>
         <Changes history={got.history} lang={lang} />

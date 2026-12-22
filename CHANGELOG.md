@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+The client's pages in Italian or English (Alessio, 22/12: «make the shared pages Italian if the user want with a flag above to change the language»):
+
+- **Two flags on the cover** of a share link and an online share (`LangSwitch` in `src/Proposal.tsx`): the whole page, every view of a bundle, the tabs, Request a change, comments and the tab's title are said in the picked language. Kept in the browser. Never printed, never in a downloaded page.
+- **The language a page opens in**: what the client picked last, else the plan's language its owner chose, else the browser's (`useShareLang`). A board, a Gantt or a Dashboard alone opens in Italian on an Italian browser.
+- The Gantt, the board and the Dashboard were English only: every sentence of theirs is now in `SHARE_TEXT` (`src/share.ts`), English and Italian.
+- Only the words Buildplan wrote change (`shareIn`, `planIn` in `src/plan.ts`): the group of cards with no phase, the payments' lines, the description it writes when the board has none, a tile with no title of its own, the slices with no label or date. What a person wrote stays as written. The old proposal stays Italian only.
+- **Share dialog**: its language switch is there for every view, not only the plan, and the PDF and the downloaded page follow it.
+
 ## 0.2.0 (21/12/2026)
 
 In short: [docs/release-0.2.0.md](docs/release-0.2.0.md).

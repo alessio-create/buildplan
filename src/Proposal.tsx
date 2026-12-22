@@ -21,7 +21,7 @@ import { Gantt, PlanView } from './Plan.tsx';
 import { PLAN_TEXT, dayText, type Lang } from './plan.ts';
 import { shares } from './dashboard.ts';
 import {
-  SEND, buildViews, decodeShare, encodeShare, shareLang, shareName, shareSlug, shareTitle, viewInHash,
+  SEND, SHARE_TEXT, buildViews, canSwitch, decodeShare, encodeShare, pickedLang, shareIn, shareLang, shareName, shareSlug, shareTitle, viewInHash,
   type BoardShare, type BundleShare, type DashboardShare, type GanttShare, type Share, type ViewKind, type ViewShare,
 } from './share.ts';
 import './proposal.css';
@@ -31,7 +31,7 @@ import monoUrl from '@fontsource-variable/jetbrains-mono/files/jetbrains-mono-la
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 /** "20 Jan 2027" */
-const dueDay = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+const dueDay = (iso: string, lang: Lang = 'en') => new Date(`${iso}T00:00:00Z`).toLocaleDateString(lang === 'it' ? 'it-IT' : 'en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 type Column = { name: string; color: string; cards: { title: string; labels: { name: string; color: string }[]; due?: string; done?: number; items?: number; ref?: string }[] };
@@ -39,7 +39,8 @@ type Column = { name: string; color: string; cards: { title: string; labels: { n
  * A board read-only: its columns side by side, each card with its labels (and in a board share its due date and checklist
  * count, and Ask for a change: `ask`).
  */
-function Columns({ cols, ask }: { cols: Column[]; ask?: boolean }) {
+function Columns({ cols, ask, lang = 'en' }: { cols: Column[]; ask?: boolean; lang?: Lang }) {
+  const T = SHARE_TEXT[lang];
   return (
     <div className="pp-board">
       {cols.map((c, i) => (
@@ -52,9 +53,9 @@ function Columns({ cols, ask }: { cols: Column[]; ask?: boolean }) {
                 <div className="pp-tags">{k.labels.map((l, n) => <span key={n} className="pp-tag" style={{ '--a': l.color } as CSSProperties}>{l.name}</span>)}</div>
               )}
               {(k.due || k.items) && (
-                <p className="pp-card-meta">{k.due && <span>Due {dueDay(k.due)}</span>}{k.items ? <span>{k.done} of {k.items} steps done</span> : null}</p>
+                <p className="pp-card-meta">{k.due && <span>{T.due(dueDay(k.due, lang))}</span>}{k.items ? <span>{T.cardSteps(k.done ?? 0, k.items)}</span> : null}</p>
               )}
-              {ask && <Ask icon end about={{ lang: 'en', view: 'Board', item: k.title, due: k.due }} />}
+              {ask && <Ask icon end about={{ lang, view: 'Board', item: k.title, due: k.due }} />}
               {ask && <Talk icon item={k.ref} title={k.title} />}
             </div>
           ))}
@@ -146,13 +147,13 @@ export function ProposalView({ p, ref }: { p: Proposal; ref?: Ref<HTMLElement> }
   );
 }
 
-/** The head every English share starts with: what it is, the board, for whom and when, and its figures. */
-function Head({ eyebrow, s, figures, children }: { eyebrow: string; s: Share; figures: [string, ReactNode][]; children?: ReactNode }) {
+/** The head a Gantt, a board and a Dashboard start with: what it is, the board, for whom and when, and its figures. */
+function Head({ eyebrow, s, figures, children, lang }: { eyebrow: string; s: Share; figures: [string, ReactNode][]; children?: ReactNode; lang: Lang }) {
   return (
     <header className="pp-head">
       <p className="pp-eyebrow">{eyebrow}</p>
       <h1>{s.board}</h1>
-      <p className="pp-meta">For {s.client}{s.date && <> · {dayText(s.date, 'en')}</>}</p>
+      <p className="pp-meta">{SHARE_TEXT[lang].for} {s.client}{s.date && <> · {dayText(s.date, lang)}</>}</p>
       <dl className="pp-figures" style={{ '--n': figures.length } as CSSProperties}>
         {figures.map(([dt, dd]) => <div key={dt}><dt>{dt}</dt><dd>{dd}</dd></div>)}
       </dl>
@@ -162,35 +163,36 @@ function Head({ eyebrow, s, figures, children }: { eyebrow: string; s: Share; fi
 }
 
 /** The Gantt, read-only: the bars by phase over the working days. */
-function TimelineView({ s, ref }: { s: GanttShare; ref?: Ref<HTMLElement> }) {
-  const T = PLAN_TEXT.en;
+function TimelineView({ s, ref, lang = 'en' }: { s: GanttShare; ref?: Ref<HTMLElement>; lang?: Lang }) {
+  const T = PLAN_TEXT[lang], W = SHARE_TEXT[lang], name = shareName(s, lang);
   const bars = s.phases.reduce((n, p) => n + p.bars.length, 0);
   return (
-    <article className="pp" lang="en" ref={ref}>
-      <Head eyebrow="Timeline" s={s} figures={[['Start', dayText(s.start, 'en')], ['Delivery', s.end ? dayText(s.end, 'en') : T.toSet], ['Activities', bars + s.undated]]}>
-        <p className="pp-lead">{T.intro(s.board, dayText(s.start, 'en'), s.end && dayText(s.end, 'en'))} {T.workdays}</p>
+    <article className="pp" lang={lang} ref={ref}>
+      <Head lang={lang} eyebrow={name} s={s} figures={[[W.start, dayText(s.start, lang)], [W.delivery, s.end ? dayText(s.end, lang) : T.toSet], [W.activities, bars + s.undated]]}>
+        <p className="pp-lead">{T.intro(s.board, dayText(s.start, lang), s.end && dayText(s.end, lang))} {T.workdays}</p>
       </Head>
       <section className="pp-sec">
-        <h2>The work over time</h2>
-        {bars ? <Gantt groups={s.phases} lang="en" asks="Timeline" /> : <p className="pp-lead">No activity has its length yet.</p>}
-        {s.undated > 0 && <p className="pp-note">{count(s.undated, 'activity has', 'activities have')} no dates yet: {s.undated === 1 ? 'it is' : 'they are'} not on the timeline.</p>}
+        <h2>{W.overTime}</h2>
+        {bars ? <Gantt groups={s.phases} lang={lang} asks={name} /> : <p className="pp-lead">{W.noLength}</p>}
+        {s.undated > 0 && <p className="pp-note">{W.undated(s.undated)}</p>}
       </section>
-      <footer className="pp-foot">Timeline prepared with Buildplan.</footer>
+      <footer className="pp-foot">{W.timelineFoot}</footer>
     </article>
   );
 }
 
 /** The Kanban, read-only. */
-function BoardShareView({ s, ref }: { s: BoardShare; ref?: Ref<HTMLElement> }) {
+function BoardShareView({ s, ref, lang = 'en' }: { s: BoardShare; ref?: Ref<HTMLElement>; lang?: Lang }) {
+  const W = SHARE_TEXT[lang];
   const cards = s.columns.flatMap((c) => c.cards);
   const items = cards.reduce((n, k) => n + (k.items ?? 0), 0), done = cards.reduce((n, k) => n + (k.done ?? 0), 0);
   return (
-    <article className="pp" lang="en" ref={ref}>
-      <Head eyebrow="Board" s={s} figures={[['Cards', cards.length], ['Columns', s.columns.length], ['Steps done', items ? `${done} of ${items}` : 'None yet']]}>
-        <p className="pp-lead">The work as it is organised today, column by column.</p>
+    <article className="pp" lang={lang} ref={ref}>
+      <Head lang={lang} eyebrow="Board" s={s} figures={[[W.cards, cards.length], [W.columns, s.columns.length], [W.stepsDone, items ? W.of(done, items) : W.noneYet]]}>
+        <p className="pp-lead">{W.boardLead}</p>
       </Head>
-      <section className="pp-sec pp-sec-cols"><Columns cols={s.columns} ask /></section>
-      <footer className="pp-foot">Board shared from Buildplan.</footer>
+      <section className="pp-sec pp-sec-cols"><Columns cols={s.columns} ask lang={lang} /></section>
+      <footer className="pp-foot">{W.boardFoot}</footer>
     </article>
   );
 }
@@ -216,11 +218,12 @@ function Donut({ slices, total }: { slices: DashboardShare['tiles'][number]['sli
 }
 
 /** A Dashboard's tiles as they were when shared: counts of cards and checklist items. */
-function DashboardShareView({ s, ref }: { s: DashboardShare; ref?: Ref<HTMLElement> }) {
+function DashboardShareView({ s, ref, lang = 'en' }: { s: DashboardShare; ref?: Ref<HTMLElement>; lang?: Lang }) {
+  const W = SHARE_TEXT[lang];
   const steps = s.tiles.find((t) => t.kind === 'progress');
   return (
-    <article className="pp" lang="en" ref={ref}>
-      <Head eyebrow="Dashboard" s={s} figures={[['Cards', s.cards], ['Steps done', steps?.items ? `${steps.done} of ${steps.items}` : 'None yet'], ['View', s.view]]} />
+    <article className="pp" lang={lang} ref={ref}>
+      <Head lang={lang} eyebrow="Dashboard" s={s} figures={[[W.cards, s.cards], [W.stepsDone, steps?.items ? W.of(steps.done, steps.items) : W.noneYet], [W.view, s.view]]} />
       <section className="pp-sec">
         {s.tiles.length ? (
           <div className="ps-tiles">
@@ -233,11 +236,11 @@ function DashboardShareView({ s, ref }: { s: DashboardShare; ref?: Ref<HTMLEleme
                     <div className="ps-figure">
                       <b>{Math.round((t.done / t.items) * 100)}%</b>
                       <span className="ps-meter"><i style={{ width: `${(t.done / t.items) * 100}%` }} /></span>
-                      <small>{t.done} of {count(t.items, 'step')} done</small>
+                      <small>{W.tileSteps(t.done, t.items)}</small>
                     </div>
-                  ) : <p className="pp-note">No checklist items yet.</p>)
-                    : t.kind === 'total' ? <div className="ps-figure"><b>{t.total}</b><small>{t.total === 1 ? 'card' : 'cards'}</small></div>
-                    : !t.slices.length ? <p className="pp-note">No cards here yet.</p>
+                  ) : <p className="pp-note">{W.noItems}</p>)
+                    : t.kind === 'total' ? <div className="ps-figure"><b>{t.total}</b><small>{W.card(t.total)}</small></div>
+                    : !t.slices.length ? <p className="pp-note">{W.noCards}</p>
                     : (
                       <div className={t.kind === 'pie' ? 'ps-pie' : ''}>
                         {t.kind === 'pie' && <Donut slices={t.slices} total={t.total} />}
@@ -254,9 +257,9 @@ function DashboardShareView({ s, ref }: { s: DashboardShare; ref?: Ref<HTMLEleme
               );
             })}
           </div>
-        ) : <p className="pp-lead">This view has no tile of cards or checklist items to share.</p>}
+        ) : <p className="pp-lead">{W.noTiles}</p>}
       </section>
-      <footer className="pp-foot">Dashboard shared from Buildplan.</footer>
+      <footer className="pp-foot">{W.dashboardFoot}</footer>
     </article>
   );
 }
@@ -266,32 +269,75 @@ function DashboardShareView({ s, ref }: { s: DashboardShare; ref?: Ref<HTMLEleme
  * shows its view (proposal.css .pb), so the downloaded page, which runs no script, switches too. Printed, every view
  * comes on its own pages, in order. `onPick`: the client picked a tab (the viewer keeps it in the address).
  */
-function BundleView({ s, ref, open, onPick }: { s: BundleShare; ref?: Ref<HTMLElement>; open?: string; onPick?: (kind: ViewKind) => void }) {
+function BundleView({ s, ref, open, onPick, lang }: { s: BundleShare; ref?: Ref<HTMLElement>; open?: string; onPick?: (kind: ViewKind) => void; lang?: Lang }) {
   const [at, setAt] = useState(() => Math.max(0, s.views.findIndex((v) => v.kind === open)));
   const name = `pb${useId().replace(/[^\w]/g, '')}`;
   const shown = Math.min(at, s.views.length - 1);
   return (
-    <section className="pb" lang={shareLang(s)} ref={ref} aria-label={`${s.board}: ${shareName(s)}`}>
+    <section className="pb" lang={lang ?? shareLang(s)} ref={ref} aria-label={`${s.board}: ${shareName(s, lang)}`}>
       {s.views.map((v, i) => (
         <input key={v.kind} type="radio" className="pb-pick" name={name} id={`${name}-${i}`} checked={i === shown} onChange={() => { setAt(i); onPick?.(v.kind); }} />
       ))}
       <div className="pb-tabs"><div className="pb-track">
-        {s.views.map((v, i) => <label key={v.kind} htmlFor={`${name}-${i}`}>{shareName(v)}</label>)}
+        {s.views.map((v, i) => <label key={v.kind} htmlFor={`${name}-${i}`}>{shareName(v, lang)}</label>)}
       </div></div>
-      <div className="pb-views">{s.views.map((v) => <ShareView key={v.kind} s={v} />)}</div>
+      <div className="pb-views">{s.views.map((v) => <ShareView key={v.kind} s={v} lang={lang} />)}</div>
     </section>
   );
+}
+
+/** The flags of the two languages, drawn (an emoji flag shows as two letters on Windows). */
+const FLAGS: Record<Lang, ReactNode> = {
+  en: (
+    <svg viewBox="0 0 60 40" width="18" height="12" aria-hidden="true">
+      <rect width="60" height="40" fill="#012169" />
+      <path d="M0 0 60 40M60 0 0 40" stroke="#fff" strokeWidth="8" />
+      <path d="M0 0 60 40M60 0 0 40" stroke="#c8102e" strokeWidth="3" />
+      <path d="M30 0v40M0 20h60" stroke="#fff" strokeWidth="13" />
+      <path d="M30 0v40M0 20h60" stroke="#c8102e" strokeWidth="7" />
+    </svg>
+  ),
+  it: (
+    <svg viewBox="0 0 60 40" width="18" height="12" aria-hidden="true">
+      <rect width="20" height="40" fill="#009246" /><rect x="20" width="20" height="40" fill="#fff" /><rect x="40" width="20" height="40" fill="#ce2b37" />
+    </svg>
+  ),
+};
+/** The client's language switch: two flags, the one in use pressed. Never printed, never in a downloaded page. */
+export function LangSwitch({ lang, onLang }: { lang: Lang; onLang: (lang: Lang) => void }) {
+  return (
+    <div className="pp-lang pp-noprint" role="group" aria-label={SHARE_TEXT[lang].language}>
+      {(['it', 'en'] as const).map((l) => (
+        <button key={l} type="button" lang={l} className={lang === l ? 'on' : ''} aria-pressed={lang === l} aria-label={l === 'it' ? 'Italiano' : 'English'} title={l === 'it' ? 'Italiano' : 'English'} onClick={() => onLang(l)}>
+          {FLAGS[l]}<span>{l.toUpperCase()}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** The language a client's page opens in: what they picked last on this browser, else the share's owner's pick, else the browser's. */
+const LANG_KEY = 'buildplan:lang';
+export function useShareLang(s: Share | null): [Lang | undefined, (lang: Lang) => void] {
+  const [picked, setPicked] = useState<Lang | undefined>(() => { try { const v = localStorage.getItem(LANG_KEY); return v === 'it' || v === 'en' ? v : undefined; } catch { return undefined; } });
+  if (!s || !canSwitch(s)) return [undefined, () => {}];
+  const lang = picked ?? pickedLang(s) ?? (navigator.language.startsWith('it') ? 'it' : 'en');
+  return [lang, (l) => { setPicked(l); try { localStorage.setItem(LANG_KEY, l); } catch { /* private mode: for this visit only */ } }];
 }
 
 /**
  * The client's page: the cover (the project, the client, "Prepared by" the workspace's contact, `stamp` or the share's
  * date, `actions` and Request a change), `children` (an online share's What changed), then the share. What the Share
  * dialog previews, the downloaded page and the PDF hold, and the viewer shows. Inside it every item can Ask for a change.
+ * `lang`: the language the whole page is said in (src/share.ts shareIn); none, each view in its own, as before the
+ * switch. `onLang`: the client can switch it, by the two flags on the cover (a share link and an online share).
  */
-export function Shared({ s, ref, open, onPick, stamp, actions, children }: {
+export function Shared({ s: own, ref, open, onPick, stamp, actions, children, lang: said, onLang }: {
   s: Share; ref?: Ref<HTMLDivElement>; open?: string; onPick?: (kind: ViewKind) => void; stamp?: ReactNode; actions?: ReactNode; children?: ReactNode;
+  lang?: Lang; onLang?: (lang: Lang) => void;
 }) {
-  const lang = shareLang(s), T = ASK_TEXT[lang];
+  const s = useMemo(() => (said ? shareIn(own, said) : own), [own, said]);
+  const lang = said ?? shareLang(s), T = ASK_TEXT[lang];
   return (
     <AskFrom value={{ board: s.board, client: s.client, contact: s.contact }}>
       <div className="pp-shared" ref={ref}>
@@ -304,24 +350,24 @@ export function Shared({ s, ref, open, onPick, stamp, actions, children }: {
               {stamp ? <span className="pp-updated">{stamp}</span> : s.date && <span>{dayText(s.date, lang)}</span>}
             </p>
           </div>
-          <div className="pp-cover-acts">{actions}<Ask main about={{ lang, view: shareName(s) }} /></div>
+          <div className="pp-cover-acts">{onLang && canSwitch(s) && <LangSwitch lang={lang} onLang={onLang} />}{actions}<Ask main about={{ lang, view: shareName(s, said) }} /></div>
         </header>
         {children}
-        <ShareView s={s} open={open} onPick={onPick} />
+        <ShareView s={s} open={open} onPick={onPick} lang={said} />
       </div>
     </AskFrom>
   );
 }
 
 /** Any share, read-only, on the client's sheet; a bundle with its tabs, on `open` if it has that view. */
-export function ShareView({ s, ref, open, onPick }: { s: Share; ref?: Ref<HTMLElement>; open?: string; onPick?: (kind: ViewKind) => void }) {
+export function ShareView({ s, ref, open, onPick, lang }: { s: Share; ref?: Ref<HTMLElement>; open?: string; onPick?: (kind: ViewKind) => void; lang?: Lang }) {
   switch (s.kind) {
     case 'plan': return <PlanView p={s} ref={ref} />;
     case 'proposal': return <ProposalView p={s} ref={ref} />;
-    case 'gantt': return <TimelineView s={s} ref={ref} />;
-    case 'board': return <BoardShareView s={s} ref={ref} />;
-    case 'dashboard': return <DashboardShareView s={s} ref={ref} />;
-    case 'bundle': return <BundleView s={s} ref={ref} open={open} onPick={onPick} />;
+    case 'gantt': return <TimelineView s={s} ref={ref} lang={lang} />;
+    case 'board': return <BoardShareView s={s} ref={ref} lang={lang} />;
+    case 'dashboard': return <DashboardShareView s={s} ref={ref} lang={lang} />;
+    case 'bundle': return <BundleView s={s} ref={ref} open={open} onPick={onPick} lang={lang} />;
   }
 }
 
@@ -555,7 +601,7 @@ export function ShareDialog({ ws, board, view, onOp, onClose }: { ws: string; bo
     const el = preview.current!.cloneNode(true) as HTMLElement;
     el.querySelectorAll('input.pb-pick').forEach((r, i) => r.toggleAttribute('checked', i === 0));
     el.querySelectorAll('details').forEach((d) => d.removeAttribute('open'));
-    return pageHtml(shareTitle(s!), shareLang(s!), el.outerHTML, fonts!);
+    return pageHtml(shareTitle(s!, lang), lang, el.outerHTML, fonts!);
   };
   const download = () => {
     const a = document.createElement('a');
@@ -603,14 +649,12 @@ export function ShareDialog({ ws, board, view, onOp, onClose }: { ws: string; bo
               })}
             </fieldset>
             {(kinds.includes('plan') || kinds.includes('gantt')) && <StartDate label="Start date" className="share-field" start={start} isSet={!!board.start} onOp={onOp} />}
-            {kinds.includes('plan') && (
-              <div className="share-plan" role="group" aria-label="The plan">
-                <div className="seg share-lang" role="group" aria-label="Language of the plan">
-                  {(['en', 'it'] as const).map((l) => <button key={l} type="button" className={lang === l ? 'on' : ''} aria-pressed={lang === l} onClick={() => setLang(l)}>{l === 'en' ? 'English' : 'Italiano'}</button>)}
-                </div>
-                <label className="share-check share-prices"><input type="checkbox" className="switch" checked={prices} onChange={(e) => setPrices(e.target.checked)} /> Prices and payments in the plan</label>
+            <div className="share-plan" role="group" aria-label="Language and prices">
+              <div className="seg share-lang" role="group" aria-label="Language of the page">
+                {(['en', 'it'] as const).map((l) => <button key={l} type="button" className={lang === l ? 'on' : ''} aria-pressed={lang === l} onClick={() => setLang(l)}>{l === 'en' ? 'English' : 'Italiano'}</button>)}
               </div>
-            )}
+              {kinds.includes('plan') && <label className="share-check share-prices"><input type="checkbox" className="switch" checked={prices} onChange={(e) => setPrices(e.target.checked)} /> Prices and payments in the plan</label>}
+            </div>
             <section className="share-who" aria-labelledby="share-who">
               <h3 className="share-label" id="share-who">Who can open it</h3>
               <OnlineShares ws={ws} board={board.id} kinds={kinds} lang={lang} prices={prices} dashboard={dashboard?.id} doc={doc?.id} ready={ready} hush={snapped} />
@@ -632,7 +676,7 @@ export function ShareDialog({ ws, board, view, onOp, onClose }: { ws: string; bo
           </div>
         </div>
         <div className="share-preview" aria-label="Preview">
-          {s ? <Shared key={kinds.join()} s={s} ref={preview} /> : <p className="share-hint">Reading the workspace…</p>}
+          {s ? <Shared key={kinds.join()} s={s} ref={preview} lang={lang} /> : <p className="share-hint">Reading the workspace…</p>}
         </div>
       </div>
     </dialog>
@@ -651,13 +695,15 @@ export function SharePage({ hash }: { hash: string }) {
     document.documentElement.lang = shareLang(s);
     document.title = shareTitle(s);
   }, [s]);
+  const [said, setSaid] = useShareLang(s && s !== 'bad' ? s : null);
+  useEffect(() => { if (said && s && s !== 'bad') { document.documentElement.lang = said; document.title = shareTitle(s, said); } }, [s, said]);
   const it = hash.startsWith('#proposal=') || navigator.language.startsWith('it');
   if (s === 'bad') return <div className="pp-page"><p className="pp-broken">{PLAN_TEXT[it ? 'it' : 'en'].bad}</p></div>;
   if (!s) return null;
-  const lang = shareLang(s);
+  const lang = said ?? shareLang(s);
   return (
     <div className="pp-page">
-      <Shared s={s} open={viewInHash(hash)} onPick={(k) => history.replaceState(null, '', withView(location.hash, k))}
+      <Shared s={s} lang={said} onLang={setSaid} open={viewInHash(hash)} onPick={(k) => history.replaceState(null, '', withView(location.hash, k))}
         stamp={s.date && PLAN_TEXT[lang].snapshot(dayText(s.date, lang))}
         actions={<button className="pp-print" onClick={() => window.print()}><FileText size={15} /> {PLAN_TEXT[lang].print}</button>} />
     </div>

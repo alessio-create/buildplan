@@ -352,3 +352,12 @@
 }
 /* On paper a 1.5px outline in the phase's own colour is faint: darkened. */
 @media print { .pp .pp-g-bar.todo:not(.yours) { border-color: color-mix(in oklab, var(--a, var(--pp-bar)) 60%, black); } }
+
+/* The client's language switch on the cover: two flags, the one in use pressed (Proposal.tsx LangSwitch). */
+.pp-lang { display: inline-flex; padding: 3px; gap: 2px; border: 1px solid #2a2a2a; border-radius: 10px; background: #151515; }
+.pp-lang button { display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 10px; border: 0; border-radius: 7px; background: none; color: #8f8f8f; font: 600 12px/1 inherit; letter-spacing: .04em; cursor: pointer; }
+.pp-lang button svg { border-radius: 2px; box-shadow: 0 0 0 1px rgba(255, 255, 255, .14); flex: none; opacity: .55; }
+.pp-lang button:hover { color: #e6e6e6; } .pp-lang button:hover svg { opacity: .9; }
+.pp-lang button.on { background: #262626; color: #f2f2f2; } .pp-lang button.on svg { opacity: 1; }
+.pp-lang button:focus-visible { outline: 2px solid #e6e6e6; outline-offset: 1px; }
+@media print { .pp-lang { display: none !important; } }
