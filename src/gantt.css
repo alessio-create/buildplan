@@ -34,14 +34,17 @@
 /* The bar holds its parts (.gt-seg, below): --c the phase's colour toward white, 5.2:1 at least on the canvas for the
    outline (3:1 needed) and under the canvas-black figures of a filled part (4.5:1 needed). */
 .gantt .gt-bar {
-  position: absolute; top: 5px; bottom: 5px; min-width: 8px; padding: 0; border: 0; border-radius: 5px; cursor: pointer; background: transparent;
+  position: absolute; top: 5px; bottom: 5px; min-width: 4px; padding: 0; border: 0; border-radius: 5px; cursor: pointer; background: transparent;
   --c: color-mix(in oklab, var(--a) 85%, white);
 }
 .gantt .gt-bar:hover { filter: brightness(1.1); }
 .gantt .gt-bar.dragging { outline: 1px solid var(--text); outline-offset: 2px; }
-/* The right end: a 10px grip, wider to the touch, the column cursor that says "drag sideways". */
+/* The right end: a 12px grip, half of it past the bar, the column cursor that says "drag sideways"; its mark stands inside
+   the bar, clear of the edge, so the bar keeps its end. */
 .gantt .gt-handle { position: absolute; top: -4px; bottom: -4px; right: -5px; width: 12px; cursor: ew-resize; touch-action: none; }
-.gantt .gt-handle::after { content: ''; position: absolute; top: 6px; bottom: 6px; left: 5px; width: 2px; border-radius: 2px; background: var(--bg); opacity: 0; }
+.gantt .gt-handle::after { content: ''; position: absolute; top: 6px; bottom: 6px; left: 1px; width: 2px; border-radius: 2px; background: var(--text); opacity: 0; }
+.gantt .gt-bar.done .gt-handle::after { background: var(--bg); }
+.gantt .gt-bar.yours .gt-handle::after { background: var(--text); }
 .gantt .gt-bar:hover .gt-handle::after, .gantt .gt-bar.dragging .gt-handle::after { opacity: 0.7; }
 .gantt .gt-readout {
   position: absolute; left: calc(100% + 10px); top: 50%; transform: translateY(-50%); padding: 1px 7px; border-radius: 999px; white-space: nowrap;
@@ -81,19 +84,24 @@
 .gantt .gt-seg {
   position: absolute; top: 0; bottom: 0; box-sizing: border-box; display: flex; align-items: center; min-width: 4px; overflow: hidden;
   border: 1.5px solid var(--c); border-radius: 4px; color: var(--text); container-type: inline-size;
+  /* the part done, painted under the border too: no seam between the two, and it ends on its day exactly */
+  --fill: var(--c); background: linear-gradient(var(--fill), var(--fill)) 0 0 / calc(var(--f, 0) * 100%) 100% no-repeat border-box border-box;
 }
 /* the room around the figure is the figure's, not the part's: a part of one day is as wide as its day (4px at least) */
 .gantt .gt-seg > b { padding: 0 5px; }
-/* inside the part's border, which is its colour: the figure at the same 5px as the one under it */
-.gantt .gt-fill { position: absolute; top: 0; bottom: 0; left: 0; box-sizing: border-box; display: flex; align-items: center; padding-left: 5px; overflow: hidden; background: var(--c); color: var(--bg); font-style: normal; }
+/* the figure over the part done, cut where the paint ends (the 1.5px border counted): at the same 5px as the one under it */
+.gantt .gt-fill { position: absolute; top: 0; bottom: 0; left: 0; width: calc(var(--f) * (100% + 3px) - 1.5px); box-sizing: border-box; display: flex; align-items: center; padding-left: 5px; overflow: hidden; background: var(--fill); color: var(--bg); font-style: normal; }
 /* the client's: #8a8a8a dashed (5.6:1); done, its fill 70% of it on the canvas (3.1:1 on the canvas, Chalk 5.3:1 on it) */
-.gantt .gt-bar.yours .gt-seg { border: 1.5px dashed var(--muted); }
-.gantt .gt-bar.yours .gt-fill { background: color-mix(in oklab, var(--muted) 70%, var(--bg)); color: var(--text); }
+.gantt .gt-bar.yours .gt-seg { border: 1.5px dashed var(--muted); --fill: color-mix(in oklab, var(--muted) 70%, var(--bg)); }
+.gantt .gt-bar.yours .gt-fill { color: var(--text); }
 .gantt .gt-seg b { font: 600 11px/1 'JetBrains Mono Variable', ui-monospace, monospace; white-space: nowrap; }
 /* a month too short for its figure keeps only its outline or fill: the figure is in its title and the bar's label */
 @container (max-width: 40px) { .gantt .gt-seg b { visibility: hidden; } }
 /* beside the bar, as the drag readout is: a short bar has no room inside */
-.gantt .gt-nohours { position: absolute; left: calc(100% + 8px); top: 50%; transform: translateY(-50%); white-space: nowrap; font: 500 11px/1 'JetBrains Mono Variable', ui-monospace, monospace; color: var(--muted); }
+.gantt .gt-nohours { pointer-events: none; position: absolute; left: calc(100% + 8px); top: 50%; transform: translateY(-50%); white-space: nowrap; font: 500 11px/1 'JetBrains Mono Variable', ui-monospace, monospace; color: var(--muted); }
+/* near the chart's end the words go before the bar, or in it when it is long (labelSide): past the end they scrolled it sideways */
+.gantt .gt-nohours.before { left: auto; right: calc(100% + 8px); }
+.gantt .gt-nohours.inside { left: 8px; color: var(--text); }
 .gantt .gt-totals { min-height: 40px; margin-top: 10px; border-top: 1px solid var(--line); }
 .gantt .gt-totals-name { padding-left: 16px; font: 600 11.5px 'JetBrains Mono Variable', ui-monospace, monospace; text-transform: uppercase; letter-spacing: 0.07em; }
 .gantt .gt-totals .gt-track { height: 32px; }

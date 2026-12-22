@@ -140,6 +140,15 @@ const DONE = /^(staging|da rilasciare|to release|in produzione|done|fatto|comple
 /** Work handed over and waiting for an answer: still in progress for the Gantt (progressOf), not one of the plan's NOW (its next steps are as they were). */
 const FEEDBACK = /^(serve feedback|needs feedback|feedback|review)$/i;
 /**
+ * Where a bar's "no hours" goes on a chart from `from` to `to`: after the bar; before it when the bar ends in the last
+ * fifth, where the words would run past the chart; inside it when it fills most of the chart. A fifth of the narrowest
+ * chart drawn (about 320 px: under 641 px it is a list) holds the words.
+ */
+export function labelSide(b0: number, b1: number, from: number, to: number): 'after' | 'before' | 'inside' {
+  const fifth = (to - from) / 5;
+  return to - b1 >= fifth ? 'after' : b0 - from >= fifth ? 'before' : 'inside';
+}
+/**
  * How far a card is, for the Gantt and its share, from the one rule above. `done`: its column is one of DONE. `doing`:
  * not done, and its column is one of NOW or FEEDBACK, or `today` is within its dates (`row`, from boardSchedule). `todo`: the rest,
  * a card whose dates are past and that is not done too.
