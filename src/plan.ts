@@ -242,6 +242,32 @@ export function plan(ws: { name: string; hoursADay?: number; rate?: number; paym
   };
 }
 
+/**
+ * A plan said in `lang`: what the client's language switch shows (src/share.ts shareIn). Everything a plan says is
+ * written when it is drawn (PLAN_TEXT, by its `lang`), but for the four sentences plan() writes into it: the group of
+ * cards with no phase, the lines of the payments, and the description it writes when the board has none. Those are
+ * said again in `lang`; what a person wrote (titles, descriptions, steps, phase names) stays as written.
+ */
+export function planIn(p: Plan, lang: Lang): Plan {
+  if (p.lang === lang) return p;
+  const F = PLAN_TEXT[p.lang], T = PLAN_TEXT[lang];
+  const phase = (n: string) => (n === F.other ? T.other : n);
+  const named = p.phases.map((f) => f.name).filter((n) => n !== F.other);
+  const moment = (w: string) => {
+    const i = (F.moments as readonly string[]).indexOf(w);
+    if (i >= 0) return T.moments[i];
+    for (let n = 1; n <= 12; n++) if (w === F.instalment(n)) return T.instalment(n);
+    return w;
+  };
+  return {
+    ...p, lang,
+    phases: p.phases.map((f) => ({ ...f, name: phase(f.name) })),
+    ...(p.ideas && { ideas: p.ideas.map((g) => ({ ...g, name: phase(g.name) })) }),
+    about: p.about === noDash(F.about(p.board, p.client, named)) ? noDash(T.about(p.board, p.client, named)) : p.about,
+    ...(p.price && { price: { ...p.price, phases: p.price.phases.map((f) => ({ ...f, name: phase(f.name) })), payments: p.price.payments.map((x) => ({ ...x, when: moment(x.when) })) } }),
+  };
+}
+
 // ---------- The plan from a link (src/share.ts decodeShare) ----------
 
 const C = (v: unknown) => (typeof v === 'string' && /^#[0-9a-f]{3,8}$/i.test(v) ? v : undefined);

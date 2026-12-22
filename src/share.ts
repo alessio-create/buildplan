@@ -8,7 +8,7 @@
 // Prices is on. Tested in share.test.ts.
 import { cardsIn, daysOf, hoursADay, labelsOf, type Board, type View, type Workspace } from './model.ts';
 import { A, C, D, N, O, S, boardSchedule, checkProposal, clientsOf, noDash, packLink, proposal, unpackLink, type Proposal } from './proposal.ts';
-import { checkPlan, phasesOf, plan, progressOf, type Lang, type Plan } from './plan.ts';
+import { PLAN_TEXT, checkPlan, phasesOf, plan, planIn, progressOf, type Lang, type Plan } from './plan.ts';
 import { autoTitle, tileData } from './dashboard.ts';
 import { shareContact, type ShareContact } from './contact.ts';
 import { checkReplies, refOf, type Reply } from './talk.ts';
@@ -267,16 +267,85 @@ export async function decodeShare(hash: string, cap = 1 << 20): Promise<Share> {
   return CHECK[kind as ShareKind](raw);
 }
 
+// ---------- The client's language switch: every share in English or Italian ----------
+
+const steps = (done: number, items: number, lang: Lang) => (lang === 'it' ? `${done} di ${items}` : `${done} of ${items}`);
+/** Every sentence the Gantt, the board and the Dashboard say on the client's page, English and Italian. No em dash. */
+export const SHARE_TEXT = {
+  en: {
+    for: 'For', start: 'Start', delivery: 'Delivery', activities: 'Activities', cards: 'Cards', columns: 'Columns', view: 'View',
+    stepsDone: 'Steps done', noneYet: 'None yet', of: (d: number, n: number) => steps(d, n, 'en'),
+    overTime: 'The work over time', noLength: 'No activity has its length yet.',
+    undated: (n: number) => (n === 1 ? '1 activity has no dates yet: it is not on the timeline.' : `${n} activities have no dates yet: they are not on the timeline.`),
+    timelineFoot: 'Timeline prepared with Buildplan.', boardLead: 'The work as it is organised today, column by column.', boardFoot: 'Board shared from Buildplan.',
+    due: (d: string) => `Due ${d}`, cardSteps: (d: number, n: number) => `${d} of ${n} steps done`,
+    tileSteps: (d: number, n: number) => `${d} of ${n === 1 ? '1 step' : `${n} steps`} done`, noItems: 'No checklist items yet.',
+    card: (n: number) => (n === 1 ? 'card' : 'cards'), noCards: 'No cards here yet.', noTiles: 'This view has no tile of cards or checklist items to share.',
+    dashboardFoot: 'Dashboard shared from Buildplan.', language: 'Language',
+  },
+  it: {
+    for: 'Per', start: 'Inizio', delivery: 'Consegna', activities: 'Attività', cards: 'Card', columns: 'Colonne', view: 'Vista',
+    stepsDone: 'Passaggi fatti', noneYet: 'Ancora nessuno', of: (d: number, n: number) => steps(d, n, 'it'),
+    overTime: 'Il lavoro nel tempo', noLength: 'Nessuna attività ha ancora la sua durata.',
+    undated: (n: number) => (n === 1 ? '1 attività non ha ancora le date: non è nei tempi.' : `${n} attività non hanno ancora le date: non sono nei tempi.`),
+    timelineFoot: 'Tempi preparati con Buildplan.', boardLead: 'Il lavoro com\'è organizzato oggi, colonna per colonna.', boardFoot: 'Board condivisa da Buildplan.',
+    due: (d: string) => `Scadenza ${d}`, cardSteps: (d: number, n: number) => (n === 1 ? `${d} di 1 passaggio fatto` : `${d} di ${n} passaggi fatti`),
+    tileSteps: (d: number, n: number) => (n === 1 ? `${d} di 1 passaggio fatto` : `${d} di ${n} passaggi fatti`), noItems: 'Ancora nessuna voce nelle checklist.',
+    card: (_n: number) => 'card', noCards: 'Ancora nessuna card qui.', noTiles: 'Questa vista non ha riquadri di card o di checklist da condividere.',
+    dashboardFoot: 'Dashboard condivisa da Buildplan.', language: 'Lingua',
+  },
+} as const;
+
+/**
+ * The words Buildplan itself writes into a Gantt or a Dashboard share (never a person's): the group of cards with no
+ * phase, a tile with no title of its own, the slices of cards with no label, no person or no due date. English as built,
+ * and their Italian. A person's own title that happens to be one of these is said in Italian too: a risk taken knowingly.
+ */
+const BUILT: [string, string][] = [
+  ['No phase', 'Senza fase'], ['Activities', 'Attività'], ['Checklist progress', 'Avanzamento delle checklist'], ['Total cards', 'Totale card'],
+  ['Cards per column', 'Card per colonna'], ['Cards per priority', 'Card per priorità'], ['Cards per type', 'Card per tipo'], ['Cards per phase', 'Card per fase'],
+  ['Cards per due week', 'Card per settimana di scadenza'], ['No priority', 'Senza priorità'], ['No type', 'Senza tipo'], ['Unassigned', 'Non assegnate'],
+  ['Overdue', 'Scadute'], ['This week', 'Questa settimana'], ['Next week', 'Settimana prossima'], ['Later', 'Più avanti'], ['No due date', 'Senza scadenza'],
+];
+const built = (t: string, lang: Lang) => (lang === 'it' ? BUILT.find(([en]) => en === t)?.[1] ?? t : BUILT.find(([, it]) => it === t)?.[0] ?? t);
+
+/**
+ * A share said in `lang`: what the page shows when the client switches language. Only the words Buildplan wrote change
+ * (planIn, BUILT); what a person wrote (titles, column and label names, descriptions) stays as written. A proposal is
+ * Italian only, as it always was.
+ */
+export function shareIn<T extends Share>(s: T, lang: Lang): T;
+export function shareIn(s: Share, lang: Lang): Share {
+  switch (s.kind) {
+    case 'bundle': return { ...s, views: s.views.map((v) => shareIn(v, lang)) };
+    case 'plan': return planIn(s, lang);
+    case 'gantt': return { ...s, phases: s.phases.map((f) => ({ ...f, name: built(f.name, lang) })) };
+    case 'dashboard': return { ...s, tiles: s.tiles.map((t) => ({ ...t, title: built(t.title, lang), slices: t.slices.map((x) => ({ ...x, name: built(x.name, lang) })) })) };
+    default: return s;
+  }
+}
+/** Can the client switch this share's language: every kind but the old proposal, which is Italian only. */
+export const canSwitch = (s: Share): boolean => (s.kind === 'bundle' ? s.views.every(canSwitch) : s.kind !== 'proposal');
+/** The language its owner picked, when the share says one: a plan's (a bundle: its plan's). The other kinds say none. */
+export const pickedLang = (s: Share): Lang | undefined => (s.kind === 'bundle' ? s.views.map(pickedLang).find(Boolean) : s.kind === 'plan' ? s.lang : s.kind === 'proposal' ? 'it' : undefined);
+
 // ---------- Its page: language, title, file name ----------
 
 /** The page's language: the proposal is Italian, the plan its own, the rest English; a bundle its plan's, if it has one. */
 export const shareLang = (s: Share): Lang => (s.kind === 'bundle' ? shareLang(s.views.find((v) => v.kind === 'plan') ?? s.views[0])
   : s.kind === 'proposal' ? 'it' : s.kind === 'plan' ? s.lang : 'en');
-/** What the page is called, as its eyebrow (and a bundle's tab) says it; a bundle: its views' names, "Plan + Board". */
-export const shareName = (s: Share): string => (s.kind === 'bundle' ? s.views.map(shareName).join(' + ')
-  : ({ proposal: 'Proposta', plan: s.kind === 'plan' && s.lang === 'it' ? 'Piano di lavoro' : 'Plan', gantt: 'Timeline', board: 'Board', dashboard: 'Dashboard' })[s.kind]);
+/**
+ * What the page is called, as its eyebrow (and a bundle's tab) says it; a bundle: its views' names, "Plan + Board".
+ * In `lang` when the client switched language; else each view in its own (a plan's, English for the rest).
+ */
+export const shareName = (s: Share, lang?: Lang): string => {
+  if (s.kind === 'bundle') return s.views.map((v) => shareName(v, lang)).join(' + ');
+  if (s.kind === 'proposal') return 'Proposta';
+  const l = lang ?? (s.kind === 'plan' ? s.lang : 'en');
+  return s.kind === 'plan' ? PLAN_TEXT[l].eyebrow : ({ gantt: l === 'it' ? 'Tempi' : 'Timeline', board: 'Board', dashboard: 'Dashboard' })[s.kind];
+};
 /** The page's title: "Timeline · App prenotazioni · Studio Rossi". */
-export const shareTitle = (s: Share) => `${shareName(s)} · ${s.board} · ${s.client}`;
+export const shareTitle = (s: Share, lang?: Lang) => `${shareName(s, lang)} · ${s.board} · ${s.client}`;
 const slugWord = (s: Share): string => (s.kind === 'bundle' ? s.views.map(slugWord).join('-')
   : s.kind === 'proposal' ? 'proposta' : s.kind === 'plan' ? (s.lang === 'it' ? 'piano' : 'plan') : s.kind === 'gantt' ? 'timeline' : s.kind);
 /** The page's file name: "proposta-<board>", "plan-<board>" or "piano-<board>", "timeline-", "board-", "dashboard-"; a bundle "plan-board-<board>". */

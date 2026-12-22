@@ -7,7 +7,7 @@ import { applyLogged, applyOp, newBoard, newWorkspace, type Board } from './mode
 import { packLink, proposal } from './proposal.ts';
 import { plan } from './plan.ts';
 import {
-  buildShare, buildViews, checkBoard, checkBundle, checkDashboard, checkGantt, decodeShare, encodeShare, linkData, shareLang, shareSlug, shareTitle, viewInHash,
+  SHARE_TEXT, buildShare, buildViews, canSwitch, checkBoard, checkBundle, checkDashboard, checkGantt, decodeShare, encodeShare, linkData, pickedLang, shareIn, shareLang, shareName, shareSlug, shareTitle, viewInHash,
   type BoardShare, type BundleShare, type DashboardShare, type GanttShare, type ViewKind,
 } from './share.ts';
 
@@ -260,4 +260,53 @@ test('review 4: a day passing is no new version: the next steps, which move with
   const moved = structuredClone(b);
   applyOp(moved, { kind: 'card', cardId: 'reqs0001', columnId: moved.columns.find((c) => c.name === 'In corso')!.id });
   assert.notEqual(await shareHash(buildViews(['plan'], ws, moved, o('2027-01-13'))), await shareHash(buildViews(['plan'], ws, b, o('2027-01-13'))));
+});
+
+test('the client\'s language switch: a share said in the other language is the one built in it, and back', () => {
+  const { ws, b, opts } = seeded();
+  ws.payments = [30, 40, 30];
+  // A card with no phase, so the plan and the Gantt hold the group Buildplan names itself.
+  const en = { ...opts, lang: 'en' as const, prices: true }, it = { ...opts, lang: 'it' as const, prices: true };
+  // The plan: every sentence plan() writes (the group with no phase, the payments, the description) is said again.
+  assert.deepEqual(shareIn(buildShare('plan', ws, b, en), 'it'), buildShare('plan', ws, b, it));
+  assert.deepEqual(shareIn(buildShare('plan', ws, b, it), 'en'), buildShare('plan', ws, b, en));
+  const plan3 = buildShare('plan', ws, b, it);
+  assert.equal(plan3.kind === 'plan' && plan3.price?.payments[0].when, 'Alla firma dell\'incarico');
+  assert.ok(plan3.kind === 'plan' && plan3.phases.some((f) => f.name === 'Altre attività'));
+  // A description a person wrote is never touched.
+  const own = structuredClone(b); own.description = 'Scritta a mano.';
+  const mine = shareIn(buildShare('plan', ws, own, en), 'it');
+  assert.equal(mine.kind === 'plan' && mine.about, 'Scritta a mano.');
+  // The Gantt and the Dashboard: only the names Buildplan wrote change, and switching back gives the share as built.
+  const g = buildShare('gantt', ws, b, en) as GanttShare, gi = shareIn(g, 'it');
+  assert.ok(g.phases.some((f) => f.name === 'No phase') && gi.phases.some((f) => f.name === 'Senza fase'));
+  assert.ok(gi.phases.some((f) => f.name === 'Analisi'), 'a phase a person named stays');
+  assert.deepEqual(shareIn(gi, 'en'), g);
+  const d = buildShare('dashboard', ws, b, en) as DashboardShare, di = shareIn(d, 'it');
+  assert.ok(d.tiles.length > 0 && !JSON.stringify(di.tiles.map((t) => t.title)).match(/Cards per|Checklist progress|Total cards/), 'no built title left in English');
+  assert.deepEqual(shareIn(di, 'en'), d);
+  // A board holds only what people wrote: nothing to say again.
+  const k = buildShare('board', ws, b, en);
+  assert.equal(shareIn(k, 'it'), k);
+  // A bundle: each of its views.
+  const all = buildViews(['plan', 'board', 'gantt', 'dashboard'], ws, b, en), allIt = shareIn(all, 'it') as BundleShare;
+  assert.deepEqual(allIt.views.map((v) => (v.kind === 'plan' ? v.lang : v.kind)), ['it', 'board', 'gantt', 'dashboard']);
+  assert.equal(shareName(all, 'it'), 'Piano di lavoro + Board + Tempi + Dashboard');
+  assert.equal(shareName(all, 'en'), 'Plan + Board + Timeline + Dashboard');
+  assert.equal(shareName(all), 'Plan + Board + Timeline + Dashboard', 'no language given: each view in its own, as before');
+  assert.equal(shareTitle(g, 'it'), 'Tempi · Sito Rossi · Studio Rossi');
+});
+
+test('who can switch, and the language a page opens in when the client has not picked', () => {
+  const { ws, b, opts } = seeded();
+  const it = { ...opts, lang: 'it' as const };
+  assert.equal(pickedLang(buildShare('plan', ws, b, it)), 'it');
+  assert.equal(pickedLang(buildViews(['board', 'plan'], ws, b, it)), 'it', 'a bundle: its plan\'s');
+  assert.equal(pickedLang(buildShare('board', ws, b, it)), undefined, 'a board says none: the page opens in the browser\'s');
+  assert.equal(pickedLang(buildShare('proposal', ws, b, it)), 'it');
+  for (const kind of ['plan', 'board', 'gantt', 'dashboard'] as const) assert.ok(canSwitch(buildShare(kind, ws, b, opts)));
+  assert.ok(!canSwitch(buildShare('proposal', ws, b, opts)), 'the old proposal is Italian only');
+  // Every sentence has both languages, and no em dash.
+  assert.deepEqual(Object.keys(SHARE_TEXT.it), Object.keys(SHARE_TEXT.en));
+  for (const lang of ['en', 'it'] as const) assert.ok(!JSON.stringify(Object.values(SHARE_TEXT[lang]).map((v) => (typeof v === 'function' ? (v as (a: number, b: number) => string)(1, 2) : v))).includes('\u2014'));
 });
