@@ -94,6 +94,9 @@
 @container (max-width: 40px) { .gantt .gt-seg b { visibility: hidden; } }
 /* beside the bar, as the drag readout is: a short bar has no room inside */
 .gantt .gt-nohours { position: absolute; left: calc(100% + 8px); top: 50%; transform: translateY(-50%); white-space: nowrap; font: 500 11px/1 'JetBrains Mono Variable', ui-monospace, monospace; color: var(--muted); }
+/* near the chart's end the words go before the bar, or in it when it is long (labelSide): past the end they scrolled it sideways */
+.gantt .gt-nohours.before { left: auto; right: calc(100% + 8px); }
+.gantt .gt-nohours.inside { left: 8px; color: var(--text); }
 .gantt .gt-totals { min-height: 40px; margin-top: 10px; border-top: 1px solid var(--line); }
 .gantt .gt-totals-name { padding-left: 16px; font: 600 11.5px 'JetBrains Mono Variable', ui-monospace, monospace; text-transform: uppercase; letter-spacing: 0.07em; }
 .gantt .gt-totals .gt-track { height: 32px; }

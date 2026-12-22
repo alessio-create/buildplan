@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { applyOp, newBoard, newWorkspace, type Board } from './model.ts';
-import { progressOf } from './plan.ts';
+import { labelSide, progressOf } from './plan.ts';
 import { boardSchedule, holidaysOf, hoursByMonth, monthTotals } from './proposal.ts';
 import { buildShare, checkGantt, decodeShare, encodeShare, linkData, type GanttShare } from './share.ts';
 
@@ -101,5 +101,17 @@ test('PR #35 review, finding 2: a card in Serve feedback (Needs feedback, Feedba
   for (const name of ['Serve feedback', 'Needs feedback', ' FEEDBACK ', 'Review']) {
     applyOp(b, { kind: 'column', columnId: col, name });
     assert.equal(progressOf(b)(later.card, later, TODAY), 'doing', name);
+  }
+});
+
+test('"no hours" stays on the chart: after a bar, before one that ends near the end, inside a long one', () => {
+  assert.equal(labelSide(10, 20, 0, 100), 'after');
+  assert.equal(labelSide(10, 80, 0, 100), 'after');
+  assert.equal(labelSide(85, 97, 0, 100), 'before'); // the last bar, a few days of air after it
+  assert.equal(labelSide(5, 97, 0, 100), 'inside');
+  // whichever side, a fifth of the chart is there for the words
+  for (let a = 0; a < 100; a++) for (let z = a + 1; z <= 100; z++) {
+    const s = labelSide(a, z, 0, 100);
+    assert.ok((s === 'after' ? 100 - z : s === 'before' ? a : z - a) >= 20, `${a}-${z} ${s}`);
   }
 });

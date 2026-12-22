@@ -13,7 +13,7 @@ import { Popover, StartDate, ViewTip, deliveryMeta, words } from './Bar.tsx';
 import { FilterBar } from './Filters.tsx';
 import { countText, matches, searching, type Search } from './dashboard.ts';
 import { cardsIn, daysOf, today, type Board, type Card, type Op } from './model.ts';
-import { phasesOf, progressOf, type Progress } from './plan.ts';
+import { labelSide, phasesOf, progressOf, type Progress } from './plan.ts';
 import { boardSchedule, clientsOf, holidaysOf, hoursByMonth, monthTotals, startOf, workingDays, type BarHours } from './proposal.ts';
 import './gantt.css';
 
@@ -70,7 +70,8 @@ export default function GanttView({ board, perDay, title, filter, onFilter, onOp
     if (wd % 6 === 0) weekends.push(n);
     if (wd === 1) mondays.push(n);
   }
-  const ticks = mondays.filter((_, i) => i % Math.ceil(mondays.length / 9) === 0);
+  // no date in the last twelfth: its words would run past the chart's end and scroll it sideways
+  const ticks = mondays.filter((n, i) => i % Math.ceil(mondays.length / 9) === 0 && to - n >= span / 12);
   // a line where each month starts, and each month's span on the track (clipped to what is drawn)
   const monthStart = (m: string) => dayN(`${m}-01`);
   const monthLines: number[] = [];
@@ -185,7 +186,7 @@ export default function GanttView({ board, perDay, title, filter, onFilter, onOp
                               </span>
                             );
                           })}
-                          {h.kind === 'none' && drag?.id !== c.id && <span className="gt-nohours">{NO_HOURS}</span>}
+                          {h.kind === 'none' && drag?.id !== c.id && <span className={`gt-nohours ${labelSide(b0, b1, from, to)}`}>{NO_HOURS}</span>}
                           {drag?.id === c.id && <span className="gt-readout">{daysText(Math.max(1, workingDays(r.start, last, holidays)))}</span>}
                           <span className="gt-handle" title="Drag to change its days" onPointerDown={(e) => grab(e, c.id, r.start)} />
                         </button>
