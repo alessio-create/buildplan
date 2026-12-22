@@ -103,6 +103,15 @@ function OnlinePage({ hash }: { hash: string }) {
     const t = setInterval(again, 60_000);
     return () => { document.removeEventListener('visibilitychange', again); clearInterval(t); };
   }, [reread, readTalk, !!s]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Opened before GitHub serves it (a new link takes about a minute): asked again every 5 seconds, for 5 minutes, so it
+  // loads by itself; after that the minute above goes on.
+  const nothing = got === 'stopped';
+  useEffect(() => {
+    if (!nothing) return;
+    let left = 60;
+    const t = setInterval(() => { if (document.visibilityState !== 'visible') return; if (left-- > 0) reread(); else clearInterval(t); }, 5000);
+    return () => clearInterval(t);
+  }, [nothing, reread]);
   // Once the share opens: its comments, and "opened" once a visit (this tab), sealed.
   useEffect(() => {
     if (!s) return;
