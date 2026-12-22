@@ -11,10 +11,10 @@ import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type R
 import { Ask, AskFrom } from './Ask.tsx';
 import { Talk } from './Talk.tsx';
 import { ASK_TEXT } from './contact.ts';
-import { ChartGantt, ChartPie, Check, Columns3, Copy, Download, ExternalLink, Eye, FileText, Globe, Link2, RefreshCw, X } from 'lucide-react';
+import { ChartGantt, ChartPie, Check, Columns3, Copy, Download, ExternalLink, Eye, FileText, Globe, Link2, LoaderCircle, RefreshCw, X } from 'lucide-react';
 import { StartDate, asModal } from './Bar.tsx';
 import { api, online } from './boards.ts';
-import type { OnlineEntry } from './online.ts';
+import { mayNotOpenYet, type OnlineEntry } from './online.ts';
 import { daysOf, hoursADay, type Board, type Op, type View, type Workspace } from './model.ts';
 import { SHARE_BASE, WARRANTY, article, euro, longDate, num, startOf, type Proposal } from './proposal.ts';
 import { Gantt, PlanView } from './Plan.tsx';
@@ -424,9 +424,17 @@ const sameDay = (iso: string) => new Date(iso).toDateString() === new Date().toD
 /** The views an online share sends. */
 const kindsOf = (e: OnlineEntry): ViewKind[] => (e.kind === 'bundle' ? e.options.kinds ?? [] : [e.kind as ViewKind]);
 
+/** Whether the shares site serves this share's file yet. Only its random id is asked for. */
+const opensNow = (id: string) => fetch(`${SHARE_BASE}s/${id}.json?t=${Date.now()}`, { method: 'HEAD', cache: 'no-store' }).then((r) => r.ok, () => false);
+/** The shares seen online since the app opened: not asked again when the dialog is. */
+const seenOnline = new Set<string>();
+/** A new link's wait, before the dialog gives it anyway: the page it opens waits by itself (src/viewer.tsx). */
+const LATE = 3 * 60_000;
+
 /**
- * Who can open it: Share online (a link that follows the board, sealed on this computer and put on GitHub Pages by
- * server/shares.ts), and this board's online shares, each with its state, Copy link, Update now and Stop sharing.
+ * The live link: one that follows the board, sealed on this computer and put on GitHub Pages by server/shares.ts, and this
+ * board's live links, each with its state, Copy link, Update now and Stop sharing. A new one gives its link only once it
+ * opens: sent before, the client would find nothing there.
  */
 function OnlineShares({ ws, board, kinds, lang, prices, dashboard, doc, ready, hush }: {
   ws: string; board: string; kinds: ViewKind[]; lang: Lang; prices: boolean; dashboard?: string; ready: boolean;
@@ -444,15 +452,32 @@ function OnlineShares({ ws, board, kinds, lang, prices, dashboard, doc, ready, h
   // Read again every few seconds: the publisher updates them while the dialog is open.
   useEffect(() => { load(); const t = setInterval(load, 4000); return () => clearInterval(t); }, [ws, board]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { setSaid(null); setFresh(''); }, [hush]);
-  // The one just made: scrolled into view (on a phone the sticky buttons cover the bottom) and its Copy link focused.
-  const shown = useRef('');
+  // The ones GitHub may not serve yet: the site is asked every 3 seconds until each opens.
+  const [, look] = useState(0); // drawn again after each look
+  const waits = (e: OnlineEntry) => mayNotOpenYet(e, Date.now()) && !seenOnline.has(e.id);
+  const late = (e: OnlineEntry) => Date.now() - Date.parse(e.created) > LATE;
+  const waiting = list.filter(waits).map((e) => e.id).join();
   useEffect(() => {
-    const row = fresh && shown.current !== fresh ? document.getElementById(`share-${fresh}`) : null;
-    if (!row) return;
-    shown.current = fresh;
-    row.scrollIntoView({ block: 'nearest' });
-    row.querySelector<HTMLButtonElement>('.share-row-actions button')?.focus({ preventScroll: true });
-  }, [fresh, list]);
+    if (!waiting) return;
+    let on = true;
+    const ask = async () => {
+      await Promise.all(waiting.split(',').map(async (id) => { if (await opensNow(id)) seenOnline.add(id); }));
+      if (on) look((n) => n + 1);
+    };
+    ask();
+    const t = setInterval(ask, 3000);
+    return () => { on = false; clearInterval(t); };
+  }, [waiting]);
+  // The one just made: scrolled into view (on a phone the sticky buttons cover the bottom); once it opens, its Copy link
+  // is focused, unless the person has gone on to something else meanwhile.
+  const made = list.find((e) => e.id === fresh);
+  const madeOpens = !!made && !waits(made);
+  useEffect(() => {
+    if (!made) return;
+    const row = document.getElementById(`share-${fresh}`);
+    row?.scrollIntoView({ block: 'nearest' });
+    if (madeOpens && (document.activeElement === document.body || document.activeElement?.tagName === 'DIALOG')) row?.querySelector<HTMLButtonElement>('.share-row-actions button')?.focus({ preventScroll: true });
+  }, [fresh, !!made, madeOpens]); // eslint-disable-line react-hooks/exhaustive-deps
   const act = async (id: string, fn: () => Promise<void>) => {
     setBusy(id); setSaid(null);
     try { await fn(); } catch (e) { setSaid({ id, text: (e as Error).message, bad: true }); }
@@ -464,8 +489,6 @@ function OnlineShares({ ws, board, kinds, lang, prices, dashboard, doc, ready, h
   const create = () => act('new', async () => {
     const e = await online.create({ ws, board, kinds, lang, prices, ...(kinds.includes('dashboard') && dashboard && { dashboard }), ...(kinds.includes('plan') && doc && { document: doc }) });
     setFresh(e.id);
-    await navigator.clipboard.writeText(e.link).catch(() => {});
-    setSaid({ id: e.id, text: e.lastError ? `Made, not online yet: ${e.lastError}` : 'Online, and the link is copied. GitHub takes a minute or two to serve it the first time.', bad: !!e.lastError });
   });
   const names = (ks: ViewKind[]) => ks.map((k) => NAME[k]).join(' + ');
   /** "Plan · English", "Plan + Board · Italiano · with prices": a plan says its language and its prices, what two plans of a board can differ by. */
@@ -481,22 +504,22 @@ function OnlineShares({ ws, board, kinds, lang, prices, dashboard, doc, ready, h
   });
   return (
     <>
-      <p className="share-access"><Globe size={15} aria-hidden="true" /><span>Anyone with the link can open it. It follows the board while Buildplan is running on this computer. Online, the client can comment on each card; only what you send with Reply to client goes back.</span></p>
       <button className="ghost share-online" disabled={!ready || !!busy || twin} onClick={create}>
-        <Globe size={15} /> {busy === 'new' ? 'Putting it online…' : twin ? `This ${names(kinds)} is online: see below` : `Share the ${names(kinds)} online`}
+        <Globe size={15} /> {busy === 'new' ? 'Creating it…' : twin ? 'Created: it is below' : 'Create a live link'}
       </button>
       {said?.id === '' && <p className={`share-said${said.bad ? ' bad' : ''}`} role="status">{said.text}</p>}
       {list.length > 0 && (
-        <ul className="share-list" aria-label="Online shares of this board">
+        <ul className="share-list" aria-label="Live links of this board">
           {list.map((e) => (
             <li key={e.id} id={`share-${e.id}`}>
               <div className="share-row">
                 <b>{title(e)}</b>
                 <small className={e.lastError && !e.stopping ? 'bad' : ''}>
                   {e.stopping ? 'Stopping: the link goes as soon as GitHub can be reached'
-                    : e.lastError ? `Not updated: ${e.lastError} Tried again every minute.`
+                    : e.lastError ? `${e.lastPublished ? 'Not updated' : 'Not online yet'}: ${e.lastError} Tried again every minute.`
+                    : waits(e) ? (late(e) ? 'GitHub is slower than usual. You can send the link now: the page opens by itself once it is online.' : <span className="share-wait" role="status"><LoaderCircle size={13} className="spin" aria-hidden="true" /> Going online… about a minute</span>)
                       : e.lastPublished ? `Updated ${sameDay(e.lastPublished) ? new Date(e.lastPublished).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : stamp(e.lastPublished)}` : 'Not online yet'}
-                  {' · '}shared {stamp(e.created)}
+                  {!(waits(e) && !e.lastError) && <>{' · '}shared {stamp(e.created)}</>}
                 </small>
                 {e.opened && (
                   <small className="share-opened">
@@ -504,7 +527,7 @@ function OnlineShares({ ws, board, kinds, lang, prices, dashboard, doc, ready, h
                   </small>
                 )}
               </div>
-              {e.id === fresh && <input className="share-link" readOnly value={e.link} aria-label="The link" onFocus={(x) => x.currentTarget.select()} />}
+              {e.id === fresh && !waits(e) && <input className="share-link" readOnly value={e.link} aria-label="The link" onFocus={(x) => x.currentTarget.select()} />}
               {asking === e.id ? (
                 <div className="share-confirm" role="group" aria-label="Stop sharing?">
                   <span>Stop sharing? The link stops working for everyone who has it.</span>
@@ -517,15 +540,16 @@ function OnlineShares({ ws, board, kinds, lang, prices, dashboard, doc, ready, h
                 </div>
               ) : !e.stopping && (
                 <div className="share-row-actions">
-                  <button className="ghost small" onClick={() => copy(e)}><Copy size={13} /> Copy link</button>
-                  <button className="ghost small" disabled={!!busy} onClick={() => act(e.id, async () => {
+                  {(!waits(e) || late(e)) && <button className="ghost small" onClick={() => copy(e)}><Copy size={13} /> Copy link</button>}
+                  {!waits(e) && <button className="ghost small" disabled={!!busy} onClick={() => act(e.id, async () => {
                     const r = await online.update(e.id);
                     setSaid(r.lastError ? { id: e.id, text: `Not updated: ${r.lastError}`, bad: true } : { id: e.id, text: r.changed ? 'Updated: the new version is online in a minute or two.' : 'Nothing changed since the last update.' });
-                  })}><RefreshCw size={13} className={busy === e.id ? 'spin' : ''} /> {busy === e.id ? 'Updating…' : 'Update now'}</button>
+                  })}><RefreshCw size={13} className={busy === e.id ? 'spin' : ''} /> {busy === e.id ? 'Updating…' : 'Update now'}</button>}
                   <button className="ghost small danger" disabled={!!busy} onClick={() => setAsking(e.id)}>Stop sharing</button>
                 </div>
               )}
-              {said?.id === e.id && <p className={`share-said${said.bad ? ' bad' : ''}`} role="status">{said.text}</p>}
+              {said?.id === e.id ? <p className={`share-said${said.bad ? ' bad' : ''}`} role="status">{said.text}</p>
+                : e.id === fresh && !waits(e) && !e.lastError && <p className="share-said" role="status">It is online: copy the link and send it.</p>}
             </li>
           ))}
         </ul>
@@ -655,10 +679,23 @@ export function ShareDialog({ ws, board, view, onOp, onClose }: { ws: string; bo
               </div>
               {kinds.includes('plan') && <label className="share-check share-prices"><input type="checkbox" className="switch" checked={prices} onChange={(e) => setPrices(e.target.checked)} /> Prices and payments in the plan</label>}
             </div>
-            <section className="share-who" aria-labelledby="share-who">
-              <h3 className="share-label" id="share-who">Who can open it</h3>
+            <section className="share-who" aria-labelledby="share-live">
+              <h3 className="share-label" id="share-live">Live link</h3>
+              <p className="share-sub">Follows the board while Buildplan runs. The client can comment, and you can switch it off.</p>
               <OnlineShares ws={ws} board={board.id} kinds={kinds} lang={lang} prices={prices} dashboard={dashboard?.id} doc={doc?.id} ready={ready} hush={snapped} />
             </section>
+            <section className="share-who" aria-labelledby="share-snapshot">
+              <h3 className="share-label" id="share-snapshot">Snapshot</h3>
+              <p className="share-sub">A frozen copy inside the link. It opens at once, never changes, and cannot be switched off.</p>
+              <button className="ghost share-online share-snapshot" disabled={!ready} onClick={copyLink}><Link2 size={15} /> Copy a snapshot link</button>
+              {snapped > 0 && (
+                <p className="share-said" role="status">
+                  Snapshot link copied.
+                  {opened && <> <a href={opened} target="_blank" rel="noopener">Open it here <ExternalLink size={12} /></a></>}
+                </p>
+              )}
+            </section>
+            <p className="share-hint">Anyone who has a link can open it, no account needed.</p>
             {notes.length > 0 && <ul className="share-notes">{notes.map((n, i) => <li key={i}>{n}</li>)}</ul>}
             <p className="share-hint">The PDF: pick "Save as PDF" in the print window{views.length > 1 ? ', each view on its own pages' : ''}. The page: one .html file to attach to an email, it opens offline, on a phone too{views.length > 1 ? ', with a tab for each view' : ''}.</p>
             {said && <p className="share-said bad" role="status">{said}</p>}
@@ -666,13 +703,6 @@ export function ShareDialog({ ws, board, view, onOp, onClose }: { ws: string; bo
           <div className="share-actions">
             <button className="primary" disabled={!ready} onClick={() => printPage(page())}><FileText size={15} /> Download PDF</button>
             <button className="ghost" disabled={!ready} onClick={download}><Download size={15} /> Download page</button>
-            <button className="ghost" disabled={!ready} onClick={copyLink} title="The share as it is now, inside the link: it does not follow the board"><Link2 size={15} /> Snapshot link</button>
-            {snapped ? (
-              <p className="share-offline share-said" role="status">
-                Snapshot link copied: a frozen copy of it as it is now, inside the link. It does not follow the board.
-                {opened && <> <a href={opened} target="_blank" rel="noopener">Open it here <ExternalLink size={12} /></a></>}
-              </p>
-            ) : <p className="share-offline">Snapshot link: a copy as it is now, inside the link. For a link that follows the board, Share online above.</p>}
           </div>
         </div>
         <div className="share-preview" aria-label="Preview">

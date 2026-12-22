@@ -23,6 +23,12 @@ export interface OnlineEntry {
   openedBy?: string;
 }
 
+/**
+ * Whether a share is young enough that its link may not open yet: GitHub Pages takes about 40 seconds to serve a new file.
+ * The dialog then asks the site before it gives the link. Older than this it is taken as online, whatever the site says.
+ */
+export const mayNotOpenYet = (e: Pick<OnlineEntry, 'created' | 'stopping'>, now: number) => !e.stopping && now - Date.parse(e.created) < 10 * 60_000;
+
 /** How many versions "What changed" keeps, and how many sentences one version says before "and N more". */
 export const HISTORY_MAX = 50;
 const CHANGES_MAX = 12;
@@ -105,7 +111,7 @@ export const ONLINE_TEXT = {
     updated: 'Updated', changes: 'What changed', first: 'First shared', all: 'Show everything',
     noKey: 'This link is missing its key, the part after k=. Ask whoever sent it to send the whole link again.',
     wrongKey: 'This link\'s key does not open this page. Ask whoever sent it to send the whole link again.',
-    stopped: 'This link does not open anything right now. If you just received it, it can take a couple of minutes to go online: try again shortly. If it still does not open, sharing was stopped.',
+    stopped: 'There is nothing to open here right now. A new link takes about a minute to go online: leave this page open, it loads by itself. If it stays like this, sharing was stopped.',
     offline: 'The page could not be reached. Check the connection and try again.',
     none: 'This is where Buildplan shares open. Open the link you were sent.', retry: 'Try again',
   },
@@ -113,7 +119,7 @@ export const ONLINE_TEXT = {
     updated: 'Aggiornato', changes: 'Cosa è cambiato', first: 'Prima condivisione', all: 'Mostra tutto',
     noKey: 'Al link manca la chiave, la parte dopo k=. Chiedete a chi ve l\'ha mandato di inviarlo di nuovo per intero.',
     wrongKey: 'La chiave di questo link non apre questa pagina. Chiedete a chi ve l\'ha mandato di inviarlo di nuovo per intero.',
-    stopped: 'Questo link per ora non apre niente. Se l\'avete appena ricevuto, può metterci un paio di minuti ad andare online: riprovate tra poco. Se continua a non aprirsi, la condivisione è stata interrotta.',
+    stopped: 'Per ora qui non c\'è niente da aprire. Un link nuovo va online in circa un minuto: lasciate aperta questa pagina, si carica da sola. Se resta così, la condivisione è stata interrotta.',
     offline: 'Non è stato possibile raggiungere la pagina. Controllate la connessione e riprovate.',
     none: 'Qui si aprono le condivisioni di Buildplan. Aprite il link che avete ricevuto.', retry: 'Riprova',
   },

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **A live link is given only once it opens:** GitHub takes about 40 seconds to serve a new one, and the link was copied before that, so whoever opened it at once read that it did not open anything. Share now says "Going online…" and shows the link when the page is there. (#41)
+- **A link opened too early loads by itself:** the page asks again every 5 seconds instead of waiting for Try again. (#41)
+- **Share says two ways, side by side:** Live link (follows the board, comments, can be switched off) and Snapshot (a frozen copy), one line each. (#41)
+
 ## 0.2.1 (22/12/2026)
 
 In short: [docs/release-0.2.1.md](docs/release-0.2.1.md).

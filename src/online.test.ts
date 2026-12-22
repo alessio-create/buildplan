@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { applyOp, newBoard, newWorkspace, type Board, type Workspace } from './model.ts';
 import { buildShare, buildViews, linkData, type BundleShare, type Share, type ViewKind } from './share.ts';
-import { WrongKey, diffShare, newKey, newShareId, seal, shareHash, unseal } from './online.ts';
+import { WrongKey, diffShare, mayNotOpenYet, newKey, newShareId, seal, shareHash, unseal } from './online.ts';
 
 /** A board whose every name is a SECRET word: none may show in a sealed file. */
 function seeded() {
@@ -205,4 +205,11 @@ test('PR #35 review, findings 3 and 4: a Gantt bar that becomes done is said; a 
   const views = (w: Workspace, o = false) => { const s = linkData(buildViews(['gantt', 'board'], w, w.boards[0], opts(w.boards[0]))); return o && s.kind === 'bundle' ? { ...s, views: s.views.map(old) } : s; };
   assert.deepEqual(diffShare(views(ws, true), views(ws)), []);
   assert.ok(diffShare(views(ws), views(done)).includes('Timeline · SECRETCARD Login is done'));
+});
+
+test('a new share may not open yet for ten minutes: the dialog asks the site before giving its link; one stopping is not waited for', () => {
+  const created = '2026-12-22T22:02:00.000Z', at = Date.parse(created);
+  assert.equal(mayNotOpenYet({ created }, at + 37_000), true);
+  assert.equal(mayNotOpenYet({ created }, at + 11 * 60_000), false);
+  assert.equal(mayNotOpenYet({ created, stopping: true }, at + 37_000), false);
 });

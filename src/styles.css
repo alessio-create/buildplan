@@ -435,20 +435,16 @@ dialog.share-back { background: rgba(0, 0, 0, 0.62); }
 .share-check input:not(.switch) { width: 16px; height: 16px; margin: 0; accent-color: var(--text); }
 .share-lang { align-self: flex-start; }
 .share-notes { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 10px 12px 10px 26px; border-radius: 10px; background: var(--raise); font-size: 12.5px; line-height: 1.45; color: var(--muted); }
-/* Who can open it: one choice today, said plainly; room for choosing people once shared pages live online. */
+/* The two links, one section each: the live one and the snapshot. */
 .share-who { display: flex; flex-direction: column; gap: 8px; padding-top: 14px; border-top: 1px solid var(--line); }
 .share-who .share-label { margin: 0; }
-.share-access { display: flex; align-items: flex-start; gap: 10px; margin: 0; font-size: 12.5px; line-height: 1.45; color: var(--muted); }
-.share-access svg { flex: none; margin-top: 2px; color: var(--muted); }
-.share-access span { display: flex; flex-direction: column; gap: 2px; }
-.share-access b { font-size: 13.5px; font-weight: 600; }
-.share-access small { font-size: 12.5px; line-height: 1.45; color: var(--muted); }
+.share-who .share-sub { margin: -4px 0 2px; }
+.share-wait { display: inline-flex; align-items: center; gap: 6px; color: var(--text); }
+.share-wait svg { flex: none; }
 /* The outputs, always in sight at the foot of the column. */
 .share-actions { flex: none; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 14px 18px 16px; border-top: 1px solid var(--line); background: var(--surface); }
 .share-actions button { justify-content: center; height: 36px; padding: 0 8px; white-space: nowrap; }
-.share-actions .primary { grid-column: 1 / -1; }
 .share-actions .ghost { border-color: var(--line-strong); }
-.share-offline { grid-column: 1 / -1; margin: -2px 0 0; font-size: 12px; color: var(--muted); }
 .share-said { margin: -4px 0 0; font-size: 12.5px; color: var(--ok); }
 .share-said.bad { color: var(--danger); }
 .share-said a { color: var(--text); }
