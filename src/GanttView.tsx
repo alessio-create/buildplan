@@ -70,23 +70,27 @@ export default function GanttView({ board, perDay, title, filter, onFilter, onOp
     if (wd % 6 === 0) weekends.push(n);
     if (wd === 1) mondays.push(n);
   }
-  // no date in the last twelfth: its words would run past the chart's end and scroll it sideways
-  const ticks = mondays.filter((n, i) => i % Math.ceil(mondays.length / 9) === 0 && to - n >= span / 12);
   // a line where each month starts, and each month's span on the track (clipped to what is drawn)
   const monthStart = (m: string) => dayN(`${m}-01`);
   const monthLines: number[] = [];
   for (let m = isoOf(from).slice(0, 7); monthStart(m) < to; m = nextMonth(m)) if (monthStart(m) > from) monthLines.push(monthStart(m));
+  // The dates on the axis: the Mondays; over ten weeks, the start and the first of each month, so a date and the line
+  // under it are the same day. None in the last twelfth (its words would run past the end and scroll the chart sideways).
+  const marks = span > 70 ? [...(monthLines[0] - from >= span / 12 ? [from] : []), ...monthLines] : mondays;
+  const ticks = marks.filter((n, i) => i % Math.ceil(marks.length / 9) === 0 && to - n >= span / 12);
 
   // ---------- Dragging a bar's right end: the day under the pointer is its new last day, its days the working days to it ----------
   const dragged = useRef(false); // a drag ends with a click on the bar: it must not open the card
-  const grab = (e: PointerEvent<HTMLElement>, id: string, first: string) => {
+  const grab = (e: PointerEvent<HTMLElement>, id: string, first: string, last: string) => {
     e.preventDefault();
     e.stopPropagation();
     const track = (e.currentTarget.closest('.gt-track') as HTMLElement).getBoundingClientRect();
     const el = e.currentTarget;
     el.setPointerCapture(e.pointerId);
     dragged.current = false;
-    const at = (x: number) => isoOf(Math.max(dayN(first), from + Math.floor(((x - track.left) / track.width) * span)));
+    // whole days moved since the grab, to the nearest: where on the grip it was taken adds nothing
+    const x0 = e.clientX;
+    const at = (x: number) => isoOf(Math.max(dayN(first), dayN(last) + Math.round(((x - x0) / track.width) * span)));
     el.onpointermove = (m) => { dragged.current = true; setDrag({ id, last: at(m.clientX) }); };
     el.onpointerup = (u) => {
       el.onpointermove = el.onpointerup = null;
@@ -179,16 +183,16 @@ export default function GanttView({ board, perDay, title, filter, onFilter, onOp
                             return (
                               <span key={m?.month ?? 'all'} className="gt-seg"
                                 title={m ? `${monthName(m.month)}: ${text}, ${daysText(m.days)}${h.kind === 'approx' ? `, its days × ${perDay} h (no Hours set)` : ''}` : undefined}
-                                style={{ left: `${((a - b0) / barDays) * 100}%`, width: `calc(${((z - a) / barDays) * 100}%${i < parts.length - 1 ? ' - 2px' : ''})` }}>
+                                style={{ left: `calc(${((a - b0) / barDays) * 100}%${i ? ' + 2px' : ''})`, width: `calc(${((z - a) / barDays) * 100}% - ${(i ? 2 : 0) + (i < parts.length - 1 ? 1 : 0)}px)`, '--f': filled } as CSSProperties}>
                                 {text && <b>{text}</b>}
-                                {/* the part done: the fill, with the same figure over it in the ink that reads on it */}
-                                {filled > 0 && <i className="gt-fill" style={{ width: `${filled * 100}%` }} aria-hidden="true">{text && <b>{text}</b>}</i>}
+                                {/* over the part done (painted by .gt-seg up to --f), the same figure in the ink that reads on it */}
+                                {filled > 0 && text && <i className="gt-fill" aria-hidden="true"><b>{text}</b></i>}
                               </span>
                             );
                           })}
                           {h.kind === 'none' && drag?.id !== c.id && <span className={`gt-nohours ${labelSide(b0, b1, from, to)}`}>{NO_HOURS}</span>}
                           {drag?.id === c.id && <span className="gt-readout">{daysText(Math.max(1, workingDays(r.start, last, holidays)))}</span>}
-                          <span className="gt-handle" title="Drag to change its days" onPointerDown={(e) => grab(e, c.id, r.start)} />
+                          <span className="gt-handle" title="Drag to change its days" onPointerDown={(e) => grab(e, c.id, r.start, r.last)} />
                         </button>
                       </div>
                     </div>

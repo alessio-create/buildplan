@@ -3,6 +3,7 @@
 ## Unreleased
 
 - **The Gantt no longer runs past its end:** the "no hours" of a bar near the last date goes before the bar (inside it when the bar is long), so it is never cut, and no date is written where its words would not fit: the chart no longer scrolls sideways into empty space. (#39)
+- **The Gantt is exact to the day:** the gap between two months sits on the month line; a one-day bar is one day wide; over ten weeks the dates on top are the first of each month, on their lines; the grip shows inside the bar, not over its edge. Dragging counts from where the bar was grabbed: a tiny move no longer adds a day. (#39)
 
 The client's pages in Italian or English (Alessio, 22/12: «make the shared pages Italian if the user want with a flag above to change the language»):
 
