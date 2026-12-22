@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DIR } from './store.ts';
 import { CHAT_TOOLS } from './tools.ts';
+import { eventReader } from '../src/chatText.ts';
 
 // The npm install puts a .cmd shim on PATH on Windows; launch the real executable instead,
 // never through a shell, so nothing in a prompt can be read as a command.
@@ -64,31 +65,16 @@ export function runClaude(
     signal?.addEventListener('abort', () => child.kill());
     let late = false;
     const timer = setTimeout(() => { late = true; child.kill(); }, LIMIT_MIN * 60_000);
-    let buf = '';
     let err = '';
-    let result: string | null = null;
-    let failure: string | null = null;
+    // Claude Code's events, one JSON a line. Its last line can come without a line break: read.end() on close takes it.
+    const read = eventReader(onText);
     child.stdout.setEncoding('utf8');
-    child.stdout.on('data', (d: string) => {
-      buf += d;
-      let i;
-      while ((i = buf.indexOf('\n')) >= 0) {
-        const line = buf.slice(0, i).trim();
-        buf = buf.slice(i + 1);
-        if (!line) continue;
-        let ev: Record<string, any>;
-        try { ev = JSON.parse(line); } catch { continue; }
-        if (ev.type === 'stream_event' && ev.event?.delta?.type === 'text_delta') onText(ev.event.delta.text);
-        if (ev.type === 'result') {
-          if (ev.is_error) failure = String(ev.result ?? ev.subtype ?? 'Claude returned an error');
-          else result = String(ev.result ?? '');
-        }
-      }
-    });
+    child.stdout.on('data', (d: string) => read.push(d));
     child.stderr.on('data', (d) => { err += String(d); });
     child.on('error', (e) => reject(new Error(`Could not start Claude Code (${e.message}). Install it and sign in with "claude".`)));
     child.on('close', () => {
       clearTimeout(timer);
+      const { result, failure } = read.end();
       if (signal?.aborted) return reject(new Error('Stopped.'));
       if (late) return reject(new Error(`Claude took longer than ${LIMIT_MIN} minutes, so it was stopped. Try again, or ask for less at once.`));
       if (result !== null) return resolve(result);
